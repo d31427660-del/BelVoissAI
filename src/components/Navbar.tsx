@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import {
   ArrowRightUpIcon,
+  AltArrowRightIcon,
+  PhoneCallingRoundedIcon,
   Widget5Icon,
   Logout2Icon,
   HamburgerMenuIcon,
@@ -21,6 +23,7 @@ interface NavbarProps {
 const NAV_LINKS = [
   { href: '#how-it-works', label: 'Как работает' },
   { href: '#scenarios', label: 'Ниши' },
+  { href: '#integrations', label: 'Интеграции' },
   { href: '#calculator', label: 'Калькулятор' },
   { href: '#pricing', label: 'Тарифы' },
   { href: '#faq', label: 'FAQ' },
@@ -32,6 +35,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   user,
   onOpenAuth,
   onLogout,
+  onOpenVoiceTest,
 }) => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -80,11 +84,11 @@ export const Navbar: React.FC<NavbarProps> = ({
           </span>
         </a>
 
-        {/* Center: Clean Section Navigation (optically centered on desktop) */}
+        {/* Center: Clean Section Navigation (flex-spaced so it never collides with right CTAs) */}
         {currentView === 'landing' && (
           <nav
             aria-label="Навигация по разделам"
-            className="hidden md:flex items-center gap-1 lg:gap-1.5 lg:absolute lg:left-1/2 lg:-translate-x-1/2"
+            className="hidden md:flex items-center gap-0.5 lg:gap-1"
           >
             {NAV_LINKS.map((link) => (
               <a
@@ -121,13 +125,27 @@ export const Navbar: React.FC<NavbarProps> = ({
             </div>
           ) : (
             <div className="flex items-center gap-1.5 sm:gap-2">
+              {currentView === 'landing' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    onOpenVoiceTest();
+                  }}
+                  className="hidden xl:inline-flex items-center gap-1.5 min-h-[40px] px-4 rounded-full bg-[#F5F5F5] hover:bg-[#D8E738] border border-black/[0.08] text-[12.5px] font-semibold text-black transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <PhoneCallingRoundedIcon size={15} aria-hidden="true" />
+                  <span>Демо-звонок</span>
+                </button>
+              )}
+
               <button
                 type="button"
                 onClick={() => {
                   setMobileMenuOpen(false);
                   onOpenAuth('signin');
                 }}
-                className="hidden sm:inline-flex items-center justify-center min-h-[40px] px-5 rounded-full bg-white hover:bg-[#F5F5F5] border border-black/[0.12] text-[13px] font-semibold text-black transition-colors cursor-pointer whitespace-nowrap"
+                className="hidden sm:inline-flex items-center justify-center min-h-[40px] px-4 rounded-full bg-white hover:bg-[#F5F5F5] border border-black/[0.14] text-[13px] font-semibold text-black transition-colors cursor-pointer whitespace-nowrap"
               >
                 Войти
               </button>
@@ -178,25 +196,36 @@ export const Navbar: React.FC<NavbarProps> = ({
                   className="flex items-center justify-between min-h-[44px] px-3.5 rounded-[12px] text-[15px] font-medium text-black hover:bg-[#F5F5F5] transition-colors"
                 >
                   <span>{link.label}</span>
-                  <ArrowRightUpIcon size={16} className="text-[#737373]" aria-hidden="true" />
+                  <AltArrowRightIcon size={16} className="text-[#525252]" aria-hidden="true" />
                 </a>
               </li>
             ))}
           </ul>
-          {!user && (
-            <div className="mt-3 pt-3 border-t border-black/[0.08] sm:hidden">
+          <div className="mt-3 pt-3 border-t border-black/[0.08] grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                onOpenVoiceTest();
+              }}
+              className="w-full min-h-[44px] px-4 rounded-full bg-[#D8E738] hover:bg-[#CFDF2E] text-[13.5px] font-semibold text-black inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+            >
+              <PhoneCallingRoundedIcon size={16} aria-hidden="true" />
+              <span>Запустить живой звонок</span>
+            </button>
+            {!user && (
               <button
                 type="button"
                 onClick={() => {
                   setMobileMenuOpen(false);
                   onOpenAuth('signin');
                 }}
-                className="w-full min-h-[44px] px-4 rounded-full bg-white hover:bg-[#F5F5F5] border border-black/[0.14] text-[14px] font-semibold text-black transition-colors cursor-pointer"
+                className="w-full min-h-[44px] px-4 rounded-full bg-white hover:bg-[#F5F5F5] border border-black/[0.16] text-[13.5px] font-semibold text-black transition-colors cursor-pointer"
               >
                 Войти в кабинет
               </button>
-            </div>
-          )}
+            )}
+          </div>
           <div className="mt-3 pt-3 border-t border-black/[0.08] flex flex-wrap items-center gap-2">
             <a
               href={VOXI_CONTACTS.phoneTel}

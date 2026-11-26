@@ -38,8 +38,13 @@ $voiceMapYandex = [
 $yandexApiKey = trim((string)($VOXI_CONFIG['yandex_api_key'] ?? ''));
 $yandexIamToken = trim((string)($VOXI_CONFIG['yandex_iam_token'] ?? ''));
 $yandexFolderId = trim((string)($VOXI_CONFIG['yandex_folder_id'] ?? ''));
-$cbFile = rtrim(sys_get_temp_dir(), DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . 'voxi_yc_tts_cb.txt';
+$authHeader = $yandexApiKey !== '' ? "Api-Key {$yandexApiKey}" : "Bearer {$yandexIamToken}";
+$cbHash = substr(hash('sha256', "{$yandexFolderId}|{$authHeader}"), 0, 12);
+$cbFile = rtrim(sys_get_temp_dir(), DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . "voxi_yc_tts_cb_{$cbHash}.txt";
 $ycCircuitBroken = is_file($cbFile) && time() < (int)@file_get_contents($cbFile);
+
+$rawSpeed = (float)($_GET['speed'] ?? $body['speed'] ?? 1.05);
+$safeSpeed = number_format(max(0.7, min(1.3, $rawSpeed > 0 ? $rawSpeed : 1.05)), 2, '.', '');
 
 // 1. Primary: Yandex SpeechKit TTS v1
 if (!$ycCircuitBroken && ($yandexApiKey !== '' || ($yandexIamToken !== '' && $yandexFolderId !== ''))) {
@@ -48,7 +53,7 @@ if (!$ycCircuitBroken && ($yandexApiKey !== '' || ($yandexIamToken !== '' && $ya
         'text' => $cleanText,
         'lang' => 'ru-RU',
         'voice' => $profile['voice'],
-        'speed' => '1.05',
+        'speed' => $safeSpeed,
         'format' => 'mp3',
     ];
     if (!empty($profile['emotion'])) {
@@ -58,13 +63,13 @@ if (!$ycCircuitBroken && ($yandexApiKey !== '' || ($yandexIamToken !== '' && $ya
         $params['folderId'] = $yandexFolderId;
     }
 
-    $authHeader = $yandexApiKey !== '' ? "Api-Key {$yandexApiKey}" : "Bearer {$yandexIamToken}";
     $ch = curl_init('https://tts.api.cloud.yandex.net/speech/v1/tts:synthesize');
     curl_setopt_array($ch, [
         CURLOPT_POST => true,
         CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_CONNECTTIMEOUT_MS => 1200,
-        CURLOPT_TIMEOUT_MS => 2500,
+        CURLOPT_IPRESOLVE => CURL_IPRESOLVE_V4,
+        CURLOPT_CONNECTTIMEOUT_MS => 2500,
+        CURLOPT_TIMEOUT_MS => 4500,
         CURLOPT_HTTPHEADER => [
             "Authorization: {$authHeader}",
             'Content-Type: application/x-www-form-urlencoded',
@@ -74,7 +79,7 @@ if (!$ycCircuitBroken && ($yandexApiKey !== '' || ($yandexIamToken !== '' && $ya
 
     $audioBytes = curl_exec($ch);
     $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
-    curl_close($ch);
+    unset($ch);
 
     if (is_string($audioBytes) && $audioBytes !== '' && $httpCode >= 200 && $httpCode < 300) {
         http_response_code(200);
@@ -86,8 +91,9 @@ if (!$ycCircuitBroken && ($yandexApiKey !== '' || ($yandexIamToken !== '' && $ya
         exit;
     }
 
-    $cooldown = 10;
-    @file_put_contents($cbFile, (string)(time() + $cooldown));
+    if ($httpCode === 401 || $httpCode === 403) {
+        @file_put_contents($cbFile, (string)(time() + 15));
+    }
 }
 
 // 2. Fallback: Neural TTS relay (если Yandex ключ ещё не прописан на хостинге)
@@ -106,7 +112,7 @@ if ($fallbackUrl !== '') {
     ]);
     $audioBytes = curl_exec($ch);
     $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
-    curl_close($ch);
+    unset($ch);
 
     if (is_string($audioBytes) && $audioBytes !== '' && $httpCode >= 200 && $httpCode < 300) {
         http_response_code(200);

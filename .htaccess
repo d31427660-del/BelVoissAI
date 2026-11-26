@@ -82,8 +82,9 @@ Options -Indexes
   RewriteCond %{DOCUMENT_ROOT}/api/$1.php -f
   RewriteRule ^api/(db|chat|tts|bepaid-checkout|bepaid-webhook|cron-billing|dispatch-webhook|telephony|calendar|vapi-webhook|telegram-webhook)/?$ api/$1.php [QSA,L]
 
-  # Запрет доступа к служебным файлам исходников (.git, src, node_modules, scripts и секретам)
-  RewriteRule ^(\.git|src|node_modules|database|scripts|\.env|\.env\.example|package\.json|package-lock\.json|tsconfig\.json|vite\.config\.ts) - [F,L]
+  # Запрет доступа к служебным файлам исходников (.git, src, public, node_modules, scripts, архивам и секретам)
+  RewriteRule ^(\.git|src|public|node_modules|database|scripts|\.env|\.env\.example|package\.json|package-lock\.json|tsconfig\.json|vite\.config\.ts) - [F,L]
+  RewriteRule \.(zip|tar|gz|sql|bak|log)$ - [NC,F,L]
 
   # Если запрос уже идет к файлу внутри dist/
   RewriteCond %{REQUEST_URI} ^/dist/

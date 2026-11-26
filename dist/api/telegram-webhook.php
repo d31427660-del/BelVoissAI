@@ -3,31 +3,64 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/bootstrap.php';
 
-// Токен бота: читаем из URL-параметра ?token=... или из конфигурации .env
-$botToken = trim((string)($_GET['token'] ?? ($VOXI_CONFIG['telegram_bot_token'] ?? '')));
+// Токен бота читается исключительно из защищённой серверной конфигурации (.env / config.php)
+$botToken = trim((string)($VOXI_CONFIG['telegram_bot_token'] ?? ''));
 $webhookSecret = trim((string)($VOXI_CONFIG['telegram_webhook_secret'] ?? ''));
 $method = strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET'));
 
-// --- 1. Проверка статуса вебхука (только для администратора) ---
-// Пример: GET /api/telegram-webhook.php?action=check&pin=YOUR_ADMIN_PIN
-if (isset($_GET['action']) && $_GET['action'] === 'check') {
-    $pin = trim((string)($_GET['pin'] ?? ($_SERVER['HTTP_X_ADMIN_PIN'] ?? '')));
-    $masterPin = trim((string)($VOXI_CONFIG['admin_master_pin'] ?? ''));
-    if ($masterPin === '' || !hash_equals($masterPin, $pin)) {
-        voxi_json(['ok' => false, 'error' => 'Неверный PIN-код администратора'], 401);
+/**
+ * Проверка авторизации администратора для сервисных действий check / setup:
+ * - строго POST (PIN/токен никогда не передаются в URL query string и не попадают в логи Apache);
+ * - жёсткий rate-limit 5 попыток / мин (защита от перебора ADMIN_MASTER_PIN);
+ * - поддержка X-Admin-Token (HMAC сессии админки), X-Admin-Pin или JSON body { pin / adminToken }.
+ */
+function voxi_require_telegram_admin_auth(array $cfg, string $method): void
+{
+    if ($method !== 'POST') {
+        header('Allow: POST');
+        voxi_json(['ok' => false, 'error' => 'Method Not Allowed: use POST with X-Admin-Token or JSON body'], 405);
     }
-    $tokenToCheck = $botToken;
-    if ($tokenToCheck === '') {
+    voxi_enforce_rate_limit('admin_login', 5, 60);
+
+    $masterPin = trim((string)($cfg['admin_master_pin'] ?? ''));
+    if ($masterPin === '') {
+        voxi_json(['ok' => false, 'error' => 'ADMIN_MASTER_PIN не настроен на сервере'], 503);
+    }
+
+    $body = voxi_read_json_body();
+    $expectedHmac = hash_hmac(
+        'sha256',
+        'voxi_admin_panel_session_v1',
+        $masterPin . '|' . (string)($cfg['db_pass'] ?? '') . '|voxi_master_admin_salt'
+    );
+
+    $providedToken = trim((string)($_SERVER['HTTP_X_ADMIN_TOKEN'] ?? ($body['adminToken'] ?? '')));
+    if ($providedToken !== '' && hash_equals($expectedHmac, $providedToken)) {
+        return;
+    }
+
+    $providedPin = trim((string)($_SERVER['HTTP_X_ADMIN_PIN'] ?? ($body['pin'] ?? '')));
+    if ($providedPin !== '' && hash_equals($masterPin, $providedPin)) {
+        return;
+    }
+
+    voxi_json(['ok' => false, 'error' => 'Неверный PIN-код или токен администратора'], 401);
+}
+
+// --- 1. Проверка статуса вебхука (только для администратора, POST + rate-limit) ---
+if (isset($_GET['action']) && $_GET['action'] === 'check') {
+    voxi_require_telegram_admin_auth($VOXI_CONFIG, $method);
+    if ($botToken === '') {
         voxi_json(['ok' => false, 'error' => 'TELEGRAM_BOT_TOKEN не задан в .env'], 400);
     }
-    $ch = curl_init("https://api.telegram.org/bot{$tokenToCheck}/getWebhookInfo");
+    $ch = curl_init("https://api.telegram.org/bot{$botToken}/getWebhookInfo");
     curl_setopt_array($ch, [
         CURLOPT_RETURNTRANSFER => true,
         CURLOPT_TIMEOUT => 10,
     ]);
     $rawRes = curl_exec($ch);
     $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
-    curl_close($ch);
+    unset($ch);
     $parsed = json_decode((string)$rawRes, true) ?: [];
     voxi_json([
         'ok' => true,
@@ -36,14 +69,9 @@ if (isset($_GET['action']) && $_GET['action'] === 'check') {
     ]);
 }
 
-// --- 2. Вспомогательное действие: регистрация вебхука в Telegram (Setup) ---
-// Пример вызова: GET /api/telegram-webhook.php?action=setup&pin=YOUR_ADMIN_PIN
+// --- 2. Регистрация вебхука в Telegram (Setup, только POST + rate-limit) ---
 if (isset($_GET['action']) && $_GET['action'] === 'setup') {
-    $pin = trim((string)($_GET['pin'] ?? ''));
-    $masterPin = trim((string)($VOXI_CONFIG['admin_master_pin'] ?? ''));
-    if ($masterPin === '' || !hash_equals($masterPin, $pin)) {
-        voxi_json(['ok' => false, 'error' => 'Неверный PIN-код администратора'], 401);
-    }
+    voxi_require_telegram_admin_auth($VOXI_CONFIG, $method);
     if ($botToken === '') {
         voxi_json(['ok' => false, 'error' => 'TELEGRAM_BOT_TOKEN не задан в .env'], 503);
     }
@@ -70,7 +98,7 @@ if (isset($_GET['action']) && $_GET['action'] === 'setup') {
     ]);
     $rawRes = curl_exec($ch);
     $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
-    curl_close($ch);
+    unset($ch);
 
     $parsed = json_decode((string)$rawRes, true) ?: [];
     voxi_json([
@@ -129,7 +157,7 @@ function voxi_tg_reply(string $botToken, string|int $chatId, string $htmlText, ?
     $res = curl_exec($ch);
     $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
     $err = curl_error($ch);
-    curl_close($ch);
+    unset($ch);
 
     if ($httpCode !== 200) {
         error_log("[voxi_tg] sendMessage failed (HTTP {$httpCode}): err={$err} res={$res}");
@@ -165,7 +193,7 @@ if (is_array($callbackQuery)) {
             CURLOPT_POSTFIELDS => json_encode(['callback_query_id' => $cbId], JSON_UNESCAPED_UNICODE),
         ]);
         @curl_exec($chCb);
-        curl_close($chCb);
+        unset($chCb);
     }
 
     if ($cbData === 'sample_lead' && $cbChatId !== null) {

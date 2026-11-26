@@ -27,6 +27,7 @@ $action = trim((string)($body['action'] ?? ''));
 
 // --- 1. Реальная отправка тестового сообщения в Telegram клиенту ---
 if ($action === 'test_telegram') {
+    voxi_enforce_rate_limit('test_telegram', 5, 60);
     $botToken = trim((string)($body['botToken'] ?? ''));
     if ($botToken === '') {
         $botToken = trim((string)($VOXI_CONFIG['telegram_bot_token'] ?? ''));
@@ -56,6 +57,7 @@ if ($action === 'test_telegram') {
         CURLOPT_RETURNTRANSFER => true,
         CURLOPT_TIMEOUT => 8,
         CURLOPT_CONNECTTIMEOUT => 4,
+        CURLOPT_IPRESOLVE => CURL_IPRESOLVE_V4,
         CURLOPT_HTTPHEADER => ['Content-Type: application/json'],
         CURLOPT_POSTFIELDS => json_encode([
             'chat_id' => $chatId,
@@ -66,7 +68,7 @@ if ($action === 'test_telegram') {
     $raw = curl_exec($ch);
     $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
     $curlErr = curl_error($ch);
-    curl_close($ch);
+    unset($ch);
 
     if ($raw === false) {
         voxi_json(['ok' => false, 'error' => 'Сетевая ошибка при обращении к Telegram API: ' . $curlErr], 502);
@@ -91,6 +93,7 @@ if ($action === 'test_telegram') {
 
 // --- 2. Реальная сетевая и протокольная проверка SIP-узла ---
 if ($action === 'test_sip') {
+    voxi_enforce_rate_limit('test_sip', 5, 60);
     $sipServerRaw = trim((string)($body['sipServer'] ?? ''));
     $sipLogin = trim((string)($body['sipLogin'] ?? ''));
     $callerId = trim((string)($body['callerId'] ?? ''));
@@ -102,16 +105,20 @@ if ($action === 'test_sip') {
         ], 400);
     }
 
-    // Parse host:port
+    // Parse host:port — разрешаем только стандартные SIP-порты для защиты от порт-сканирования
     $host = $sipServerRaw;
     $port = 5060;
     if (str_contains($sipServerRaw, ':')) {
         [$h, $p] = explode(':', $sipServerRaw, 2);
         $host = trim($h);
         $portNum = (int)trim($p);
-        if ($portNum > 0 && $portNum <= 65535) {
-            $port = $portNum;
+        if (!in_array($portNum, [5060, 5061, 5062, 5080], true)) {
+            voxi_json([
+                'ok' => false,
+                'error' => 'Разрешена проверка только стандартных SIP-портов: 5060, 5061, 5062, 5080.',
+            ], 400);
         }
+        $port = $portNum;
     }
 
     $host = preg_replace('/^sip:|^sips:|^https?:\/\//i', '', $host) ?? $host;
@@ -132,27 +139,44 @@ if ($action === 'test_sip') {
     }
 
     $t0 = microtime(true);
-    $resolvedIps = @gethostbynamel($host);
-    if (!is_array($resolvedIps) || empty($resolvedIps)) {
-        if (filter_var($host, FILTER_VALIDATE_IP)) {
-            $resolvedIps = [$host];
-        } else {
-            voxi_json([
-                'ok' => false,
-                'error' => "Не удалось разрешить DNS-имя SIP-сервера «{$host}». Проверьте адрес у вашего оператора связи.",
-            ], 400);
+    $resolvedIps = [];
+    if (filter_var($host, FILTER_VALIDATE_IP)) {
+        $resolvedIps = [$host];
+    } else {
+        $records = @dns_get_record($host, DNS_A | DNS_AAAA);
+        if (is_array($records)) {
+            foreach ($records as $rec) {
+                if (!empty($rec['ip'])) {
+                    $resolvedIps[] = (string)$rec['ip'];
+                }
+                if (!empty($rec['ipv6'])) {
+                    $resolvedIps[] = (string)$rec['ipv6'];
+                }
+            }
+        }
+        if (empty($resolvedIps)) {
+            $fallback = @gethostbynamel($host);
+            if (is_array($fallback)) {
+                $resolvedIps = $fallback;
+            }
         }
     }
+    if (empty($resolvedIps)) {
+        voxi_json([
+            'ok' => false,
+            'error' => "Не удалось разрешить DNS-имя SIP-сервера «{$host}». Проверьте адрес у вашего оператора связи.",
+        ], 400);
+    }
+    $ipv4Target = null;
     foreach ($resolvedIps as $ip) {
-        if (
-            !filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)
-            || str_starts_with($ip, '169.254.')
-            || str_starts_with($ip, '127.')
-        ) {
+        if (voxi_is_private_or_internal_ip($ip)) {
             voxi_json(['ok' => false, 'error' => 'Запрещено обращаться к закрытым или внутренним IP-адресам'], 400);
         }
+        if ($ipv4Target === null && filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) {
+            $ipv4Target = $ip;
+        }
     }
-    $resolvedIp = $resolvedIps[0];
+    $resolvedIp = $ipv4Target ?? $resolvedIps[0];
 
     // Probe TCP 5060/5061 or UDP 5060 reachability
     $errno = 0;
@@ -213,7 +237,7 @@ if ($action === 'test_fallback') {
         ]);
         $resp = curl_exec($ch);
         $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        curl_close($ch);
+        unset($ch);
         if ($resp !== false && $code >= 200 && $code < 300) {
             $synced = true;
         }
@@ -252,7 +276,9 @@ if ($action === 'sync_assistant') {
     }
 
     $voice = strtolower((string)($config['voice'] ?? 'anna'));
-    $voiceId = $voice === 'maxim' ? 'ErXwobaYiN019PkySvjV' : '21m00Tcm4TlvDq8ikWAM';
+    $voiceId = in_array($voice, ['maxim', 'dmitry'], true)
+        ? 'ErXwobaYiN019PkySvjV'
+        : '21m00Tcm4TlvDq8ikWAM';
 
     $rawHost = trim((string)($_SERVER['HTTP_HOST'] ?? 'voxi.by'));
     $siteUrl = rtrim((string)($VOXI_CONFIG['public_site_url'] ?: "https://{$rawHost}"), '/');
@@ -325,6 +351,7 @@ if ($action === 'sync_assistant') {
         CURLOPT_RETURNTRANSFER => true,
         CURLOPT_TIMEOUT => 12,
         CURLOPT_CONNECTTIMEOUT => 5,
+        CURLOPT_IPRESOLVE => CURL_IPRESOLVE_V4,
         CURLOPT_HTTPHEADER => [
             "Authorization: Bearer {$vapiKey}",
             'Content-Type: application/json',
@@ -335,7 +362,7 @@ if ($action === 'sync_assistant') {
     $raw = curl_exec($ch);
     $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
     $curlErr = curl_error($ch);
-    curl_close($ch);
+    unset($ch);
 
     if ($raw === false) {
         voxi_json(['ok' => false, 'error' => 'Ошибка соединения с Vapi.ai: ' . $curlErr], 502);

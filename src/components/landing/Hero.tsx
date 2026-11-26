@@ -33,14 +33,14 @@ const BENTO_DEMOS: BentoDemo[] = [
     id: 'sto',
     label: 'СТО',
     company: 'СТО «Минск-Моторс»',
-    caller: 'Есть свободный подъёмник сегодня после 18:00?',
-    reply: 'Да! Сегодня в 18:30 свободен второй бокс. Назовите марку авто и ваше имя — сразу забронирую.',
+    caller: 'Есть свободный подъёмник на завтра с утра?',
+    reply: 'Да! Завтра в 10:30 свободен второй бокс. Назовите марку авто и ваше имя — сразу забронирую.',
     voice: 'maxim',
     audioPhrase:
-      'Да, конечно! Сегодня после восемнадцати ноль-ноль свободен второй бокс на восемнадцать тридцать. Назовите марку автомобиля и ваше имя, я сразу забронирую время за вами.',
+      'Да, конечно! Завтра в десять тридцать свободен второй бокс. Назовите марку автомобиля и ваше имя, я сразу забронирую время за вами.',
     client: 'Дмитрий · VW Tiguan',
     phone: '+375 (29) 642-18-90',
-    slot: 'Сегодня, 18:30 · Бокс №2',
+    slot: 'Завтра, 10:30 · Бокс №2',
     priceByn: 'от 35 BYN',
   },
   {
@@ -51,7 +51,7 @@ const BENTO_DEMOS: BentoDemo[] = [
     reply: 'Полный курс стоит 1 050 BYN, рассрочка на 4 платежа без справок. Записать на вводное занятие?',
     voice: 'anna',
     audioPhrase:
-      'Полный курс обучения стоит тысячу пятьдесят белорусских рублей. Мы оформляем беспроцентную рассрочку на четыре платежа без справок о доходах.',
+      'Полный курс обучения стоит тысячу пятьдесят белорусских рублей. Мы оформляем беспроцентную рассрочку на четыре платежа без справок о доходах. Записать вас на вводное занятие?',
     client: 'Екатерина · Категория B',
     phone: '+375 (33) 319-44-12',
     slot: 'Завтра, 18:30 · Сурганова, 24',
@@ -61,14 +61,14 @@ const BENTO_DEMOS: BentoDemo[] = [
     id: 'clinic',
     label: 'Клиника',
     company: 'Клиника «Дент-Престиж»',
-    caller: 'Болит зуб, можно попасть к врачу сегодня?',
-    reply: 'При острой боли принимаем без очереди! Сегодня в 17:45 есть окно у хирурга-терапевта.',
+    caller: 'Болит зуб, можно попасть к врачу завтра утром?',
+    reply: 'При острой боли принимаем без очереди! Завтра в 09:15 есть окно у хирурга-терапевта.',
     voice: 'anna',
     audioPhrase:
-      'При острой боли мы принимаем без очереди! Сегодня в семнадцать сорок пять есть окно у хирурга-терапевта. Записать вас на это время?',
+      'При острой боли мы принимаем без очереди! Завтра в девять пятнадцать утра есть окно у хирурга-терапевта. Записать вас на это время?',
     client: 'Алексей · Острая боль',
     phone: '+375 (44) 705-88-21',
-    slot: 'Сегодня, 17:45 · Победителей, 84',
+    slot: 'Завтра, 09:15 · Победителей, 84',
     priceByn: '45 BYN',
   },
 ];
@@ -112,27 +112,37 @@ export const Hero: React.FC<HeroProps> = ({ onOpenVoiceTest, onOpenAuth }) => {
   return (
     <section id="showcase" className="relative bg-white pb-16 lg:pb-24">
       <div className="w-full max-w-[1440px] mx-auto px-5 sm:px-8 lg:px-12">
-        {/* 1-to-1 shopify.design Monumental 2-Line Centered Hero Lockup */}
-        <div className="pt-6 sm:pt-14 lg:pt-16 pb-8 sm:pb-24 lg:pb-28 text-center flex flex-col items-center justify-center sm:min-h-[540px] lg:min-h-[600px]">
-          <h1 className="font-display font-bold text-black text-[44px] sm:text-[86px] lg:text-[124px] xl:text-[144px] leading-[0.94] tracking-[-0.048em] select-none">
+        {/* Centered Hero Lockup with Visible Above-the-Fold Dual CTAs on All Viewports */}
+        <div className="pt-6 sm:pt-10 lg:pt-12 pb-8 sm:pb-12 lg:pb-14 text-center flex flex-col items-center justify-center">
+          <h1 className="font-display font-bold text-black text-[44px] sm:text-[82px] lg:text-[112px] xl:text-[128px] leading-[0.94] tracking-[-0.048em] select-none">
             Каждый звонок
             <br />
             в запись 24/7
           </h1>
 
-          <p className="mt-4 sm:mt-8 max-w-[560px] text-[15px] sm:text-[17px] leading-[1.45] font-medium text-black">
-            ИИ-администратор Voxi.by отвечает на звонки и заявки в Беларуси за 0.5 сек — без пропущенных и очередей.
+          <p className="mt-4 sm:mt-6 max-w-[640px] text-[15px] sm:text-[17px] leading-[1.48] font-medium text-[#262626]">
+            ИИ-администратор Voxi.by отвечает на звонки за 0.5 сек, называет цены в BYN и записывает клиентов в CRM и Telegram. Подключается к вашему номеру А1 или МТС с абонплатой 0 BYN.
           </p>
 
-          {/* Mobile-only Above-the-Fold Primary CTA */}
-          <div className="mt-5 flex sm:hidden flex-wrap items-center justify-center gap-2.5 w-full">
+          {/* Visible Primary & Secondary CTAs Above the Fold on Mobile, Tablet & Desktop */}
+          <div className="mt-6 sm:mt-7 flex flex-wrap items-center justify-center gap-3 w-full">
             <button
               type="button"
               onClick={() => onOpenVoiceTest?.()}
-              className="inline-flex items-center justify-center gap-2 min-h-[44px] px-5 rounded-full bg-black hover:bg-[#FE432A] text-white text-[13px] font-semibold transition-colors cursor-pointer"
+              className="inline-flex items-center justify-center gap-2.5 min-h-[46px] sm:min-h-[48px] px-6 sm:px-7 rounded-full bg-black hover:bg-[#FE432A] text-white text-[13.5px] sm:text-[14px] font-semibold transition-colors cursor-pointer"
             >
-              <PhoneCallingRoundedIcon size={16} />
+              <PhoneCallingRoundedIcon size={17} className="text-[#6BFF91]" />
               <span>Запустить живой звонок</span>
+            </button>
+            <button
+              type="button"
+              onClick={onOpenAuth}
+              className="inline-flex items-center justify-center gap-2 min-h-[46px] sm:min-h-[48px] px-6 sm:px-7 rounded-full bg-[#F5F5F5] hover:bg-[#D8E738] border border-black/[0.14] text-black text-[13.5px] sm:text-[14px] font-semibold transition-colors cursor-pointer"
+            >
+              <span>Попробовать бесплатно</span>
+              <span className="font-mono text-[11.5px] font-bold px-2 py-0.5 rounded-full bg-black text-[#6BFF91]">
+                +15 мин
+              </span>
             </button>
           </div>
         </div>
@@ -239,94 +249,61 @@ export const Hero: React.FC<HeroProps> = ({ onOpenVoiceTest, onOpenAuth }) => {
                 </div>
               </div>
 
-              {/* Card 1B: Soft Neutral Minimal Greeting (mirrors `Welcome back` card) */}
+              {/* Card 1B: High-Contrast 99-Z Compliant Greeting Card */}
               <ScrollReveal>
-                <div className="rounded-[24px] bg-[#E8E8E8] p-7 sm:p-8 min-h-[210px] flex flex-col justify-between">
-                  <span className="font-mono text-[10.5px] uppercase tracking-[0.1em] text-[#737373]">
-                    ВЕЧЕР · 21:42 · БЕЗ ГУДКОВ
+                <div className="rounded-[24px] bg-[#F5F5F5] border border-black/[0.08] p-7 sm:p-8 min-h-[210px] flex flex-col justify-between">
+                  <span className="font-mono text-[10.5px] uppercase tracking-[0.1em] text-[#525252]">
+                    ВЕЧЕР · 21:42 · ЗАКОН РБ № 99-З
                   </span>
-                  <div className="font-display text-[26px] sm:text-[30px] font-medium tracking-[-0.03em] leading-[1.1] text-[#666666]">
-                    «Здравствуйте, слушаю вас»
+                  <div className="font-display text-[22px] sm:text-[25px] font-bold tracking-[-0.03em] leading-[1.16] text-black">
+                    «Здравствуйте! СТО „Минск-Моторс“, разговор записывается. Чем могу помочь?»
                   </div>
-                  <div className="flex items-center justify-between font-mono text-[10.5px] uppercase tracking-wider text-[#737373]">
+                  <div className="flex items-center justify-between font-mono text-[10.5px] uppercase tracking-wider text-[#525252]">
                     <span>0 ОЧЕРЕДЕЙ</span>
-                    <span>24/7</span>
+                    <span className="text-black font-semibold">ПРИЁМ 24/7</span>
                   </div>
                 </div>
               </ScrollReveal>
 
-              {/* Card 1C: Quick Audio Comparison Bento Card */}
+              {/* Card 1C: Instant Telegram Lead Card Preview (replaces duplicate IVR card) */}
               <ScrollReveal>
                 <div className="rounded-[24px] bg-[#0A0A0A] text-white p-6 sm:p-7 space-y-5">
                   <div className="flex items-center justify-between">
-                    <span className="font-mono text-[10.5px] uppercase tracking-[0.1em] text-white/55">
-                      ДО / ПОСЛЕ VOXI.BY
+                    <span className="font-mono text-[10.5px] uppercase tracking-[0.1em] text-white/65">
+                      УВЕДОМЛЕНИЕ ЗА 1 СЕКУНДУ
                     </span>
                     <span className="font-mono text-[10.5px] uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-[#6BFF91] text-black font-semibold">
-                      0 ПРОПУЩЕННЫХ
+                      TELEGRAM + SMS
                     </span>
                   </div>
 
-                  <div className="space-y-3">
-                    <div className="rounded-[16px] bg-white/[0.06] p-4 space-y-1">
-                      <div className="flex items-center justify-between font-mono text-[10.5px] text-[#FE432A]">
-                        <span>ДО · ПРОПУЩЕННЫЙ ВЫЗОВ</span>
-                        <span>−45% ЛИДОВ</span>
-                      </div>
-                      <p className="text-[13px] text-white/75 leading-snug">
-                        Перезвон через 2–12 часов: «Спасибо, я уже записался в другом месте».
-                      </p>
+                  <div className="rounded-[18px] bg-[#1C3B36] border border-white/10 p-4 space-y-2.5 text-[12.5px]">
+                    <div className="font-mono text-[10.5px] text-[#6BFF91] uppercase tracking-wider">
+                      🔔 НОВАЯ ЗАЯВКА СО ЗВОНКА
                     </div>
-
-                    <div className="rounded-[16px] bg-[#1C3B36] p-4 space-y-1">
-                      <div className="flex items-center justify-between font-mono text-[10.5px] text-[#6BFF91]">
-                        <span>ПОСЛЕ · ОТВЕТ ЗА 0.5 СЕК</span>
-                        <span>ЗАПИСЬ В CRM</span>
+                    <div className="space-y-1 text-white/90">
+                      <div>
+                        <span className="text-white/60">Клиент:</span>{' '}
+                        <strong className="text-white">{activeDemo.client}</strong>
                       </div>
-                      <p className="text-[13px] text-white leading-snug">
-                        Назвал цену в BYN, проверил окно и прислал карточку в Telegram + SMS клиенту.
-                      </p>
+                      <div>
+                        <span className="text-white/60">Телефон:</span>{' '}
+                        <span className="font-mono text-white">{activeDemo.phone}</span>
+                      </div>
+                      <div>
+                        <span className="text-white/60">Окно:</span>{' '}
+                        <span className="text-white">{activeDemo.slot}</span>
+                      </div>
+                    </div>
+                    <div className="pt-2 border-t border-white/10 flex items-center justify-between font-mono text-[11px]">
+                      <span className="text-white/70">Оценка чека</span>
+                      <span className="text-[#D8E738] font-bold">{activeDemo.priceByn}</span>
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap gap-2 pt-1">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        handlePlay(
-                          'ivr',
-                          'Здравствуйте... Если вы хотите записаться... нажмите один... Для соединения с оператором... ожидайте на линии...',
-                          'maxim'
-                        )
-                      }
-                      className={`min-h-[44px] sm:min-h-[36px] px-3.5 rounded-full text-[11.5px] font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
-                        playingTrack === 'ivr'
-                          ? 'bg-[#FE432A] text-white'
-                          : 'bg-white/10 text-white/80 hover:bg-white/20'
-                      }`}
-                    >
-                      {playingTrack === 'ivr' ? <PauseIcon size={12} /> : <PlayIcon size={12} />}
-                      <span>Старый IVR</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        handlePlay(
-                          'voxi',
-                          'Здравствуйте! СТО «Минск-Моторс Экспресс», меня зовут Анна. У нас как раз есть свободный подъемник на сегодня в 18:30. Записать вас?',
-                          'anna'
-                        )
-                      }
-                      className={`min-h-[44px] sm:min-h-[36px] px-3.5 rounded-full text-[11.5px] font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
-                        playingTrack === 'voxi'
-                          ? 'bg-[#6BFF91] text-black'
-                          : 'bg-white text-black hover:bg-[#6BFF91]'
-                      }`}
-                    >
-                      {playingTrack === 'voxi' ? <PauseIcon size={12} /> : <PlayIcon size={12} />}
-                      <span>Ответ Voxi.by</span>
-                    </button>
-                  </div>
+                  <p className="text-[12.5px] text-white/70 leading-relaxed">
+                    Менеджер мгновенно получает готовую карточку в Telegram, а клиенту уходит SMS-визитка с адресом.
+                  </p>
                 </div>
               </ScrollReveal>
             </div>
@@ -433,9 +410,10 @@ export const Hero: React.FC<HeroProps> = ({ onOpenVoiceTest, onOpenAuth }) => {
                       type="button"
                       onClick={() => onOpenVoiceTest?.()}
                       aria-label="Открыть живой голосовой тест"
-                      className="w-10 h-10 rounded-full bg-white shadow-[0_4px_14px_rgba(0,0,0,0.08)] hover:bg-black hover:text-white text-black inline-flex items-center justify-center transition-colors cursor-pointer shrink-0"
+                      className="h-10 px-3.5 rounded-full bg-white shadow-[0_4px_14px_rgba(0,0,0,0.08)] hover:bg-black hover:text-white text-black text-[12px] font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
                     >
-                      <ArrowRightUpIcon size={17} />
+                      <span>Тест</span>
+                      <ArrowRightUpIcon size={15} />
                     </button>
                   </div>
                 </div>
@@ -510,13 +488,13 @@ export const Hero: React.FC<HeroProps> = ({ onOpenVoiceTest, onOpenAuth }) => {
                       </span>
                     </div>
 
-                    {/* Cut-off Big Metric matching `Total balance` in shopify.design */}
+                    {/* Cut-off Big Metric matching ROI Calculator default (30 calls/day, 20% missed, 80 BYN) */}
                     <div className="space-y-0.5">
-                      <div className="text-[13px] text-[#666666] font-medium">
+                      <div className="text-[13px] text-[#525252] font-medium">
                         Сохранённая выручка / мес
                       </div>
                       <div className="font-display text-[46px] font-bold tracking-[-0.04em] text-black leading-none group-hover:text-[#0225AC] transition-colors">
-                        +5 638 BYN
+                        +5 679 BYN
                       </div>
                     </div>
                   </div>

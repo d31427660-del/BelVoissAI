@@ -16,6 +16,7 @@ import {
 import { CallLog, AgentConfig, TelegramSettings, WebhookSettings, VoiceId } from '../../types';
 import { VoiceSimulator } from '../../lib/speechSynth';
 import { sendTestTelegramCard } from '../../lib/vapiService';
+import { YclientsService } from '../../lib/yclientsService';
 import { FieldLabel } from './FieldHelp';
 
 interface LeadsTabProps {
@@ -44,6 +45,9 @@ export const LeadsTab: React.FC<LeadsTabProps> = ({
   const [tgTestResult, setTgTestResult] = useState<{ ok: boolean; message: string } | null>(null);
 
   // CRM & Webhook integration states
+  const [yclientsCompanyId, setYclientsCompanyId] = useState(
+    agent.yclientsConfig?.platform === 'yclients' ? agent.yclientsConfig?.companyId || '' : ''
+  );
   const [partnerToken, setPartnerToken] = useState(
     agent.yclientsConfig?.platform === 'yclients' ? agent.yclientsConfig?.partnerToken || '' : ''
   );
@@ -54,12 +58,27 @@ export const LeadsTab: React.FC<LeadsTabProps> = ({
   const [googleOAuthToken, setGoogleOAuthToken] = useState(
     agent.yclientsConfig?.platform === 'google_calendar' ? agent.yclientsConfig?.partnerToken || '' : ''
   );
+  const [calendarTestResult, setCalendarTestResult] = useState<{ ok: boolean; message: string } | null>(null);
+  const [isTestingCalendar, setIsTestingCalendar] = useState(false);
   const [webhookUrl, setWebhookUrl] = useState(webhookSettings?.webhookUrl || '');
   const [webhookEnabled, setWebhookEnabled] = useState(webhookSettings?.isEnabled ?? false);
 
-  // SMS follow-up toggle
+  // SMS follow-up states
   const [smsFollowUpEnabled, setSmsFollowUpEnabled] = useState<boolean>(
     agent.callerNotification?.isEnabled ?? true
+  );
+  const [smsProvider, setSmsProvider] = useState<'sms_by' | 'rocketsms' | 'viber_business'>(
+    agent.callerNotification?.provider === 'rocketsms' || agent.callerNotification?.provider === 'viber_business'
+      ? agent.callerNotification.provider
+      : 'sms_by'
+  );
+  const [smsApiKey, setSmsApiKey] = useState(agent.callerNotification?.apiKey || '');
+  const [smsApiLogin, setSmsApiLogin] = useState(agent.callerNotification?.apiLogin || '');
+  const [smsSenderName, setSmsSenderName] = useState(agent.callerNotification?.senderName || 'Voxi');
+  const [smsWebhookUrl, setSmsWebhookUrl] = useState(agent.callerNotification?.webhookUrl || '');
+  const [smsTemplate, setSmsTemplate] = useState(
+    agent.callerNotification?.template ||
+      'Здравствуйте, {ИМЯ}! Вы записаны в {КОМПАНИЯ} на {ВРЕМЯ}. Наш адрес: {АДРЕС}. Ждём вас!'
   );
 
   useEffect(() => {
@@ -73,10 +92,27 @@ export const LeadsTab: React.FC<LeadsTabProps> = ({
 
   useEffect(() => {
     setSmsFollowUpEnabled(agent.callerNotification?.isEnabled ?? true);
+    if (agent.callerNotification) {
+      if (
+        agent.callerNotification.provider === 'sms_by' ||
+        agent.callerNotification.provider === 'rocketsms' ||
+        agent.callerNotification.provider === 'viber_business'
+      ) {
+        setSmsProvider(agent.callerNotification.provider);
+      }
+      setSmsApiKey(agent.callerNotification.apiKey || '');
+      setSmsApiLogin(agent.callerNotification.apiLogin || '');
+      setSmsSenderName(agent.callerNotification.senderName || 'Voxi');
+      setSmsWebhookUrl(agent.callerNotification.webhookUrl || '');
+      if (agent.callerNotification.template) {
+        setSmsTemplate(agent.callerNotification.template);
+      }
+    }
     if (agent.yclientsConfig?.platform === 'google_calendar') {
       setGoogleCalendarId(agent.yclientsConfig.googleCalendarId || agent.yclientsConfig.companyId || '');
       setGoogleOAuthToken(agent.yclientsConfig.partnerToken || '');
     } else if (agent.yclientsConfig?.platform === 'yclients') {
+      setYclientsCompanyId(agent.yclientsConfig.companyId || '');
       setPartnerToken(agent.yclientsConfig.partnerToken || '');
     }
   }, [agent]);
@@ -145,11 +181,11 @@ export const LeadsTab: React.FC<LeadsTabProps> = ({
     onSaveTelegram(localTg);
 
     const hasGoogle = Boolean(googleCalendarId.trim() && googleOAuthToken.trim());
-    const hasYclients = Boolean(partnerToken.trim());
+    const hasYclients = Boolean(partnerToken.trim() && yclientsCompanyId.trim());
     const nextPlatform =
       hasGoogle && !hasYclients
         ? 'google_calendar'
-        : hasYclients
+        : hasYclients || partnerToken.trim()
         ? 'yclients'
         : googleCalendarId.trim()
         ? 'google_calendar'
@@ -157,24 +193,27 @@ export const LeadsTab: React.FC<LeadsTabProps> = ({
 
     onSaveAgent({
       ...agent,
-      callerNotification: agent.callerNotification
-        ? {
-            ...agent.callerNotification,
-            isEnabled: smsFollowUpEnabled
-          }
-        : {
-            isEnabled: smsFollowUpEnabled,
-            channel: 'sms',
-            provider: 'sms_by',
-            template: 'Здравствуйте, {ИМЯ}! Вы записаны в {КОМПАНИЯ} на {ВРЕМЯ}. Наш адрес: {АДРЕС}. Ждём вас!',
-            sendMapLink: false,
-            notifyOnlyOnLead: true
-          },
+      callerNotification: {
+        ...(agent.callerNotification || {
+          sendMapLink: false,
+          notifyOnlyOnLead: true,
+        }),
+        isEnabled: smsFollowUpEnabled,
+        channel: smsProvider === 'viber_business' ? 'viber' : 'sms',
+        provider: smsProvider,
+        apiKey: smsApiKey.trim(),
+        apiLogin: smsApiLogin.trim(),
+        senderName: smsSenderName.trim() || 'Voxi',
+        webhookUrl: smsWebhookUrl.trim(),
+        template:
+          smsTemplate.trim() ||
+          'Здравствуйте, {ИМЯ}! Вы записаны в {КОМПАНИЯ} на {ВРЕМЯ}. Наш адрес: {АДРЕС}. Ждём вас!',
+      },
       yclientsConfig: {
         isEnabled: Boolean(hasYclients || hasGoogle || googleCalendarId.trim()),
         partnerToken: nextPlatform === 'google_calendar' ? googleOAuthToken.trim() : partnerToken.trim(),
         companyId:
-          nextPlatform === 'google_calendar' ? googleCalendarId.trim() : agent.yclientsConfig?.companyId || '',
+          nextPlatform === 'google_calendar' ? googleCalendarId.trim() : yclientsCompanyId.trim(),
         googleCalendarId: googleCalendarId.trim(),
         platform: nextPlatform,
         autoBookSlots: agent.yclientsConfig?.autoBookSlots ?? false,
@@ -192,6 +231,16 @@ export const LeadsTab: React.FC<LeadsTabProps> = ({
         sendFormat: webhookSettings?.sendFormat || 'json_standard'
       });
     }
+  };
+
+  const handleTestCalendar = async (platform: 'yclients' | 'google_calendar') => {
+    setIsTestingCalendar(true);
+    setCalendarTestResult(null);
+    const companyId = platform === 'google_calendar' ? googleCalendarId.trim() : yclientsCompanyId.trim();
+    const token = platform === 'google_calendar' ? googleOAuthToken.trim() : partnerToken.trim();
+    const res = await YclientsService.testConnection(platform, companyId, token);
+    setIsTestingCalendar(false);
+    setCalendarTestResult(res);
   };
 
   const handleTestTelegram = async () => {
@@ -360,24 +409,173 @@ export const LeadsTab: React.FC<LeadsTabProps> = ({
         )}
 
         {/* SMS-визитка клиенту */}
-        <div className="pt-4 border-t border-black/[0.08] flex items-center justify-between gap-4">
-          <label htmlFor="sms-followup-toggle" className="cursor-pointer">
-            <div className="text-[13.5px] font-semibold text-black">
-              SMS-визитка клиенту сразу после звонка
-            </div>
-            <div className="text-[12px] text-[#737373] mt-0.5">
-              Отправляет клиенту SMS с адресом, датой записи и телефоном компании
-            </div>
-          </label>
-          <input
-            id="sms-followup-toggle"
-            type="checkbox"
-            {...nativeSwitchAttr}
-            aria-label="SMS-визитка клиенту сразу после звонка"
-            checked={smsFollowUpEnabled}
-            onChange={(e) => setSmsFollowUpEnabled(e.target.checked)}
-            className="w-4 h-4 accent-black cursor-pointer shrink-0"
-          />
+        <div className="pt-4 border-t border-black/[0.08] space-y-4">
+          <div className="flex items-center justify-between gap-4">
+            <label htmlFor="sms-followup-toggle" className="cursor-pointer">
+              <div className="text-[13.5px] font-semibold text-black">
+                SMS-визитка клиенту сразу после звонка
+              </div>
+              <div className="text-[12px] text-[#737373] mt-0.5">
+                Отправляет клиенту SMS/Viber с адресом, датой записи и телефоном компании
+              </div>
+            </label>
+            <input
+              id="sms-followup-toggle"
+              name="smsFollowUpEnabled"
+              type="checkbox"
+              {...nativeSwitchAttr}
+              checked={smsFollowUpEnabled}
+              onChange={(e) => setSmsFollowUpEnabled(e.target.checked)}
+              className="w-4 h-4 accent-black cursor-pointer shrink-0"
+            />
+          </div>
+
+          {smsFollowUpEnabled && (
+            <fieldset className="p-4 rounded-[18px] bg-[#F5F5F5] border border-black/[0.08] space-y-3.5">
+              <legend className="text-[12px] font-semibold text-black px-1">
+                Настройки шлюза SMS / Viber
+              </legend>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="space-y-1">
+                  <label htmlFor="sms-provider" className="block text-[11.5px] font-semibold text-black">
+                    Провайдер рассылки
+                  </label>
+                  <select
+                    id="sms-provider"
+                    name="smsProvider"
+                    value={smsProvider}
+                    onChange={(e) =>
+                      setSmsProvider(e.target.value as 'sms_by' | 'rocketsms' | 'viber_business')
+                    }
+                    className="w-full px-3 py-2 min-h-[40px] rounded-[10px] bg-white border border-black/[0.1] focus:border-black text-[12.5px] text-black focus:outline-none"
+                  >
+                    <option value="sms_by">SMS.by (Беларусь)</option>
+                    <option value="rocketsms">RocketSMS.by (Беларусь)</option>
+                    <option value="viber_business">Viber Business / Webhook</option>
+                  </select>
+                </div>
+
+                <div className="space-y-1">
+                  <label htmlFor="sms-sender-name" className="block text-[11.5px] font-semibold text-black">
+                    Альфа-имя отправителя
+                  </label>
+                  <input
+                    id="sms-sender-name"
+                    name="smsSenderName"
+                    type="text"
+                    value={smsSenderName}
+                    onChange={(e) => setSmsSenderName(e.target.value)}
+                    placeholder="Например: Voxi"
+                    maxLength={11}
+                    autoCorrect="off"
+                    spellCheck={false}
+                    className="w-full px-3 py-2 min-h-[40px] rounded-[10px] bg-white border border-black/[0.1] focus:border-black text-[12.5px] font-mono text-black focus:outline-none"
+                  />
+                </div>
+
+                {smsProvider === 'rocketsms' ? (
+                  <div className="space-y-1">
+                    <label htmlFor="sms-api-login" className="block text-[11.5px] font-semibold text-black">
+                      Логин RocketSMS
+                    </label>
+                    <input
+                      id="sms-api-login"
+                      name="smsApiLogin"
+                      type="text"
+                      value={smsApiLogin}
+                      onChange={(e) => setSmsApiLogin(e.target.value)}
+                      placeholder="Логин из кабинета RocketSMS"
+                      autoComplete="username"
+                      autoCorrect="off"
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      className="w-full px-3 py-2 min-h-[40px] rounded-[10px] bg-white border border-black/[0.1] focus:border-black text-[12.5px] font-mono text-black focus:outline-none"
+                    />
+                  </div>
+                ) : (
+                  <div className="space-y-1">
+                    <label htmlFor="sms-api-key" className="block text-[11.5px] font-semibold text-black">
+                      {smsProvider === 'sms_by' ? 'API-токен SMS.by' : 'Bearer-токен шлюза (опц.)'}
+                    </label>
+                    <input
+                      id="sms-api-key"
+                      name="smsApiKey"
+                      type="password"
+                      value={smsApiKey}
+                      onChange={(e) => setSmsApiKey(e.target.value)}
+                      placeholder={smsProvider === 'sms_by' ? 'Вставьте токен SMS.by' : 'Секретный ключ'}
+                      autoComplete="off"
+                      autoCorrect="off"
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      className="w-full px-3 py-2 min-h-[40px] rounded-[10px] bg-white border border-black/[0.1] focus:border-black text-[12.5px] font-mono text-black focus:outline-none"
+                    />
+                  </div>
+                )}
+              </div>
+
+              {smsProvider === 'rocketsms' && (
+                <div className="space-y-1">
+                  <label htmlFor="sms-rocketsms-pass" className="block text-[11.5px] font-semibold text-black">
+                    Пароль / API-ключ RocketSMS
+                  </label>
+                  <input
+                    id="sms-rocketsms-pass"
+                    name="smsApiKey"
+                    type="password"
+                    value={smsApiKey}
+                    onChange={(e) => setSmsApiKey(e.target.value)}
+                    placeholder="Пароль или API-ключ RocketSMS"
+                    autoComplete="off"
+                    autoCorrect="off"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    className="w-full px-3 py-2 min-h-[40px] rounded-[10px] bg-white border border-black/[0.1] focus:border-black text-[12.5px] font-mono text-black focus:outline-none"
+                  />
+                </div>
+              )}
+
+              {smsProvider === 'viber_business' && (
+                <div className="space-y-1">
+                  <label htmlFor="sms-viber-url" className="block text-[11.5px] font-semibold text-black">
+                    Webhook URL Viber Business
+                  </label>
+                  <input
+                    id="sms-viber-url"
+                    name="smsWebhookUrl"
+                    type="url"
+                    value={smsWebhookUrl}
+                    onChange={(e) => setSmsWebhookUrl(e.target.value)}
+                    placeholder="https://gateway.company.by/viber/send"
+                    autoCorrect="off"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    className="w-full px-3 py-2 min-h-[40px] rounded-[10px] bg-white border border-black/[0.1] focus:border-black text-[12.5px] font-mono text-black focus:outline-none"
+                  />
+                </div>
+              )}
+
+              <div className="space-y-1">
+                <label htmlFor="sms-template" className="block text-[11.5px] font-semibold text-black">
+                  Шаблон сообщения клиенту
+                </label>
+                <textarea
+                  id="sms-template"
+                  name="smsTemplate"
+                  rows={2}
+                  value={smsTemplate}
+                  onChange={(e) => setSmsTemplate(e.target.value)}
+                  aria-describedby="sms-template-hint"
+                  className="w-full px-3 py-2 rounded-[10px] bg-white border border-black/[0.1] focus:border-black text-[12.5px] text-black focus:outline-none resize-y"
+                />
+                <p id="sms-template-hint" className="text-[11px] text-[#737373]">
+                  Доступные переменные: <code>{'{ИМЯ}'}</code>, <code>{'{КОМПАНИЯ}'}</code>,{' '}
+                  <code>{'{ВРЕМЯ}'}</code>, <code>{'{АДРЕС}'}</code>, <code>{'{ТЕЛЕФОН}'}</code>.
+                </p>
+              </div>
+            </fieldset>
+          )}
         </div>
       </section>
 
@@ -671,15 +869,52 @@ export const LeadsTab: React.FC<LeadsTabProps> = ({
             <div className="p-4 rounded-[18px] bg-white border border-black/[0.08] space-y-2.5">
               <div className="font-display text-[14px] font-bold text-black">YCLIENTS (онлайн-запись)</div>
               <p className="text-[12px] text-[#737373]">
-                Подключение через Partner Token для чтения свободных окон в салонах и клиниках.
+                Подключение через ID филиала и Partner Token для чтения свободных окон и записи.
               </p>
-              <input
-                type="text"
-                placeholder="Вставьте Partner Token YCLIENTS"
-                value={partnerToken}
-                onChange={(e) => setPartnerToken(e.target.value)}
-                className="w-full px-3.5 py-2 rounded-[10px] bg-[#F5F5F5] focus:bg-white border border-black/[0.08] focus:border-black text-[12px] font-mono focus:outline-none"
-              />
+              <div className="space-y-1">
+                <label htmlFor="yclients-company-id" className="block text-[11px] font-semibold text-black">
+                  ID филиала (Company ID)
+                </label>
+                <input
+                  id="yclients-company-id"
+                  name="yclientsCompanyId"
+                  type="text"
+                  inputMode="numeric"
+                  autoCorrect="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  placeholder="Например: 849201"
+                  value={yclientsCompanyId}
+                  onChange={(e) => setYclientsCompanyId(e.target.value)}
+                  className="w-full px-3.5 py-2 rounded-[10px] bg-[#F5F5F5] focus:bg-white border border-black/[0.08] focus:border-black text-[12px] font-mono focus:outline-none"
+                />
+              </div>
+              <div className="space-y-1">
+                <label htmlFor="yclients-partner-token" className="block text-[11px] font-semibold text-black">
+                  Partner Token YCLIENTS
+                </label>
+                <input
+                  id="yclients-partner-token"
+                  name="partnerToken"
+                  type="password"
+                  autoComplete="off"
+                  autoCorrect="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  placeholder="Вставьте Partner Token YCLIENTS"
+                  value={partnerToken}
+                  onChange={(e) => setPartnerToken(e.target.value)}
+                  className="w-full px-3.5 py-2 rounded-[10px] bg-[#F5F5F5] focus:bg-white border border-black/[0.08] focus:border-black text-[12px] font-mono focus:outline-none"
+                />
+              </div>
+              <button
+                type="button"
+                disabled={isTestingCalendar || !yclientsCompanyId.trim() || !partnerToken.trim()}
+                onClick={() => handleTestCalendar('yclients')}
+                className="px-3.5 py-1.5 rounded-full bg-black hover:bg-[#171717] text-white text-[11.5px] font-semibold transition-colors disabled:opacity-35 cursor-pointer"
+              >
+                {isTestingCalendar ? 'Проверяем...' : 'Проверить YCLIENTS'}
+              </button>
             </div>
 
             <div className="p-4 rounded-[18px] bg-white border border-black/[0.08] space-y-2.5">
@@ -687,21 +922,63 @@ export const LeadsTab: React.FC<LeadsTabProps> = ({
               <p className="text-[12px] text-[#737373]">
                 Проверка расписания через Google Calendar API в реальном времени.
               </p>
-              <input
-                type="text"
-                placeholder="Calendar ID (например, primary или email)"
-                value={googleCalendarId}
-                onChange={(e) => setGoogleCalendarId(e.target.value)}
-                className="w-full px-3.5 py-2 rounded-[10px] bg-[#F5F5F5] focus:bg-white border border-black/[0.08] focus:border-black text-[12px] font-mono focus:outline-none"
-              />
-              <input
-                type="password"
-                placeholder="OAuth2 Access Token"
-                value={googleOAuthToken}
-                onChange={(e) => setGoogleOAuthToken(e.target.value)}
-                className="w-full px-3.5 py-2 rounded-[10px] bg-[#F5F5F5] focus:bg-white border border-black/[0.08] focus:border-black text-[12px] font-mono focus:outline-none"
-              />
+              <div className="space-y-1">
+                <label htmlFor="google-calendar-id" className="block text-[11px] font-semibold text-black">
+                  Calendar ID
+                </label>
+                <input
+                  id="google-calendar-id"
+                  name="googleCalendarId"
+                  type="text"
+                  autoCorrect="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  placeholder="primary или email календаря"
+                  value={googleCalendarId}
+                  onChange={(e) => setGoogleCalendarId(e.target.value)}
+                  className="w-full px-3.5 py-2 rounded-[10px] bg-[#F5F5F5] focus:bg-white border border-black/[0.08] focus:border-black text-[12px] font-mono focus:outline-none"
+                />
+              </div>
+              <div className="space-y-1">
+                <label htmlFor="google-oauth-token" className="block text-[11px] font-semibold text-black">
+                  OAuth2 Access Token
+                </label>
+                <input
+                  id="google-oauth-token"
+                  name="googleOAuthToken"
+                  type="password"
+                  autoComplete="off"
+                  autoCorrect="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  placeholder="OAuth2 Access Token"
+                  value={googleOAuthToken}
+                  onChange={(e) => setGoogleOAuthToken(e.target.value)}
+                  className="w-full px-3.5 py-2 rounded-[10px] bg-[#F5F5F5] focus:bg-white border border-black/[0.08] focus:border-black text-[12px] font-mono focus:outline-none"
+                />
+              </div>
+              <button
+                type="button"
+                disabled={isTestingCalendar || !googleCalendarId.trim() || !googleOAuthToken.trim()}
+                onClick={() => handleTestCalendar('google_calendar')}
+                className="px-3.5 py-1.5 rounded-full bg-black hover:bg-[#171717] text-white text-[11.5px] font-semibold transition-colors disabled:opacity-35 cursor-pointer"
+              >
+                {isTestingCalendar ? 'Проверяем...' : 'Проверить Google Calendar'}
+              </button>
             </div>
+
+            {calendarTestResult && (
+              <div
+                role="status"
+                className={`sm:col-span-2 p-3 rounded-[14px] text-[12px] font-semibold border ${
+                  calendarTestResult.ok
+                    ? 'bg-[#0A0A0A] text-white border-black'
+                    : 'bg-[#FFF5F3] text-[#991B1B] border-[#FE432A]/40'
+                }`}
+              >
+                {calendarTestResult.message}
+              </div>
+            )}
 
             <div className="p-4 rounded-[18px] bg-white border border-black/[0.08] space-y-2.5 sm:col-span-2">
               <div className="flex items-center justify-between gap-2">

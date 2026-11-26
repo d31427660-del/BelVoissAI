@@ -73,7 +73,7 @@ const EDITORIAL_CARDS: EditorialNicheCard[] = [
     tileNote: 'Консультации по графикам, медкомиссии и запись на вводное занятие.',
     voice: 'anna',
     audioPhrase:
-      'Да, конечно! Сегодня в восемнадцать тридцать есть свободное место на вводное занятие. Подскажите ваше имя, и я сразу отправлю пропуск вам в Телеграм.',
+      'Да, конечно! Завтра в восемнадцать тридцать есть свободное место на вводное занятие. Подскажите ваше имя, и я сразу отправлю вам SMS-визитку с адресом и временем.',
     company: 'Автошкола «Драйв-Минск» · ул. Сурганова, 24 (м. Академия наук)',
     tasks: [
       'Ответы по цене обучения в BYN, топливу и рассрочке на 4 платежа',
@@ -116,7 +116,7 @@ const EDITORIAL_CARDS: EditorialNicheCard[] = [
     footerRight: 'ОТ 55 BYN · ЗАПИСЬ',
     tileLabel: 'САЛОН «ЛОФТ БЬЮТИ»',
     tileHeadline: 'Стрижка, маникюр и подбор мастера',
-    tileNote: 'Бронирует свободные слоты в YCLIENTS и отправляет напоминание за 3 часа.',
+    tileNote: 'Бронирует свободные слоты в YCLIENTS и отправляет клиенту SMS-визитку с адресом.',
     voice: 'anna',
     audioPhrase:
       'Комплекс мужская стрижка плюс моделирование бороды с горячим полотенцем стоит 85 рублей. Кофе или сидр для вас бесплатно!',
@@ -124,7 +124,7 @@ const EDITORIAL_CARDS: EditorialNicheCard[] = [
     tasks: [
       'Запись на стрижку, окрашивание, барберинг и маникюр Luxio',
       'Подбор свободного окна к мастеру категорий Top и Pro',
-      'Онлайн-бронирование в YCLIENTS и напоминания клиенту в Telegram',
+      'Онлайн-бронирование в YCLIENTS и SMS-визитка клиенту сразу после звонка',
     ],
   },
   {
@@ -317,7 +317,7 @@ export const NicheScenarios: React.FC<NicheScenariosProps> = ({
                         className="self-start inline-flex items-center gap-1.5 min-h-[44px] min-w-[44px] -ml-2 px-2 text-[12px] font-semibold text-black hover:text-[#0225AC] cursor-pointer"
                       >
                         {isPlaying ? <PauseIcon size={14} /> : <PlayIcon size={14} />}
-                        <span>{isPlaying ? 'Pause' : 'Play'}</span>
+                        <span>{isPlaying ? 'Пауза' : 'Прослушать'}</span>
                       </button>
                     </div>
                   ) : (
@@ -350,7 +350,7 @@ export const NicheScenarios: React.FC<NicheScenariosProps> = ({
                         }`}
                       >
                         {isPlaying ? <PauseIcon size={14} /> : <PlayIcon size={14} />}
-                        <span>{isPlaying ? 'Пауза' : 'Play'}</span>
+                        <span>{isPlaying ? 'Пауза' : 'Прослушать'}</span>
                       </button>
                     </div>
                   )}

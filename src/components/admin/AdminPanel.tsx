@@ -392,11 +392,14 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onExitToLanding }) => {
 
           <form onSubmit={handleLogin} className="space-y-4">
             <div>
-              <label className="block text-xs font-normal text-zinc-300 mb-1.5">
+              <label htmlFor="admin-master-pin" className="block text-xs font-normal text-zinc-300 mb-1.5">
                 Мастер PIN-код или пароль администратора
               </label>
               <input
+                id="admin-master-pin"
+                name="pin"
                 type="password"
+                autoComplete="current-password"
                 autoFocus
                 placeholder="Введите мастер PIN-код из .env"
                 value={pinInput}

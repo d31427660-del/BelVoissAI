@@ -191,7 +191,7 @@ curl_setopt_array($ch, [
 
 $rawResp = curl_exec($ch);
 $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
-curl_close($ch);
+unset($ch);
 
 $data = is_string($rawResp) ? json_decode($rawResp, true) : null;
 $redirectUrl = is_array($data) ? ($data['checkout']['redirect_url'] ?? '') : '';

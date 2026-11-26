@@ -75,7 +75,7 @@ export async function syncWithVapiApi(
   try {
     const res = await fetch('/api/telephony', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
       body: JSON.stringify({
         action: 'sync_assistant',
         apiKey: apiKey?.trim() || '',
@@ -112,7 +112,7 @@ export async function testSipNode(params: {
   try {
     const res = await fetch('/api/telephony', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
       body: JSON.stringify({
         action: 'test_sip',
         ...params,
@@ -136,7 +136,7 @@ export async function testFallbackPhone(params: {
   try {
     const res = await fetch('/api/telephony', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
       body: JSON.stringify({
         action: 'test_fallback',
         ...params,
@@ -160,7 +160,7 @@ export async function sendTestTelegramCard(params: {
   try {
     const res = await fetch('/api/telephony', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
       body: JSON.stringify({
         action: 'test_telegram',
         ...params,

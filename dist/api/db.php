@@ -161,14 +161,16 @@ function voxi_issue_session(PDO $pdo, string $userId): string
     return $rawToken;
 }
 
-function voxi_get_admin_hmac_token(array $cfg): string
+function voxi_get_admin_hmac_token(array $cfg, ?int $expiresAt = null): string
 {
     $pin = trim((string)($cfg['admin_master_pin'] ?? ''));
     if ($pin === '') {
         return '';
     }
+    $exp = $expiresAt ?? (time() + 12 * 3600);
     $secret = $pin . '|' . (string)($cfg['db_pass'] ?? '') . '|voxi_master_admin_salt';
-    return hash_hmac('sha256', 'voxi_admin_panel_session_v1', $secret);
+    $sig = hash_hmac('sha256', "voxi_admin_panel_session_v2|{$exp}", $secret);
+    return "{$exp}.{$sig}";
 }
 
 function voxi_verify_admin_request(array $cfg, array $body = []): bool
@@ -177,10 +179,15 @@ function voxi_verify_admin_request(array $cfg, array $body = []): bool
     if ($masterPin === '') {
         return false;
     }
-    $expected = voxi_get_admin_hmac_token($cfg);
     $provided = trim((string)($_SERVER['HTTP_X_ADMIN_TOKEN'] ?? ($body['adminToken'] ?? '')));
-    if ($expected !== '' && $provided !== '' && hash_equals($expected, $provided)) {
-        return true;
+    if ($provided !== '' && str_contains($provided, '.')) {
+        [$expStr, $sig] = explode('.', $provided, 2);
+        if (ctype_digit($expStr) && (int)$expStr >= time()) {
+            $expected = voxi_get_admin_hmac_token($cfg, (int)$expStr);
+            if ($expected !== '' && hash_equals($expected, "{$expStr}.{$sig}")) {
+                return true;
+            }
+        }
     }
     $pin = trim((string)($body['pin'] ?? ''));
     if ($pin !== '' && hash_equals($masterPin, $pin)) {
@@ -956,6 +963,9 @@ if ($action === 'confirm_reset_password') {
         'UPDATE users SET password_hash = ?, reset_token_hash = NULL, reset_token_expires_at = NULL WHERE id = ?'
     )->execute([$newHash, $userRow['id']]);
 
+    // Отзываем все старые активные сессии пользователя при смене пароля
+    $pdo->prepare('DELETE FROM user_sessions WHERE user_id = ?')->execute([$userRow['id']]);
+
     voxi_issue_session($pdo, (string)$userRow['id']);
     $bundle = voxi_load_workspace_bundle($pdo, $userRow);
     voxi_json(array_merge(['ok' => true], $bundle));
@@ -975,7 +985,15 @@ if ($action === 'save_agent') {
         voxi_json(['ok' => false, 'error' => 'Не переданы настройки ассистента'], 400);
     }
 
-    $agentId = !empty($agent['id']) && strlen((string)$agent['id']) <= 36 ? (string)$agent['id'] : voxi_uuid();
+    // Строгая изоляция между клиентами (Tenant Isolation):
+    // никогда не доверяем клиентскому agent['id'], привязываем запись строго к user_id текущей сессии
+    $stmtExisting = $pdo->prepare('SELECT id FROM assistants WHERE user_id = ? LIMIT 1');
+    $stmtExisting->execute([$userId]);
+    $existingRow = $stmtExisting->fetch();
+    $agentId = (is_array($existingRow) && !empty($existingRow['id']))
+        ? (string)$existingRow['id']
+        : voxi_uuid();
+
     $name = mb_substr(trim((string)($agent['name'] ?? 'Голосовой ассистент')), 0, 200);
     $niche = mb_substr(trim((string)($agent['niche'] ?? 'driving_school')), 0, 64);
     $voice = mb_substr(trim((string)($agent['voice'] ?? 'anna')), 0, 32);
@@ -998,46 +1016,60 @@ if ($action === 'save_agent') {
     if ($isSuspended) {
         $agent['isActive'] = false;
     }
+    $agent['id'] = $agentId;
     $configJson = json_encode($agent, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 
-    $stmt = $pdo->prepare(
-        'INSERT INTO assistants (
-           id, user_id, name, niche, voice, speech_rate, formality,
-           company_name, city, address, phone, working_hours,
-           pricing_and_services, knowledge_base, first_message, system_prompt,
-           config_json, vapi_assistant_id, is_active
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-         ON DUPLICATE KEY UPDATE
-           name = VALUES(name),
-           niche = VALUES(niche),
-           voice = VALUES(voice),
-           speech_rate = VALUES(speech_rate),
-           formality = VALUES(formality),
-           company_name = VALUES(company_name),
-           city = VALUES(city),
-           address = VALUES(address),
-           phone = VALUES(phone),
-           working_hours = VALUES(working_hours),
-           pricing_and_services = VALUES(pricing_and_services),
-           knowledge_base = VALUES(knowledge_base),
-           first_message = VALUES(first_message),
-           system_prompt = VALUES(system_prompt),
-           config_json = VALUES(config_json),
-           vapi_assistant_id = VALUES(vapi_assistant_id),
-           is_active = VALUES(is_active),
-           updated_at = NOW()'
-    );
-    $stmt->execute([
-        $agentId, $userId, $name, $niche, $voice, $speechRate, $formality,
-        $companyName, $city, $address, $phone, $workingHours,
-        $pricing, $kb, $firstMsg, $sysPrompt,
-        $configJson, $vapiId, $isActive,
-    ]);
+    if (is_array($existingRow)) {
+        $stmt = $pdo->prepare(
+            'UPDATE assistants SET
+               name = ?,
+               niche = ?,
+               voice = ?,
+               speech_rate = ?,
+               formality = ?,
+               company_name = ?,
+               city = ?,
+               address = ?,
+               phone = ?,
+               working_hours = ?,
+               pricing_and_services = ?,
+               knowledge_base = ?,
+               first_message = ?,
+               system_prompt = ?,
+               config_json = ?,
+               vapi_assistant_id = ?,
+               is_active = ?,
+               updated_at = NOW()
+             WHERE user_id = ?'
+        );
+        $stmt->execute([
+            $name, $niche, $voice, $speechRate, $formality,
+            $companyName, $city, $address, $phone, $workingHours,
+            $pricing, $kb, $firstMsg, $sysPrompt,
+            $configJson, $vapiId, $isActive,
+            $userId,
+        ]);
+    } else {
+        $stmt = $pdo->prepare(
+            'INSERT INTO assistants (
+               id, user_id, name, niche, voice, speech_rate, formality,
+               company_name, city, address, phone, working_hours,
+               pricing_and_services, knowledge_base, first_message, system_prompt,
+               config_json, vapi_assistant_id, is_active
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+        );
+        $stmt->execute([
+            $agentId, $userId, $name, $niche, $voice, $speechRate, $formality,
+            $companyName, $city, $address, $phone, $workingHours,
+            $pricing, $kb, $firstMsg, $sysPrompt,
+            $configJson, $vapiId, $isActive,
+        ]);
+    }
 
     $pdo->prepare('UPDATE users SET company_name = ?, niche = ?, updated_at = NOW() WHERE id = ?')
         ->execute([$companyName, $niche, $userId]);
 
-    voxi_json(['ok' => true]);
+    voxi_json(['ok' => true, 'agentId' => $agentId]);
 }
 
 // --- POST ?action=save_integrations ---
@@ -1153,11 +1185,10 @@ if ($action === 'record_call') {
     $capturedJson = json_encode($captured, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     $transcriptJson = json_encode($log['transcript'] ?? [], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 
-    $isVoicemail = ($status === 'voicemail_detected');
-    $isTestCall = !empty($log['isTest']) || str_starts_with($callId, 'test-') || str_starts_with($callId, 'call-sim-') || str_starts_with($callId, 'call-live-');
-    $rate = (float)$authUser['rate_per_minute'] > 0 ? (float)$authUser['rate_per_minute'] : 0.45;
-    $usedMinutes = ($isTestCall || $isVoicemail) ? 0.0 : max(0.25, round($durationSec / 60, 2));
-    $costByn = $isVoicemail ? 0.0 : round($usedMinutes * $rate, 2);
+    // Браузерный эндпоинт record_call сохраняет только тестовые/демо журналы звонков.
+    // Реальное списание боевых минут выполняется исключительно серверным vapi-webhook.php.
+    $usedMinutes = 0.0;
+    $costByn = 0.0;
 
     $pdo->beginTransaction();
     try {
@@ -1185,11 +1216,6 @@ if ($action === 'record_call') {
                 $capturedJson,
                 $transcriptJson,
             ]);
-
-            // Списание минут (сначала из 15 бесплатных, остаток — в счёт месяца по постоплате)
-            if (!$isTestCall && !$isVoicemail && $usedMinutes > 0) {
-                voxi_record_postpaid_usage($pdo, $userId, $usedMinutes, $callId, $callerNumber, $durationSec);
-            }
         }
         $pdo->commit();
     } catch (Throwable $err) {

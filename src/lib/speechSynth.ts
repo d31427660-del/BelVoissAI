@@ -86,8 +86,10 @@ export class VoiceSimulator {
     voiceName: VoiceId = 'anna',
     onStart?: () => void,
     onEnd?: () => void,
-    onWaveformUpdate?: (waveLevels: number[]) => void
+    onWaveformUpdate?: (waveLevels: number[]) => void,
+    speechRate: number = 1.05
   ): Promise<void> {
+    const clampedRate = Number.isFinite(speechRate) ? Math.min(1.3, Math.max(0.7, speechRate)) : 1.05;
     return new Promise((resolve) => {
       this.stop();
       const token = ++this.activeToken;
@@ -100,51 +102,35 @@ export class VoiceSimulator {
         }
 
         const spokenText = text;
-        const textWithAnna = spokenText.replace(/меня зовут (Максим|Дмитрий)/gi, 'меня зовут Анна');
-        const textWithMaxim = spokenText.replace(/меня зовут (Анна|Дмитрий)/gi, 'меня зовут Максим');
-
+        const isMaleVoice = voiceName === 'maxim' || (voiceName as string) === 'dmitry';
         const key = this.normalizeKey(voiceName, spokenText);
-        const dmitryKey = this.normalizeKey('dmitry', spokenText);
-        const maximKey = this.normalizeKey('maxim', spokenText);
-        const annaKey = this.normalizeKey('anna', spokenText);
         const rawKey = this.normalizeKey(voiceName, text);
-        const rawDmitryKey = this.normalizeKey('dmitry', text);
-        const rawMaximKey = this.normalizeKey('maxim', text);
 
-        const annaVariantKey = this.normalizeKey(voiceName, textWithAnna);
-        const maximVariantKey = this.normalizeKey(voiceName, textWithMaxim);
-        const dmitryAnnaVariantKey = this.normalizeKey('dmitry', textWithAnna);
-        const dmitryMaximVariantKey = this.normalizeKey('dmitry', textWithMaxim);
-
-        const cachedPath =
-          manifest[key] ||
-          (voiceName === 'maxim'
-            ? manifest[maximKey] ||
-              manifest[dmitryKey] ||
-              manifest[rawMaximKey] ||
-              manifest[rawDmitryKey] ||
-              manifest[maximVariantKey] ||
-              manifest[dmitryMaximVariantKey] ||
-              manifest[dmitryAnnaVariantKey]
-            : undefined) ||
-          ((voiceName as string) === 'dmitry'
-            ? manifest[dmitryKey] ||
-              manifest[maximKey] ||
-              manifest[rawDmitryKey] ||
-              manifest[rawMaximKey] ||
-              manifest[dmitryMaximVariantKey] ||
-              manifest[maximVariantKey] ||
-              manifest[dmitryAnnaVariantKey]
-            : undefined) ||
-          manifest[annaVariantKey] ||
-          manifest[maximVariantKey] ||
-          (spokenText === text ? manifest[rawKey] : undefined) ||
-          (voiceName !== 'anna' ? manifest[annaKey] || manifest[this.normalizeKey('anna', textWithAnna)] : undefined);
+        // Строго соблюдаем соответствие пола и имени голоса:
+        // мужской голос (maxim/dmitry) никогда не должен проигрывать женский кэш anna или файлы с "меня зовут Анна"
+        let cachedPath: string | undefined;
+        if (isMaleVoice) {
+          const textMentionsAnna = /меня зовут анна/i.test(spokenText);
+          if (!textMentionsAnna) {
+            const maximKey = this.normalizeKey('maxim', spokenText);
+            const dmitryKey = this.normalizeKey('dmitry', spokenText);
+            const candidate = manifest[key] || manifest[maximKey] || manifest[dmitryKey] || manifest[rawKey];
+            // Отбрасываем старые ошибочные файлы, где мужской ключ мог указывать на женскую озвучку
+            if (candidate && !candidate.includes('anna_') && !candidate.includes('dmitry_545877cbb576') && !candidate.includes('dmitry_6f46a453b881')) {
+              cachedPath = candidate;
+            }
+          }
+        } else {
+          const annaKey = this.normalizeKey('anna', spokenText);
+          const textWithAnna = spokenText.replace(/меня зовут (Максим|Дмитрий)/gi, 'меня зовут Анна');
+          const annaVariantKey = this.normalizeKey('anna', textWithAnna);
+          cachedPath = manifest[key] || manifest[annaKey] || manifest[annaVariantKey] || manifest[rawKey];
+        }
 
         // Append cache-buster ?v=yc3 to static MP3s so browsers never play stale pre-SpeechKit files
         const audioUrl = cachedPath
           ? `${cachedPath}?v=${VOICE_CACHE_VERSION}`
-          : `/api/tts?voice=${encodeURIComponent(voiceName)}&text=${encodeURIComponent(spokenText)}`;
+          : `/api/tts?voice=${encodeURIComponent(voiceName)}&speed=${encodeURIComponent(clampedRate.toFixed(2))}&text=${encodeURIComponent(spokenText)}`;
 
         let started = false;
         const handleStart = () => {

@@ -37,7 +37,7 @@ export const BeforeAfterComparison: React.FC = () => {
       );
     } else {
       VoiceSimulator.speak(
-        'Здравствуйте! СТО «Минск-Моторс Экспресс», меня зовут Анна. У нас как раз есть свободный подъемник на сегодня в 18:30. Записать вас?',
+        'Здравствуйте! СТО «Минск-Моторс», меня зовут Анна, разговор записывается. На завтра у нас есть свободный подъемник в 10:30 и в 18:30. Записать вас?',
         'anna',
         () => setPlayingSide('voxi'),
         () => setPlayingSide(null)
@@ -125,7 +125,7 @@ export const BeforeAfterComparison: React.FC = () => {
                       <strong className="font-semibold text-black block">
                         Клиент звонит конкуренту
                       </strong>
-                      Там ответили сразу — запись на 18:30 ушла в другую компанию.
+                      Там ответили сразу — запись на завтра в 18:30 ушла в другую компанию.
                     </div>
                   </li>
                   <li className="flex items-start gap-3.5 rounded-[18px] bg-white p-4 border border-black/[0.05]">

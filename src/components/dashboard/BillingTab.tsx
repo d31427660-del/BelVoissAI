@@ -75,10 +75,10 @@ export const BillingTab: React.FC<BillingTabProps> = ({
   const creditLimitByn = billing?.creditLimitByn ?? 100;
   const isSuspended = billing?.billingStatus === 'suspended' || unpaidDebtByn > creditLimitByn;
 
-  // Interactive Calculator State (calls per day)
+  // Interactive Calculator State (calls per day, ~1.5 min avg call matching landing calculator)
   const [callsPerDay, setCallsPerDay] = useState<number>(10);
   const estimatedMonthlyCalls = callsPerDay * 30;
-  const estimatedMonthlyMinutes = estimatedMonthlyCalls; // avg ~1 min per call
+  const estimatedMonthlyMinutes = Math.round(estimatedMonthlyCalls * 1.5);
   const basePostpaidCostByn = +(estimatedMonthlyMinutes * 0.45 + monthlySubByn).toFixed(2);
   const recommendedRate = estimatedMonthlyMinutes >= 1000 ? 0.35 : estimatedMonthlyMinutes >= 300 ? 0.40 : 0.45;
   const optimizedCostByn = +(estimatedMonthlyMinutes * recommendedRate + monthlySubByn).toFixed(2);

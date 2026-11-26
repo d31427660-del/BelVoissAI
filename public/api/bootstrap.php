@@ -189,46 +189,110 @@ function voxi_client_ip(): string
 
 function voxi_is_private_or_internal_ip(string $ip): bool
 {
-    if (!filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) {
+    $normalized = trim($ip, "[] \t\n\r\0\x0B");
+    if ($normalized === '' || !filter_var($normalized, FILTER_VALIDATE_IP)) {
         return true;
     }
-    if (str_starts_with($ip, '169.254.') || str_starts_with($ip, '127.') || $ip === '::1') {
+    // Проверяем IPv4-mapped IPv6 (например ::ffff:127.0.0.1 или ::ffff:169.254.169.254)
+    $lower = strtolower($normalized);
+    if (str_starts_with($lower, '::ffff:')) {
+        $mapped = substr($lower, 7);
+        if (filter_var($mapped, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) {
+            $normalized = $mapped;
+            $lower = $mapped;
+        }
+    }
+    if (!filter_var($normalized, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) {
+        return true;
+    }
+    if (
+        str_starts_with($lower, '169.254.')
+        || str_starts_with($lower, '127.')
+        || str_starts_with($lower, '0.')
+        || $lower === '::1'
+        || $lower === '::'
+        || str_starts_with($lower, 'fe80:')
+        || str_starts_with($lower, 'fc')
+        || str_starts_with($lower, 'fd')
+    ) {
         return true;
     }
     return false;
 }
 
-function voxi_validate_webhook_safety(string $url): ?string
+/**
+ * Проверка URL вебхука на SSRF (IPv4 A + IPv6 AAAA) и возврат пиннинга для CURLOPT_RESOLVE.
+ *
+ * @return array{error: ?string, resolve: list<string>}
+ */
+function voxi_resolve_safe_webhook(string $url): array
 {
     $parts = parse_url($url);
     if (!$parts || empty($parts['host']) || empty($parts['scheme'])) {
-        return 'Некорректный адрес вебхука';
+        return ['error' => 'Некорректный адрес вебхука', 'resolve' => []];
     }
     $scheme = strtolower($parts['scheme']);
     if ($scheme !== 'https' && $scheme !== 'http') {
-        return 'Разрешены только https:// или http:// протоколы';
+        return ['error' => 'Разрешены только https:// или http:// протоколы', 'resolve' => []];
     }
-    $host = strtolower($parts['host']);
+    $host = strtolower(trim($parts['host'], '[]'));
     if ($host === 'localhost' || str_ends_with($host, '.localhost') || str_ends_with($host, '.local') || str_ends_with($host, '.internal')) {
-        return 'Запрещено обращаться к локальным адресам';
+        return ['error' => 'Запрещено обращаться к локальным адресам', 'resolve' => []];
     }
+    $port = isset($parts['port']) ? (int)$parts['port'] : ($scheme === 'https' ? 443 : 80);
+
     if (filter_var($host, FILTER_VALIDATE_IP)) {
         if (voxi_is_private_or_internal_ip($host)) {
-            return 'Запрещено обращаться к закрытым IP-адресам внутренней сети хостинга';
+            return ['error' => 'Запрещено обращаться к закрытым IP-адресам внутренней сети хостинга', 'resolve' => []];
         }
-        return null;
+        return ['error' => null, 'resolve' => []];
     }
 
-    $ips = @gethostbynamel($host);
-    if (!is_array($ips) || empty($ips)) {
-        return 'Не удалось определить IP-адрес узла вебхука';
-    }
-    foreach ($ips as $ip) {
-        if (voxi_is_private_or_internal_ip($ip)) {
-            return 'Запрещено обращаться к закрытым IP-адресам внутренней сети хостинга';
+    $ips = [];
+    $records = @dns_get_record($host, DNS_A | DNS_AAAA);
+    if (is_array($records)) {
+        foreach ($records as $rec) {
+            if (!empty($rec['ip'])) {
+                $ips[] = (string)$rec['ip'];
+            }
+            if (!empty($rec['ipv6'])) {
+                $ips[] = (string)$rec['ipv6'];
+            }
         }
     }
-    return null;
+    if (empty($ips)) {
+        $fallbackIps = @gethostbynamel($host);
+        if (is_array($fallbackIps)) {
+            $ips = $fallbackIps;
+        }
+    }
+    $ips = array_values(array_unique($ips));
+    if (empty($ips)) {
+        return ['error' => 'Не удалось определить IP-адрес узла вебхука', 'resolve' => []];
+    }
+
+    $safeIpv4 = null;
+    $safeFirst = null;
+    foreach ($ips as $ip) {
+        if (voxi_is_private_or_internal_ip($ip)) {
+            return ['error' => 'Запрещено обращаться к закрытым IP-адресам внутренней сети хостинга', 'resolve' => []];
+        }
+        if ($safeFirst === null) {
+            $safeFirst = $ip;
+        }
+        if ($safeIpv4 === null && filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) {
+            $safeIpv4 = $ip;
+        }
+    }
+
+    $pinnedIp = $safeIpv4 ?? $safeFirst;
+    $resolve = $pinnedIp !== null ? ["{$host}:{$port}:{$pinnedIp}"] : [];
+    return ['error' => null, 'resolve' => $resolve];
+}
+
+function voxi_validate_webhook_safety(string $url): ?string
+{
+    return voxi_resolve_safe_webhook($url)['error'];
 }
 
 function voxi_enforce_rate_limit(string $bucket, int $maxAttempts = 10, int $windowSec = 60): void
@@ -317,6 +381,7 @@ function voxi_ensure_schema(PDO $pdo, string $dbName): void
           `email` VARCHAR(191) NOT NULL,
           `password_hash` VARCHAR(255) NOT NULL,
           `company_name` VARCHAR(255) NOT NULL DEFAULT 'Моя компания РБ',
+          `unp` VARCHAR(32) DEFAULT NULL,
           `niche` VARCHAR(64) NOT NULL DEFAULT 'driving_school',
           `balance_minutes` DECIMAL(10, 2) NOT NULL DEFAULT 15.00,
           `rate_per_minute` DECIMAL(6, 2) NOT NULL DEFAULT 0.45,
@@ -499,6 +564,7 @@ function voxi_ensure_schema(PDO $pdo, string $dbName): void
     }
 
     // Безопасная миграция существующих таблиц
+    voxi_ensure_column($pdo, 'users', 'unp', 'VARCHAR(32) DEFAULT NULL');
     voxi_ensure_column($pdo, 'users', 'number_rental_mode', "VARCHAR(16) NOT NULL DEFAULT 'own_sip'");
     voxi_ensure_column($pdo, 'users', 'monthly_subscription_byn', 'DECIMAL(10, 2) NOT NULL DEFAULT 0.00');
     voxi_ensure_column($pdo, 'users', 'credit_limit_byn', 'DECIMAL(10, 2) NOT NULL DEFAULT 100.00');
@@ -783,13 +849,6 @@ function voxi_notify_admin_telegram(string $htmlText): bool
 
     $adminChatId = trim((string)($VOXI_CONFIG['telegram_admin_chat_id'] ?? ''));
     if ($adminChatId === '') {
-        $cacheFile = rtrim(sys_get_temp_dir(), DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . 'voxi_admin_chat_id.txt';
-        if (is_file($cacheFile)) {
-            $adminChatId = trim((string)@file_get_contents($cacheFile));
-        }
-    }
-
-    if ($adminChatId === '') {
         return false;
     }
 
@@ -799,6 +858,7 @@ function voxi_notify_admin_telegram(string $htmlText): bool
         CURLOPT_RETURNTRANSFER => true,
         CURLOPT_TIMEOUT => 5,
         CURLOPT_CONNECTTIMEOUT => 3,
+        CURLOPT_IPRESOLVE => CURL_IPRESOLVE_V4,
         CURLOPT_HTTPHEADER => ['Content-Type: application/json'],
         CURLOPT_POSTFIELDS => json_encode([
             'chat_id' => $adminChatId,
@@ -809,7 +869,7 @@ function voxi_notify_admin_telegram(string $htmlText): bool
     ]);
     $res = @curl_exec($ch);
     $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
-    curl_close($ch);
+    unset($ch);
 
     return $httpCode >= 200 && $httpCode < 300;
 }

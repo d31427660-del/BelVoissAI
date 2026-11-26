@@ -98,13 +98,13 @@ export const CallJourneyScroll: React.FC<CallJourneyScrollProps> = ({ onOpenAuth
 
   return (
     <section id="how-it-works" className="relative bg-white scroll-mt-24">
-      {/* Tall Scroll Runway driving the Sticky Colossal Dial (exact shopify.design countdown mechanics) */}
-      <div ref={runwayRef} className="relative min-h-[260vh] lg:min-h-[300vh]">
+      {/* Scroll Runway driving the Sticky Colossal Dial */}
+      <div ref={runwayRef} className="relative min-h-[195vh] lg:min-h-[215vh]">
         <div className="sticky top-[68px] sm:top-[76px] lg:top-[84px] h-[calc(100dvh-68px)] sm:h-[calc(100dvh-76px)] lg:h-[calc(100dvh-84px)] w-full overflow-hidden bg-white flex flex-col justify-between">
           {/* Top Minimal Step Header inside Sticky Viewport */}
           <div className="relative z-20 w-full max-w-[1440px] mx-auto px-5 sm:px-8 lg:px-12 pt-5 sm:pt-7 flex flex-col sm:flex-row sm:items-start justify-between gap-4">
             <div className="max-w-md space-y-2">
-              <div className="inline-flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.11em] text-[#FF591D] font-medium">
+              <div className="inline-flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.11em] text-[#C83200] font-semibold">
                 <span className="w-1.5 h-1.5 rounded-full bg-[#FF591D]" />
                 <span>{currentStep.tag}</span>
               </div>
@@ -245,26 +245,19 @@ export const CallJourneyScroll: React.FC<CallJourneyScrollProps> = ({ onOpenAuth
           </div>
 
           <div className="lg:col-span-5 flex lg:justify-start">
-            <div className="inline-flex items-center gap-2">
-              <button
-                type="button"
-                onClick={onOpenAuth}
-                className="inline-flex items-center gap-2.5 h-[44px] px-6 rounded-full bg-black hover:bg-[#1f1f1f] text-white text-[13.5px] font-medium transition-colors cursor-pointer"
-              >
-                <span className="w-4 h-4 rounded-[4px] bg-white text-black inline-flex items-center justify-center font-display text-[10px] font-extrabold">
-                  V
-                </span>
-                <span>Запустить тест на своих звонках</span>
-              </button>
-              <button
-                type="button"
-                onClick={onOpenAuth}
-                aria-label="Перейти к запуску теста"
-                className="w-[44px] h-[44px] rounded-full bg-black hover:bg-[#FE432A] text-white inline-flex items-center justify-center transition-colors cursor-pointer shrink-0"
-              >
-                <ArrowRightIcon size={17} />
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={onOpenAuth}
+              className="group inline-flex items-center gap-3 h-[48px] pl-5 pr-4 rounded-full bg-black hover:bg-[#1f1f1f] text-white text-[13.5px] font-semibold transition-colors cursor-pointer"
+            >
+              <span className="w-5 h-5 rounded-[5px] bg-[#6BFF91] text-black inline-flex items-center justify-center font-display text-[11px] font-extrabold">
+                V
+              </span>
+              <span>Создать аккаунт и получить +15 мин</span>
+              <span className="w-7 h-7 rounded-full bg-white/15 group-hover:bg-[#FE432A] text-white inline-flex items-center justify-center transition-colors">
+                <ArrowRightIcon size={15} />
+              </span>
+            </button>
           </div>
         </div>
       </div>

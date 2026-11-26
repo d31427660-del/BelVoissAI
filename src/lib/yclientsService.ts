@@ -26,8 +26,8 @@ export interface YclientsBookingResult {
 }
 
 export const DEFAULT_YCLIENTS_CONFIG: YclientsSlotConfig = {
-  isEnabled: true,
-  companyId: '849201',
+  isEnabled: false,
+  companyId: '',
   partnerToken: '',
   platform: 'yclients',
   autoBookSlots: true,
@@ -108,7 +108,7 @@ export class YclientsService {
     try {
       const res = await fetch('/api/calendar', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
         body: JSON.stringify({
           action: 'test_connection',
           platform,
@@ -152,7 +152,7 @@ export class YclientsService {
       try {
         const res = await fetch('/api/calendar', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
           body: JSON.stringify({
             action: 'book_slot',
             platform: liveConfig.platform,
@@ -222,19 +222,20 @@ export class YclientsService {
 
   /**
    * Сформировать директиву для системного промпта LLM
+   * ВАЖНО: Никогда не внедряем вымышленные ФИО специалистов в боевой промпт.
    */
-  static getPromptInstruction(config: YclientsSlotConfig, niche: BusinessNiche, voice?: string): string {
-    if (!config.isEnabled) return '';
+  static getPromptInstruction(config: YclientsSlotConfig, _niche: BusinessNiche, voice?: string): string {
+    if (!config.isEnabled || config.platform === 'none') return '';
 
-    const staff = this.getStaffList(niche).map((s) => `${s.name} (${s.specialization})`).join(', ');
     const isMaleVoice = voice === 'maxim';
-    const bookedVerb = isMaleVoice ? 'записал вас' : 'записала вас';
+    const bookedVerb = isMaleVoice ? 'передал заявку на запись' : 'передала заявку на запись';
+    const platformLabel = config.platform === 'google_calendar' ? 'Google Calendar' : 'YCLIENTS';
+    const companyNote = config.companyId?.trim() ? ` (ID филиала/календаря: ${config.companyId.trim()})` : '';
 
-    return `\nИНТЕГРАЦИЯ СО СЛОТАМИ ОНЛАЙН-РАСПИСАНИЯ (${config.platform.toUpperCase()} API):
-- Твоя система синхронизирована с базой слотов ${config.platform.toUpperCase()} (ID компании: ${config.companyId}).
-- Специалисты в графике: ${staff}.
-- Когда клиент хочет записаться, сначала уточни желаемую дату или половину дня (утро, день, вечер).
-- Предложи 2 конкретных свободных слота (например, 11:30 или 18:30) и спроси, какое время забронировать.
-- После выбора подтверди запись по шаблону: "Отлично, ${bookedVerb} на [ДАТА] в [ВРЕМЯ] к [СПЕЦИАЛИСТ]. Детали брони отправлены вам по SMS."`;
+    return `\nИНТЕГРАЦИЯ С ОНЛАЙН-РАСПИСАНИЕМ (${platformLabel}${companyNote}):
+- Подключена интеграция с ${platformLabel}. Не придумывай фамилии врачей, мастеров или специалистов, если они явно не указаны в Базе знаний компании выше.
+- Когда клиент хочет записаться, уточни желаемую дату, удобную половину дня (утро/день/вечер), имя и контактный номер телефона.
+- Если в Базе знаний указаны конкретные мастера или филиалы — используй только их. Иначе говори «к свободному специалисту».
+- После уточнения времени и контактов подтверди оформление заявки по шаблону: "Отлично, ${bookedVerb} на [ДАТА] в [ВРЕМЯ]. Подтверждение и детали придут вам в сообщении."`;
   }
 }

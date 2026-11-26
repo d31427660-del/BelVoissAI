@@ -124,7 +124,7 @@ export async function checkLiveSlotAvailability(params: CalendarSlotRequest): Pr
     try {
       const res = await fetch('/api/calendar', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
         body: JSON.stringify({
           action: 'check_slots',
           platform,

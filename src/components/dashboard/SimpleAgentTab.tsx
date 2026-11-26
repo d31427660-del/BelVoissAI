@@ -34,12 +34,15 @@ function parsePricing(raw: string): ServiceItem[] {
   const lines = raw.split('\n').filter((l) => l.trim().length > 0);
   return lines.map((line, idx) => {
     const cleaned = line.replace(/^\d+[\.\)]\s*/, '').trim();
-    const match = cleaned.match(/^(.*?)(?::|—|-)\s*(\d+(?:[\.,]\d+)?)\s*(?:BYN|руб|byn)?/i);
+    // Anchor separator + numeric price strictly at the END of the line so hyphens/digits inside service names (e.g. "ТО-1", "R15-R16") stay intact
+    const match = cleaned.match(
+      /^(.*\S)\s*(?::|—|–|\s-\s)\s*(\d+(?:[.,]\d+)?)\s*(?:BYN|бел\.?\s*руб[а-я.]*|руб[а-я.]*|р\.?)?\s*\.?\s*$/i
+    );
     if (match) {
       return {
         id: `svc-${idx}-${Date.now()}`,
         name: match[1].trim(),
-        price: match[2].trim()
+        price: match[2].replace(',', '.').trim()
       };
     }
     return {
@@ -129,9 +132,19 @@ export const SimpleAgentTab: React.FC<SimpleAgentTabProps> = ({
   };
 
   const handleBusinessActivityChange = (val: string) => {
+    const lower = val.toLowerCase();
+    const inferredNiche: AgentConfig['niche'] = /(?:сто|автосерв|шиномонт|ремонт авто|детейл|мойк)/i.test(lower)
+      ? 'auto_service'
+      : /(?:автошкол|вожден|пдд|категор)/i.test(lower)
+      ? 'driving_school'
+      : /(?:стомат|клиник|мед|врач|зуб|терапевт)/i.test(lower)
+      ? 'medical_clinic'
+      : /(?:салон|барбер|стрижк|маникюр|косметол|красот|бьюти)/i.test(lower)
+      ? 'beauty_salon'
+      : 'custom';
     const updated: AgentConfig = {
       ...formData,
-      niche: 'custom',
+      niche: inferredNiche,
       businessActivity: val,
       updatedAt: new Date().toISOString()
     };
@@ -156,7 +169,9 @@ export const SimpleAgentTab: React.FC<SimpleAgentTabProps> = ({
       )
     };
     setFormData(updated);
-    onSaveAgent(updated);
+    if (updated.companyName.trim() && updated.businessActivity?.trim()) {
+      onSaveAgent(updated);
+    }
   };
 
   const handlePlayVoiceSample = (voice: VoiceId) => {

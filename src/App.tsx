@@ -17,7 +17,7 @@ import {
   DEFAULT_TELEGRAM_SETTINGS,
   DEFAULT_WEBHOOK_SETTINGS,
 } from './lib/mockData';
-import { generateSystemPrompt } from './lib/vapiService';
+import { generateSystemPrompt, syncWithVapiApi } from './lib/vapiService';
 import { adaptGreetingForVoice, ensureMandatoryGreetingNotice, isMockCompanyOrTest } from './lib/botDialogueEngine';
 import {
   getIspDbStatus,
@@ -386,16 +386,20 @@ export function App() {
         .catch(() => {});
     }
 
-    // Автоматическая отправка лида в CRM / 1C / Make по внешнему Webhook
-    if (webhookSettings?.isEnabled && webhookSettings?.webhookUrl?.trim()) {
+    // Автоматическая отправка лида в CRM / 1C / Make по внешнему Webhook (только для боевых звонков, не тестовых)
+    const isTestCall = Boolean(newLog.isTest || newLog.id.startsWith('call-live-') || newLog.id.startsWith('test-'));
+    if (!isTestCall && webhookSettings?.isEnabled && webhookSettings?.webhookUrl?.trim()) {
       fetch('/api/dispatch-webhook', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'XMLHttpRequest',
+        },
         body: JSON.stringify({
           webhookUrl: webhookSettings.webhookUrl.trim(),
           secretKey: webhookSettings.secretKey?.trim(),
           sendFormat: webhookSettings.sendFormat || 'json_standard',
-          isTest: false,
+          isTest: isTestCall,
           lead: {
             clientName: newLog.callerName,
             phone: newLog.callerNumber,
@@ -589,10 +593,24 @@ export function App() {
                 onUserUpdated={setUser}
                 agent={agent}
                 onSaveAgent={async (updatedAgent) => {
-                  await ispSaveAgent(updatedAgent);
-                  setAgent(updatedAgent);
-                  if (updatedAgent.companyName && updatedAgent.companyName !== user.companyName) {
-                    setUser(prev => prev ? { ...prev, companyName: updatedAgent.companyName } : prev);
+                  const agentWithPrompt: AgentConfig = {
+                    ...updatedAgent,
+                    systemPrompt: generateSystemPrompt(updatedAgent),
+                  };
+                  await ispSaveAgent(agentWithPrompt);
+                  setAgent(agentWithPrompt);
+                  if (agentWithPrompt.companyName && agentWithPrompt.companyName !== user.companyName) {
+                    setUser(prev => prev ? { ...prev, companyName: agentWithPrompt.companyName } : prev);
+                  }
+                  // Фоновая синхронизация с телефонным шлюзом Vapi.ai (если на сервере задан VAPI_API_KEY)
+                  if (agentWithPrompt.companyName?.trim()) {
+                    syncWithVapiApi(vapiApiKey, agentWithPrompt, sipSettings)
+                      .then((res) => {
+                        if (res.success && res.assistantId && res.assistantId !== agentWithPrompt.vapiAssistantId) {
+                          setAgent((prev) => ({ ...prev, vapiAssistantId: res.assistantId }));
+                        }
+                      })
+                      .catch(() => {});
                   }
                 }}
                 sipSettings={sipSettings}

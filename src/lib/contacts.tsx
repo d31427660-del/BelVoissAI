@@ -8,7 +8,7 @@ export const VOXI_CONTACTS = {
   telegramUrl: 'https://t.me/voxi_manager',
   whatsappUrl: 'https://wa.me/message/LYI7WC4SL5PQD1',
   instagramHandle: '@voxi.by',
-  instagramUrl: 'https://www.instagram.com/voxi.by?psln=M21vdDZlbXl0NHV6',
+  instagramUrl: 'https://www.instagram.com/voxi.by/',
   email: 'info@voxi.by',
   emailMailto: 'mailto:info@voxi.by',
   city: 'Республика Беларусь, г. Минск',

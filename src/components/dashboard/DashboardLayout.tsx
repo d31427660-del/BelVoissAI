@@ -139,15 +139,6 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
     }
   };
 
-  const handleGlobalSave = () => {
-    const activeForm = document.getElementById('active-workspace-form') as HTMLFormElement | null;
-    if (activeForm) {
-      activeForm.requestSubmit();
-    } else {
-      void handleSaveAgentWithToast(agent).catch(() => {});
-    }
-  };
-
   const navigateToBillingPayment = () => {
     setActiveTab('billing');
     setIsMobileMenuOpen(false);
@@ -168,9 +159,6 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
     unpaidDebtByn > creditLimitByn;
   const isBotOnline = agent.isActive && !isSuspended;
   const isOwnSip = billing ? billing.numberRentalMode === 'own_sip' : Boolean(sipSettings.byoSipMode);
-
-  // Save button in header should only appear on tabs that actually have editable settings forms
-  const hasEditableFormOnTab = activeTab === 'agent' || activeTab === 'leads' || activeTab === 'phone';
 
   const primaryNavItems = [
     {
@@ -390,10 +378,10 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
           {/* Quick Manager Contacts */}
           <div className="p-3 rounded-[16px] bg-[#F5F5F5] border border-black/[0.06] space-y-2 text-[11px]">
             <div className="text-black font-semibold flex items-center justify-between">
-              <span>Поддержка 24/7</span>
+              <span>Поддержка 09–21</span>
               <span className="inline-flex items-center gap-1 font-mono text-[10px] uppercase tracking-[0.06em] text-[#15803D]">
                 <span className="w-1.5 h-1.5 rounded-full bg-[#16A34A]" />
-                Онлайн
+                На связи
               </span>
             </div>
             <div className="flex items-center gap-1.5">
@@ -537,29 +525,16 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
               <span className="hidden sm:inline">Как запустить?</span>
             </button>
 
-            {hasEditableFormOnTab ? (
-              <button
-                type="button"
-                onClick={handleGlobalSave}
-                title="Сохранить текущие настройки"
-                className="h-9 px-4 rounded-full bg-black hover:bg-[#171717] text-white text-[12px] font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
-              >
-                <CheckCircle2 className="w-4 h-4 text-[#6BFF91] shrink-0" />
-                <span className="hidden sm:inline">Сохранить изменения</span>
-                <span className="sm:hidden">Сохранить</span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setIsLiveTesterOpen(true)}
-                title="Проверить диалог с вашим ботом голосом или текстом"
-                className="h-9 px-4 rounded-full bg-black hover:bg-[#171717] text-white text-[12px] font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
-              >
-                <Radio className="w-4 h-4 text-[#6BFF91] shrink-0" />
-                <span className="hidden sm:inline">Тестовый звонок</span>
-                <span className="sm:hidden">Тест</span>
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => setIsLiveTesterOpen(true)}
+              title="Проверить диалог с вашим ботом голосом или текстом"
+              className="h-9 px-4 rounded-full bg-black hover:bg-[#171717] text-white text-[12px] font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <Radio className="w-4 h-4 text-[#6BFF91] shrink-0" />
+              <span className="hidden sm:inline">Тестовый звонок</span>
+              <span className="sm:hidden">Тест</span>
+            </button>
           </div>
         </header>
 

@@ -38,6 +38,7 @@ export const LiveBotTester: React.FC<LiveBotTesterProps> = ({ agent, onCallCompl
   const [isBotSpeaking, setIsBotSpeaking] = useState(false);
   const [isBotThinking, setIsBotThinking] = useState(false);
   const [aiProvider, setAiProvider] = useState<'yandexgpt-lite' | 'local-fallback' | null>(null);
+  const [transferAlert, setTransferAlert] = useState<string | null>(null);
   const [isMicMuted, setIsMicMuted] = useState(false);
   const [callDuration, setCallDuration] = useState(0);
   const [waveBars, setWaveBars] = useState<number[]>([18, 32, 48, 64, 38, 24, 52, 74, 42, 26]);
@@ -155,7 +156,8 @@ export const LiveBotTester: React.FC<LiveBotTesterProps> = ({ agent, onCallCompl
           speechRecognition.setBotSpeaking(false);
         }
       },
-      (bars: number[]) => setWaveBars(bars.slice(0, 10))
+      (bars: number[]) => setWaveBars(bars.slice(0, 10)),
+      agentRef.current.speechRate ?? 1.05
     );
   }, []);
 
@@ -199,6 +201,10 @@ export const LiveBotTester: React.FC<LiveBotTesterProps> = ({ agent, onCallCompl
         );
         if (callStatusRef.current !== 'connected' || controller.signal.aborted) return;
 
+        if (reply.includes('[WARM_TRANSFER_TRIGGERED:')) {
+          const reasonMatch = reply.match(/\[WARM_TRANSFER_TRIGGERED:([^\]]+)\]/);
+          setTransferAlert(reasonMatch?.[1] || 'Перевод на живого оператора');
+        }
         let cleanReply = reply.replace(/\[(AMD_VOICEMAIL_DETECTED|WARM_TRANSFER_TRIGGERED)[^\]]*\]\s*/g, '').trim();
         if (!cleanReply) {
           if (reply.includes('[WARM_TRANSFER_TRIGGERED:')) {
@@ -574,6 +580,23 @@ export const LiveBotTester: React.FC<LiveBotTesterProps> = ({ agent, onCallCompl
                   })}
                 </div>
               </div>
+
+              {/* Warm Transfer Banner */}
+              {transferAlert && (
+                <div
+                  role="status"
+                  className="p-3 rounded-[14px] bg-[#FFF7ED] border border-[#FB923C]/50 text-[#9A3412] text-[12px] font-semibold flex items-center justify-between gap-2"
+                >
+                  <span>↗ Выполнен тёплый перевод на оператора ({transferAlert})</span>
+                  <button
+                    type="button"
+                    onClick={() => setTransferAlert(null)}
+                    className="text-[11px] underline underline-offset-2 cursor-pointer shrink-0"
+                  >
+                    Скрыть
+                  </button>
+                </div>
+              )}
 
               {/* Mic Error Notice */}
               {micError && (

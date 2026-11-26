@@ -1,5 +1,5 @@
 # Запрет прямого HTTP-доступа к служебным файлам конфигурации и миграциям
-<FilesMatch "^(config|bootstrap)\.php$|\.(sql|env|json|log)$">
+<FilesMatch "^(config|bootstrap|billing_helpers)\.php$|\.(sql|env|json|log)$">
   <IfModule mod_authz_core.c>
     Require all denied
   </IfModule>

@@ -1,4 +1,5 @@
 import React from 'react';
+import { PhoneCallingRoundedIcon, ArrowRightUpIcon } from '@solar-icons/react/bold-duotone';
 import {
   Accordion,
   AccordionItem,
@@ -19,7 +20,7 @@ const OBJECTION_FAQS = [
   },
   {
     q: 'Не будет ли ИИ-администратор раздражать клиентов, как старые «нажмите 1»?',
-    a: 'В этом главное отличие от старых автоответчиков. Voxi.by отвечает за 0.5 секунды без кнопочных меню и пауз, поддерживает живое перебивание и говорит спокойным естественным голосом. Клиент получает ответ и запись за минуту вместо гудков или ожидания перезвона.',
+    a: 'В этом главное отличие от старых автоответчиков. Voxi.by отвечает за 0.5 секунды без кнопочных меню и пауз, на телефонной линии поддерживает естественное перебивание и говорит спокойным живым голосом. Клиент получает ответ и запись за минуту вместо гудков или ожидания перезвона.',
   },
   {
     q: 'Как быстро настраивается сценарий под специфику нашей компании?',
@@ -31,11 +32,11 @@ const OBJECTION_FAQS = [
   },
   {
     q: 'С какими операторами связи в Беларуси работает Voxi.by и нужно ли менять номер?',
-    a: 'Менять номер не нужно. Платформа работает с А1 (включая ВАТС А1), МТС, Unitalk, Life и городскими номерами «Белтелеком» (017 и областные центры) по модели BYO-SIP с абонплатой 0 BYN. Также можно арендовать отдельный номер А1 ВАТС за 15 BYN/мес.',
+    a: 'Менять номер не нужно. Платформа работает с А1 (включая ВАТС А1), МТС, Unitalk, городскими номерами «Белтелеком» (017 и областные центры) и любыми другими SIP-провайдерами по модели BYO-SIP с абонплатой 0 BYN. Также можно арендовать отдельный номер А1 ВАТС за 15 BYN/мес.',
   },
   {
     q: 'Как происходит оплата в BYN и какие документы получает бухгалтерия?',
-    a: 'Работаем официально по публичному договору с резидентом РБ (ИП Беляков К. О., УНП 193991846, без НДС). Оплата проходит в BYN через bePaid — картами БЕЛКАРТ, Visa, Mastercard или по QR-коду через ЕРИП. Закрывающие документы формируются единоличным актом по постановлению Минфина № 13.',
+    a: 'Работаем официально по публичному договору с резидентом РБ (ИП Беляков К. О., УНП 193991846, без НДС). Оплата проходит в BYN через bePaid — картами БЕЛКАРТ, Visa, Mastercard или через АИС «Расчёт» (ЕРИП). Закрывающие документы формируются единоличным актом по постановлению Минфина № 13.',
   },
   {
     q: 'Соответствует ли сервис Закону РБ «О защите персональных данных» №\u00A099‑З?',
@@ -43,7 +44,7 @@ const OBJECTION_FAQS = [
   },
 ];
 
-export const FaqAndPilotCta: React.FC<FaqAndPilotCtaProps> = () => {
+export const FaqAndPilotCta: React.FC<FaqAndPilotCtaProps> = ({ onOpenAuth, onOpenVoiceTest }) => {
   return (
     <section
       id="faq"
@@ -120,6 +121,45 @@ export const FaqAndPilotCta: React.FC<FaqAndPilotCtaProps> = () => {
                 ))}
               </Accordion>
             </div>
+          </div>
+        </div>
+
+        {/* Final Conversion Pilot CTA Banner */}
+        <div className="mt-16 lg:mt-20 voxi-dot-surface rounded-[28px] p-8 sm:p-10 lg:p-12 text-white border border-black flex flex-col lg:flex-row lg:items-center justify-between gap-8">
+          <div className="space-y-3 max-w-2xl">
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/10 border border-white/15 font-mono text-[10.5px] uppercase tracking-[0.1em] text-[#6BFF91]">
+              <span className="w-1.5 h-1.5 rounded-full bg-[#6BFF91]" />
+              <span>ПИЛОТ БЕЗ ПРИВЯЗКИ КАРТЫ · +15 МИН В ПОДАРОК</span>
+            </div>
+            <h2 className="font-display text-[30px] sm:text-[42px] lg:text-[48px] font-bold leading-[1.02] tracking-[-0.04em] text-white">
+              Проверьте Voxi.by на своём прайсе за 5 минут
+            </h2>
+            <p className="text-[14.5px] sm:text-[15.5px] text-white/75 leading-relaxed">
+              Поговорите с демо-ботом прямо сейчас в браузере или создайте кабинет и получите 15 бесплатных минут живых звонков.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3 shrink-0">
+            {onOpenVoiceTest && (
+              <button
+                type="button"
+                onClick={onOpenVoiceTest}
+                className="min-h-[48px] px-6 rounded-full bg-[#6BFF91] hover:bg-[#52F07A] text-black text-[13.5px] font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+              >
+                <PhoneCallingRoundedIcon size={17} />
+                <span>Позвонить демо-боту</span>
+              </button>
+            )}
+            {onOpenAuth && (
+              <button
+                type="button"
+                onClick={onOpenAuth}
+                className="min-h-[48px] px-6 rounded-full bg-white hover:bg-[#D8E738] text-black text-[13.5px] font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+              >
+                <span>Создать кабинет (+15 мин)</span>
+                <ArrowRightUpIcon size={16} />
+              </button>
+            )}
           </div>
         </div>
       </div>

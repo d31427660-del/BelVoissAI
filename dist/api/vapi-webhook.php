@@ -230,12 +230,13 @@ try {
                 ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
             ]);
             @curl_exec($ch);
-            curl_close($ch);
+            unset($ch);
         }
 
         // 2b. External CRM Webhook (Bitrix24 / amoCRM / JSON)
         $whUrl = trim((string)($whConfig['webhookUrl'] ?? ''));
-        if (!empty($whConfig['isEnabled']) && $whUrl !== '' && voxi_validate_webhook_safety($whUrl) === null) {
+        $whSafe = (!empty($whConfig['isEnabled']) && $whUrl !== '') ? voxi_resolve_safe_webhook($whUrl) : ['error' => 'disabled', 'resolve' => []];
+        if (!empty($whConfig['isEnabled']) && $whUrl !== '' && $whSafe['error'] === null) {
             $sendFormat = (string)($whConfig['sendFormat'] ?? 'json_standard');
             if ($sendFormat === 'bitrix24') {
                 $whPayload = [
@@ -276,16 +277,21 @@ try {
                 $whHeaders[] = 'X-Voxi-Secret: ' . $whConfig['secretKey'];
             }
             $ch = curl_init($whUrl);
-            curl_setopt_array($ch, [
+            $whCurlOpts = [
                 CURLOPT_POST => true,
                 CURLOPT_RETURNTRANSFER => true,
                 CURLOPT_FOLLOWLOCATION => false,
+                CURLOPT_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS,
                 CURLOPT_TIMEOUT => 5,
                 CURLOPT_HTTPHEADER => $whHeaders,
                 CURLOPT_POSTFIELDS => json_encode($whPayload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
-            ]);
+            ];
+            if (!empty($whSafe['resolve'])) {
+                $whCurlOpts[CURLOPT_RESOLVE] = $whSafe['resolve'];
+            }
+            curl_setopt_array($ch, $whCurlOpts);
             @curl_exec($ch);
-            curl_close($ch);
+            unset($ch);
         }
 
         // 2c. Direct SMS / Viber follow-up to the caller
@@ -320,7 +326,7 @@ try {
                     $ch = curl_init("https://app.sms.by/api/v1/sendQuickSMS?{$qs}");
                     curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 5]);
                     @curl_exec($ch);
-                    curl_close($ch);
+                    unset($ch);
                 }
             } elseif ($provider === 'rocketsms') {
                 $u = $apiLogin !== '' ? $apiLogin : voxi_env(['ROCKETSMS_USERNAME'], '');
@@ -340,7 +346,7 @@ try {
                         ]),
                     ]);
                     @curl_exec($ch);
-                    curl_close($ch);
+                    unset($ch);
                 }
             }
         }

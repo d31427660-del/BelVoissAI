@@ -153,7 +153,7 @@ export const NICHE_TEMPLATES: Record<BusinessNiche, {
 };
 
 export const DEFAULT_AGENT_CONFIG: AgentConfig = {
-  id: 'agent-bel-default',
+  id: '',
   name: 'Анна — Голосовой ассистент',
   niche: 'custom',
   businessActivity: '',

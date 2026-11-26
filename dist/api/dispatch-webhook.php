@@ -59,7 +59,7 @@ if ($action === 'caller_notification') {
         curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT_MS => 6500]);
         $resp = curl_exec($ch);
         $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        curl_close($ch);
+        unset($ch);
         $decoded = is_string($resp) ? json_decode($resp, true) : null;
         if ($code >= 200 && $code < 300 && empty($decoded['error'])) {
             voxi_json(['ok' => true, 'deliveryStatus' => 'sent', 'provider' => 'sms_by', 'channel' => $channel, 'recipient' => $recipientRaw, 'providerResponse' => $decoded], 200);
@@ -90,7 +90,7 @@ if ($action === 'caller_notification') {
         ]);
         $resp = curl_exec($ch);
         $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        curl_close($ch);
+        unset($ch);
         $decoded = is_string($resp) ? json_decode($resp, true) : null;
         if ($code >= 200 && $code < 300 && empty($decoded['error'])) {
             voxi_json(['ok' => true, 'deliveryStatus' => 'sent', 'provider' => 'rocketsms', 'channel' => $channel, 'recipient' => $recipientRaw, 'providerResponse' => $decoded], 200);
@@ -103,19 +103,20 @@ if ($action === 'caller_notification') {
     if ($viberUrl === '' || !preg_match('/^https?:\/\//i', $viberUrl)) {
         voxi_json(['ok' => false, 'deliveryStatus' => 'failed', 'error' => 'Укажите Webhook URL для Viber Business / шлюза уведомлений'], 400);
     }
-    $safetyErr = voxi_validate_webhook_safety($viberUrl);
-    if ($safetyErr !== null) {
-        voxi_json(['ok' => false, 'deliveryStatus' => 'failed', 'error' => $safetyErr], 400);
+    $viberSafe = voxi_resolve_safe_webhook($viberUrl);
+    if ($viberSafe['error'] !== null) {
+        voxi_json(['ok' => false, 'deliveryStatus' => 'failed', 'error' => $viberSafe['error']], 400);
     }
     $headers = ['Content-Type: application/json'];
     if ($apiKey !== '') {
         $headers[] = "Authorization: Bearer {$apiKey}";
     }
     $ch = curl_init($viberUrl);
-    curl_setopt_array($ch, [
+    $viberOpts = [
         CURLOPT_POST => true,
         CURLOPT_RETURNTRANSFER => true,
         CURLOPT_FOLLOWLOCATION => false,
+        CURLOPT_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS,
         CURLOPT_TIMEOUT_MS => 6500,
         CURLOPT_HTTPHEADER => $headers,
         CURLOPT_POSTFIELDS => json_encode([
@@ -126,10 +127,14 @@ if ($action === 'caller_notification') {
             'message' => $messageText,
             'source' => 'Voxi.by',
         ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
-    ]);
+    ];
+    if (!empty($viberSafe['resolve'])) {
+        $viberOpts[CURLOPT_RESOLVE] = $viberSafe['resolve'];
+    }
+    curl_setopt_array($ch, $viberOpts);
     $resp = curl_exec($ch);
     $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
-    curl_close($ch);
+    unset($ch);
     if ($resp !== false && $code >= 200 && $code < 300) {
         voxi_json(['ok' => true, 'deliveryStatus' => 'sent', 'provider' => $provider, 'channel' => $channel, 'recipient' => $recipientRaw], 200);
     }
@@ -140,9 +145,9 @@ if ($webhookUrl === '' || !preg_match('/^https?:\/\//i', $webhookUrl)) {
     voxi_json(['error' => 'Укажите корректный URL-адрес обработчика (начинающийся с https:// или http://)'], 400);
 }
 
-$safetyErr = voxi_validate_webhook_safety($webhookUrl);
-if ($safetyErr !== null) {
-    voxi_json(['error' => $safetyErr], 400);
+$whSafe = voxi_resolve_safe_webhook($webhookUrl);
+if ($whSafe['error'] !== null) {
+    voxi_json(['error' => $whSafe['error']], 400);
 }
 
 $clientName = (string)($lead['clientName'] ?? 'Тестовый клиент');
@@ -201,19 +206,24 @@ if ($secretKey !== '') {
 }
 
 $ch = curl_init($webhookUrl);
-curl_setopt_array($ch, [
+$whOpts = [
     CURLOPT_POST => true,
     CURLOPT_RETURNTRANSFER => true,
     CURLOPT_FOLLOWLOCATION => false,
+    CURLOPT_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS,
     CURLOPT_TIMEOUT_MS => 6500,
     CURLOPT_HTTPHEADER => $headers,
     CURLOPT_POSTFIELDS => json_encode($outboundPayload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
-]);
+];
+if (!empty($whSafe['resolve'])) {
+    $whOpts[CURLOPT_RESOLVE] = $whSafe['resolve'];
+}
+curl_setopt_array($ch, $whOpts);
 
 $respText = curl_exec($ch);
 $curlErr = curl_error($ch);
 $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
-curl_close($ch);
+unset($ch);
 
 if ($respText === false) {
     voxi_json([

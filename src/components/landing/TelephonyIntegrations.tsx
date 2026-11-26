@@ -62,7 +62,7 @@ export const TelephonyIntegrations: React.FC = () => {
             <div className="flex flex-wrap items-center gap-x-4 sm:gap-x-6 gap-y-3 lg:pl-[14%] py-1">
               <span>Ваша</span>
               <a
-                href="#pricing"
+                href="#faq"
                 className="group inline-flex flex-col justify-between w-[196px] sm:w-[244px] h-[98px] sm:h-[118px] rounded-[18px] bg-[#0A0A0A] text-white p-3.5 sm:p-4 align-middle hover:bg-[#1C3B36] transition-colors tracking-normal leading-normal"
               >
                 <div className="flex items-center justify-between">
@@ -104,12 +104,49 @@ export const TelephonyIntegrations: React.FC = () => {
             <div className="flex flex-wrap items-end gap-x-4 gap-y-2 lg:pl-[20%]">
               <span>Таблицы</span>
               <span className="font-mono text-[10px] sm:text-[11px] font-normal uppercase tracking-[0.09em] leading-[1.35] text-black pb-2 sm:pb-3">
-                GOOGLE SHEETS · WEBHOOK
+                GOOGLE SHEETS · MAKE / WEBHOOK
                 <br />
                 ЗАКОН РБ № 99-З
               </span>
             </div>
           </ScrollReveal>
+        </div>
+
+        {/* Clear 2-Way Connection Guide for Non-Technical Business Owners */}
+        <div className="mt-14 lg:mt-16 grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="rounded-[24px] bg-[#F5F5F5] border border-black/[0.08] p-6 sm:p-7 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-mono text-[10.5px] uppercase tracking-[0.11em] text-[#525252]">
+                ВАРИАНТ 01 · БЕЗ ПРОГРАММИСТА
+              </span>
+              <span className="font-mono text-[10.5px] font-semibold px-2.5 py-0.5 rounded-full bg-white border border-black/[0.1] text-black">
+                15 BYN / МЕС
+              </span>
+            </div>
+            <h3 className="font-display text-[20px] font-bold tracking-[-0.025em] text-black">
+              Переадресация на выделенный номер А1 ВАТС за 1 минуту
+            </h3>
+            <p className="text-[13.5px] text-[#404040] leading-relaxed">
+              Не нужно менять ваш основной номер или SIM-карту. Включаете условную переадресацию «если не ответили за 10 сек» или после 18:00 — и все пропущенные вызовы принимает Voxi.by.
+            </p>
+          </div>
+
+          <div className="rounded-[24px] bg-[#0A0A0A] text-white border border-black p-6 sm:p-7 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-mono text-[10.5px] uppercase tracking-[0.11em] text-white/65">
+                ВАРИАНТ 02 · ПРЯМОЙ SIP-ТРАНК
+              </span>
+              <span className="font-mono text-[10.5px] font-semibold px-2.5 py-0.5 rounded-full bg-[#6BFF91] text-black">
+                0 BYN · BYO-SIP
+              </span>
+            </div>
+            <h3 className="font-display text-[20px] font-bold tracking-[-0.025em] text-white">
+              Подключение вашей действующей ВАТС (А1, МТС, Unitalk, 017)
+            </h3>
+            <p className="text-[13.5px] text-white/75 leading-relaxed">
+              Прописываем ваши SIP-реквизиты напрямую без абонентской платы за линию. Вы платите только за реальные минуты разговора бота — гудки и тишина не тарифицируются.
+            </p>
+          </div>
         </div>
       </div>
     </section>

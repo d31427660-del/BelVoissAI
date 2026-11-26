@@ -31,7 +31,7 @@ export interface DialogueContext {
   warmTransfer?: {
     enabled: boolean;
     targetPhone?: string;
-    triggers?: ('human_request' | 'conflict' | 'complex_query')[];
+    triggers?: ('human_request' | 'conflict' | 'conflict_or_complaint' | 'complex_query')[];
     whisperMessage?: string;
   };
 }
@@ -141,9 +141,13 @@ export function adaptGreetingForVoice(
 
 /**
  * Intelligent dialogue engine for Voxi.by phone bot simulation.
- * Returns natural, context-aware Russian responses tailored to the business niche and pricing.
+ * Returns natural, context-aware Russian responses tailored to the business niche, pricing, and conversation history.
  */
-export function generateBotReply(query: string, context: DialogueContext): string {
+export function generateBotReply(
+  query: string,
+  context: DialogueContext,
+  history: DialogueTurn[] = []
+): string {
   const q = query.trim().toLowerCase();
   const niche = context.niche || 'driving_school';
   const template = NICHE_TEMPLATES[niche] || NICHE_TEMPLATES.driving_school;
@@ -152,6 +156,16 @@ export function generateBotReply(query: string, context: DialogueContext): strin
   const address = context.address || template.address || 'г. Минск, ул. Сурганова, 24';
   const hours = context.workingHours || template.workingHours || 'Пн-Пт с 09:00 до 20:00';
   const pricing = context.pricingAndServices || template.pricingAndServices || '';
+  const isMale = context.voice === 'maxim' || context.voice === 'dmitry';
+
+  const lastAssistantMsg =
+    [...history].reverse().find((h) => h.speaker === 'assistant')?.text?.toLowerCase() || '';
+  const botAskedForDetails =
+    /(?:ваше имя|чьё имя|как к вам|номер телефона|контактный номер|марку|госномер)/.test(lastAssistantMsg);
+  const botOfferedSlot =
+    /(?:записать вас|закрепить|забронировать|какое время|свободно окно|свободно в|оформить заявку)/.test(
+      lastAssistantMsg
+    );
 
   // 0.1 Warm Handoff / Transfer check
   if (context.warmTransfer?.enabled !== false) {
@@ -159,6 +173,30 @@ export function generateBotReply(query: string, context: DialogueContext): strin
     if (transfer.isTransferRequested) {
       return `[WARM_TRANSFER_TRIGGERED:${transfer.reason}] Перевожу вас на старшего администратора, секунду...`;
     }
+  }
+
+  // 0.2 Explicit cancellation or rescheduling of an existing appointment
+  if (
+    /(?:отмен\w*|перенес\w*)\s*(?:мо[юй]\s+|пожалуйста\s+)?(?:запис\w*|брон\w*|визит|прием|приём)|не\s+смогу\s+(?:прийти|подъехать|приехать|быть)/i.test(
+      q
+    )
+  ) {
+    return `${isMale ? 'Понял' : 'Поняла'} вас, отмену записи ${isMale ? 'зафиксировал' : 'зафиксировала'} и ${isMale ? 'передал' : 'передала'} администратору «${company}». Подскажите, подобрать для вас другое удобное время на этой неделе?`;
+  }
+
+  // 0.3 Goodbyes, gratitude & polite refusals (evaluated BEFORE slot confirmation so "до свидания" / "благодарю" never trigger "да"!)
+  const hasActiveBookingOrQuestion =
+    /(?:цен|стоим|скольк|прайс|тариф|адрес|где|график|режим|запиш|забронир|свободн|окно|рассрочк|халв)/i.test(
+      q
+    ) && !/(?:не\s+надо|не\s+нужно|отмен)/i.test(q);
+
+  if (
+    !hasActiveBookingOrQuestion &&
+    /(?:до\s+свидания|всего\s+доброго|хорошего\s+дня|благодар\w*|спасибо|(?:^|[^а-яё])пока(?:$|[^а-яё])|(?:^|[^а-яё])(?:нет,?\s*)?не\s+(?:надо|нужно)(?:$|[^а-яё])|я\s+передумал)/i.test(
+      q
+    )
+  ) {
+    return `Спасибо за звонок в «${company}»! Если появятся вопросы — мы всегда на связи. Хорошего вам дня, до свидания!`;
   }
 
   // 1. Pure Greetings & Audio / Mic check (only when the utterance doesn't also ask a substantive question)
@@ -175,12 +213,34 @@ export function generateBotReply(query: string, context: DialogueContext): strin
     q.includes('вы кто');
 
   const hasSubstantiveIntent =
-    /цен|стоим|скольк|прайс|тариф|расценк|рубл|byn|оплат|где|адрес|находит|метро|проезд|доехать|район|улиц|график|режим|выходн|суббот|воскресен|работаете|круглосуточ|ночью|открыт|закрыв|запис|забронир|свободн|окно|время|завтра|сегодня|вечер|утр|прийти|подъехать|рассрочк|частям|кредит|халв|магнит|картой|медкомисс|справк|автодром|гаи|машин|инструктор|вождени|масл|фильтр|подвеск|стук|диагностик|боль|остр|срочн|услуг|категори|стрижк|маникюр|чистк|лечен/i.test(
+    /цен|стоим|скольк|прайс|тариф|расценк|рубл|byn|оплат|где|адрес|находит|метро|проезд|доехать|район|улиц|график|режим|выходн|суббот|воскресен|работаете|круглосуточ|ночью|открыт|закрыв|когда|начина|запис|забронир|свободн|окно|время|завтра|сегодня|вечер|утр|прийти|подъехать|приехать|рассрочк|частям|кредит|халв|магнит|картой|медкомисс|справк|автодром|гаи|машин|инструктор|вождени|масл|фильтр|тормоз|колодк|педал|подвеск|стук|диагностик|боль|остр|срочн|удален|зуб|кариес|имплант|услуг|категори|стрижк|маникюр|чистк|лечен/i.test(
       q
     );
 
-  if (hasGreeting && !hasSubstantiveIntent) {
+  if (hasGreeting && !hasSubstantiveIntent && !botAskedForDetails) {
     return `Здравствуйте! Компания ${company}, меня отлично слышно. Чем могу вам помочь? Подсказать по ценам или записать на свободное время?`;
+  }
+
+  // 1.5 Multi-turn contact capture (caller provides name, phone +375, or car details after bot asks)
+  const hasPhone =
+    /(?:\+?375|8\s*0)?\s*\(?(?:17|25|29|33|44)\)?[\s-]?\d{3}[\s-]?\d{2}[\s-]?\d{2}/.test(q);
+  const nameIntroMatch = query
+    .trim()
+    .match(/(?:меня зовут|зовут меня|мое имя|моё имя|на имя)\s+([А-ЯЁа-яё]{2,}(?:\s+[А-ЯЁа-яё]{2,})?)/i);
+  const isShortDetailAnswer =
+    botAskedForDetails &&
+    !q.includes('?') &&
+    query.trim().split(/\s+/).length <= 6 &&
+    !/^(?:нет|не\s+знаю|подумаю)/i.test(q);
+
+  if (
+    (nameIntroMatch || hasPhone || isShortDetailAnswer) &&
+    !/(?:цен|стоим|скольк|прайс|где|адрес|график)/i.test(q)
+  ) {
+    const rawName = nameIntroMatch ? nameIntroMatch[1].trim().split(/\s+/)[0] : '';
+    const politeName = rawName ? `, ${rawName[0].toUpperCase()}${rawName.slice(1)}` : '';
+    const shortAddr = address.split('(')[0].trim();
+    return `Отлично${politeName}! Я ${isMale ? 'зафиксировал' : 'зафиксировала'} ваши контактные данные для записи в «${company}» и ${isMale ? 'отправил' : 'отправила'} SMS-визитку с адресом (${shortAddr}). Будем рады видеть вас!`;
   }
 
   // 2. Pricing & Cost questions (dynamically reads user's configured pricingAndServices!)
@@ -198,13 +258,23 @@ export function generateBotReply(query: string, context: DialogueContext): strin
     const cleanLines = pricing
       .split('\n')
       .map((line) => line.replace(/^\s*\d+[.)]\s*/, '').trim())
-      .filter((line) => line.length > 4 && !line.startsWith('Внесите перечень') && !line.startsWith('Способы оплаты:') && !line.startsWith('Условия оплаты:'));
+      .filter(
+        (line) =>
+          line.length > 4 &&
+          !line.startsWith('Внесите перечень') &&
+          !line.startsWith('Способы оплаты:') &&
+          !line.startsWith('Условия оплаты:')
+      );
 
     if (cleanLines.length > 0) {
       const queryWords = q
         .replace(/[^а-яёa-z0-9\s]/gi, ' ')
         .split(/\s+/)
-        .filter((w) => w.length >= 4 && !['сколько', 'стоит', 'стоят', 'цена', 'цены', 'прайс', 'подскажите', 'услуга', 'услуги'].includes(w));
+        .filter(
+          (w) =>
+            w.length >= 4 &&
+            !['сколько', 'стоит', 'стоят', 'цена', 'цены', 'прайс', 'подскажите', 'услуга', 'услуги'].includes(w)
+        );
 
       const matchedLines =
         queryWords.length > 0
@@ -250,7 +320,15 @@ export function generateBotReply(query: string, context: DialogueContext): strin
     return `Мы находимся по адресу: ${address}. График работы: ${hours}. Вам удобно подъехать сегодня или подсказать ориентир?`;
   }
 
-  // 4. Working hours & weekend availability
+  // 4. Course / group start dates & Working hours
+  if (
+    niche === 'driving_school' &&
+    /(?:когда\s+начина|старт\w*\s+(?:групп|обучен)|ближайш\w*\s+(?:групп|набор)|набор\s+в\s+групп)/i.test(q)
+  ) {
+    const shortAddr = address.split('(')[0].trim();
+    return `Новые утренние и вечерние группы в «${company}» стартуют каждую неделю! Ближайшая вечерняя группа начинает занятия в понедельник в 18:30 (${shortAddr}). Забронировать для вас место?`;
+  }
+
   if (
     q.includes('график') ||
     q.includes('режим') ||
@@ -268,77 +346,7 @@ export function generateBotReply(query: string, context: DialogueContext): strin
     return `Наш график работы: ${hours}. Принимаем по предварительной записи. Подсказать свободные окна на сегодня или завтра?`;
   }
 
-  // 5. Booking, appointment requests & Live Slot Availability check
-  if (
-    q.includes('запис') ||
-    q.includes('забронир') ||
-    q.includes('свободн') ||
-    q.includes('окно') ||
-    q.includes('время') ||
-    q.includes('завтра') ||
-    q.includes('сегодня') ||
-    q.includes('вечер') ||
-    q.includes('утр') ||
-    q.includes('прийти') ||
-    q.includes('подъехать')
-  ) {
-    const shortAddr = address.split('(')[0].trim();
-
-    // Two-Way Live Conflict check (Live Function Calling simulation)
-    if (q.includes('18:00') || q.includes('12:00') || q.includes('16:00')) {
-      return `Сверяюсь с онлайн-календарем: на это время окно уже занято другим клиентом. Но прямо на эту же дату свободно в 17:30 или в 18:30 (${shortAddr}). Какое время закрепить за вами?`;
-    }
-
-    if (niche === 'auto_service') {
-      return `Проверила онлайн-запись: на завтра у мастера свободно окно в 11:30 и 18:30 (${shortAddr}). Какое время вам удобнее забронировать?`;
-    }
-    if (niche === 'beauty_salon') {
-      return `В системе онлайн-записи свободно окно к топ-мастеру на 14:00 и 18:30 (${shortAddr}). На какое время вас зафиксировать?`;
-    }
-    if (niche === 'driving_school') {
-      return `Ближайшая вечерняя группа стартует в понедельник в 18:30 по адресу ${shortAddr}. Подскажите ваше имя, и я отправлю вам бронь места в SMS!`;
-    }
-    if (niche === 'medical_clinic') {
-      return `Доктор принимает сегодня в 17:00, а также есть свободное окно завтра в 10:30 (${shortAddr}). На какое время вас записать?`;
-    }
-    return `На завтра свободно окно в 11:30 и 16:30 по адресу ${shortAddr}. Назовите ваше имя и удобное время, я сразу внесу вас в график!`;
-  }
-
-  // 6. Agreement & confirmation ("да", "запишите", "18:30", "подходит", "хорошо")
-  if (
-    q.includes('да') ||
-    q.includes('запиш') ||
-    q.includes('бронир') ||
-    q.includes('согласен') ||
-    q.includes('подходит') ||
-    q.includes('хорошо') ||
-    q.includes('давай') ||
-    q.includes('18:30') ||
-    q.includes('17:30') ||
-    q.includes('11:30') ||
-    q.includes('14:00') ||
-    q.includes('16:30') ||
-    q.includes('17:00')
-  ) {
-    const isMale = context.voice === 'maxim';
-    const sentVerb = isMale ? 'отправил' : 'отправила';
-    const notifiedVerb = isMale ? 'уведомил' : 'уведомила';
-    return `Отлично! Слот подтверждён и зафиксирован в системе онлайн-записи. Я ${sentVerb} вам SMS-визитку со схемой проезда и ${notifiedVerb} дежурного специалиста. Будем рады видеть вас в ${company}!`;
-  }
-
-  // 7. Installments & payment methods
-  if (
-    q.includes('рассрочк') ||
-    q.includes('частям') ||
-    q.includes('кредит') ||
-    q.includes('халв') ||
-    q.includes('магнит') ||
-    q.includes('картой')
-  ) {
-    return `Да, у нас действует честная беспроцентная рассрочка без переплат! Можно оплачивать картами рассрочки либо равными частями на весь период.`;
-  }
-
-  // 8. Specific niche terms
+  // 5. Domain-specific technical & medical questions (checked before generic "приехать" so symptoms get accurate answers!)
   if (niche === 'driving_school') {
     if (q.includes('медкомисс') || q.includes('справк') || q.includes('поликлиник')) {
       return `Медкомиссию можно пройти в 24-й поликлинике спецмедосмотров на Филимонова 53. Мы выдаем официальное направление от автошколы!`;
@@ -352,10 +360,14 @@ export function generateBotReply(query: string, context: DialogueContext): strin
   }
 
   if (niche === 'auto_service') {
-    if (q.includes('масл') || q.includes('фильтр') || q.includes('то')) {
-      return `Замена масла занимает около 40 минут. Масла и оригинальные фильтры есть в наличии на складе. Записать вас на сегодня?`;
+    if (/(?:тормоз\w*|колодк\w*|педал\w*|суппорт\w*)/i.test(q)) {
+      const shortAddr = address.split('(')[0].trim();
+      return `Неисправность тормозов лучше осмотреть сразу! Замена тормозных колодок стоит от 45 белорусских рублей, диагностика при ремонте бесплатна. Сегодня свободно окно в 17:30 и 18:30 (${shortAddr}) — записать вас?`;
     }
-    if (q.includes('подвеск') || q.includes('стук') || q.includes('диагностик')) {
+    if (/(?:масл\w*|фильтр\w*|(?:^|[^а-яё])то(?:-[123])?(?:$|[^а-яё]))/i.test(q) && !q.includes('запис')) {
+      return `Замена масла занимает около 40 минут и стоит от 35 белорусских рублей. Масла и оригинальные фильтры есть в наличии на складе. Записать вас на сегодня?`;
+    }
+    if ((q.includes('подвеск') || q.includes('стук') || q.includes('стучит')) && !q.includes('запис')) {
       return `Мастер проверит ходовую на вибростенде и осмотрит узлы на подъемнике. Если остаетесь на ремонт — диагностика бесплатно! Когда вам удобно приехать?`;
     }
   }
@@ -364,21 +376,79 @@ export function generateBotReply(query: string, context: DialogueContext): strin
     if (q.includes('боль') || q.includes('остр') || q.includes('срочн')) {
       return `С острой болью мы принимаем пациентов вне очереди в течение часа! Приезжайте по адресу ${address}, доктор готов принять вас.`;
     }
+    if (/(?:удален\w*|мудрост\w*|кариес\w*|пломб\w*|имплант\w*|коронк\w*|чистк\w*)/i.test(q) && !q.includes('запис')) {
+      return `Да, в «${company}» выполняем это лечение под современной безболезненной анестезией. Первичный осмотр врача и план лечения — 35 белорусских рублей (при лечении бесплатно). Подобрать удобное окно к врачу на сегодня или завтра?`;
+    }
   }
 
-  // 9. Goodbyes & Gratitude
+  // 6. Booking, appointment requests & Live Slot Availability check
   if (
-    q.includes('спасибо') ||
-    q.includes('благодар') ||
-    q.includes('до свидания') ||
-    q.includes('пока') ||
-    q.includes('всего доброго') ||
-    q.includes('хорошего дня')
+    q.includes('запис') ||
+    q.includes('забронир') ||
+    q.includes('свободн') ||
+    q.includes('окно') ||
+    q.includes('время') ||
+    q.includes('завтра') ||
+    q.includes('сегодня') ||
+    q.includes('вечер') ||
+    q.includes('утр') ||
+    q.includes('прийти') ||
+    q.includes('подъехать') ||
+    q.includes('приехать')
   ) {
-    return `Спасибо за звонок! Если появятся вопросы — мы всегда на связи. Хорошего вам дня, до свидания!`;
+    const shortAddr = address.split('(')[0].trim();
+
+    // Two-Way Live Conflict check (Live Function Calling simulation)
+    if (q.includes('18:00') || q.includes('12:00') || q.includes('16:00')) {
+      return `Сверяюсь с онлайн-календарем: на это время окно уже занято другим клиентом. Но прямо на эту же дату свободно в 17:30 или в 18:30 (${shortAddr}). Какое время закрепить за вами?`;
+    }
+
+    if (niche === 'auto_service') {
+      return `${isMale ? 'Проверил' : 'Проверила'} онлайн-запись: на завтра у мастера свободно окно в 11:30 и 18:30 (${shortAddr}). Какое время вам удобнее забронировать?`;
+    }
+    if (niche === 'beauty_salon') {
+      return `В системе онлайн-записи свободно окно к топ-мастеру на 14:00 и 18:30 (${shortAddr}). На какое время вас зафиксировать?`;
+    }
+    if (niche === 'driving_school') {
+      return `Ближайшая вечерняя группа стартует в понедельник в 18:30 по адресу ${shortAddr}. Подскажите ваше имя, и я отправлю вам бронь места в SMS!`;
+    }
+    if (niche === 'medical_clinic') {
+      return `Доктор принимает сегодня в 17:00, а также есть свободное окно завтра в 10:30 (${shortAddr}). На какое время вас записать?`;
+    }
+    return `На завтра свободно окно в 11:30 и 16:30 по адресу ${shortAddr}. Назовите ваше имя и удобное время, я сразу внесу вас в график!`;
   }
 
-  // 10. Grounding in user's custom Knowledge Base (FAQ, warranties, documents, policies)
+  // 7. Strict Word-Boundary Agreement & Slot Confirmation
+  const hasExplicitSlotTime = /\b(?:18:30|17:30|11:30|14:00|16:30|17:00|10:30|09:30)\b/.test(q);
+  const hasExplicitBookingVerb = /(?:^|[^а-яё])(?:запишите|записывайте|забронируйте|бронируйте)(?:$|[^а-яё])/i.test(q);
+  const hasStrictAgreementWord =
+    /(?:^|[^а-яё])(?:да|ага|угу|конечно|согласен|согласна|подходит|договорились|хорошо|давайте|давай)(?:$|[^а-яё])/i.test(
+      q
+    );
+  const hasNegation = /(?:^|[^а-яё])(?:нет|не\s+надо|не\s+нужно|отмен\w*)(?:$|[^а-яё])/i.test(q);
+
+  if (
+    !hasNegation &&
+    (hasExplicitSlotTime || hasExplicitBookingVerb || (hasStrictAgreementWord && (botOfferedSlot || !q.includes('?'))))
+  ) {
+    const sentVerb = isMale ? 'отправил' : 'отправила';
+    const notifiedVerb = isMale ? 'уведомил' : 'уведомила';
+    return `Отлично! Слот подтверждён и зафиксирован в системе онлайн-записи. Я ${sentVerb} вам SMS-визитку со схемой проезда и ${notifiedVerb} дежурного специалиста. Будем рады видеть вас в ${company}!`;
+  }
+
+  // 8. Installments & payment methods
+  if (
+    q.includes('рассрочк') ||
+    q.includes('частям') ||
+    q.includes('кредит') ||
+    q.includes('халв') ||
+    q.includes('магнит') ||
+    q.includes('картой')
+  ) {
+    return `Да, у нас действует честная беспроцентная рассрочка без переплат! Можно оплачивать картами рассрочки либо равными частями на весь период.`;
+  }
+
+  // 9. Grounding in user's custom Knowledge Base (FAQ, warranties, documents, policies)
   const kbRaw = context.knowledgeBase || template.knowledgeBase || '';
   if (kbRaw.trim()) {
     const kbLines = kbRaw
@@ -407,7 +477,7 @@ export function generateBotReply(query: string, context: DialogueContext): strin
     }
   }
 
-  // 11. Default contextual helpful reply
+  // 10. Default contextual helpful reply
   return `Спасибо за вопрос! Компания «${company}» с радостью поможет. Уточните, пожалуйста: вас интересует расчет точной стоимости, адрес филиала или свободное время для записи?`;
 }
 
@@ -467,7 +537,7 @@ export async function requestBotReply(
   }
 
   return {
-    reply: generateBotReply(query, context),
+    reply: generateBotReply(query, context, history),
     provider: 'local-fallback',
   };
 }
@@ -526,33 +596,73 @@ export function createCallLogFromDialogue(params: {
   // Warm Transfer detection across dialogue turns
   const transferTriggered = userMessages.map((m) => detectWarmTransferRequest(m.text)).find((r) => r.isTransferRequested);
 
-  const isLeadCaptured =
-    !transferTriggered &&
-    /запиш|запис|бронир|забронир|18:30|11:30|14:00|16:30|17:00|09:30|10:00|завтра|сегодня|пятниц|суббот|вечерн|согласен|подходит|давай/.test(
+  const isCancellation =
+    /(?:отмен\w*|перенес\w*)\s*(?:мо[юй]\s+|пожалуйста\s+)?(?:запис\w*|брон\w*|визит|прием|приём)|не\s+смогу\s+(?:прийти|подъехать|приехать|быть)/i.test(
       combinedUserText
     );
 
+  const isHoursOnlyQuestion =
+    /(?:работаете|открыт\w*|закрыв\w*|до\s+скольк|со\s+скольк|график|режим)/i.test(combinedUserText) &&
+    !/(?:запиш|запис|бронир|забронир|окно|свободн|прийти|подъехать|приехать)/i.test(combinedUserText);
+
+  const botConfirmedBooking = messages.some(
+    (m) => m.speaker === 'assistant' && /(?:слот подтверждён|зафиксировал|зафиксировала|записал|записала)/i.test(m.text)
+  );
+
+  const isLeadCaptured =
+    !transferTriggered &&
+    !isCancellation &&
+    !isHoursOnlyQuestion &&
+    (botConfirmedBooking ||
+      /(?:запиш|запис|бронир|забронир|\b(?:18:30|17:30|11:30|14:00|16:30|17:00|09:30|10:00|10:30)\b|(?:^|[^а-яё])(?:согласен|согласна|подходит|записывайте|бронируйте)(?:$|[^а-яё]))/i.test(
+        combinedUserText
+      ));
+
   const timeMatch = combinedUserText.match(/\b([01]?\d|2[0-3]):[0-5]\d\b/);
   const preferredTime = timeMatch ? timeMatch[0] : isLeadCaptured ? '18:30' : undefined;
+  const weekdayMatch = combinedUserText.match(
+    /(понедельник|вторник|сред[ауе]|четверг|пятниц[ауе]|суббот[ауе]|воскресень[ея])/i
+  );
+  const weekdayLabelMap: Record<string, string> = {
+    понедельник: 'Понедельник',
+    вторник: 'Вторник',
+    среда: 'Среда',
+    среду: 'Среда',
+    среде: 'Среда',
+    четверг: 'Четверг',
+    пятница: 'Пятница',
+    пятницу: 'Пятница',
+    пятнице: 'Пятница',
+    суббота: 'Суббота',
+    субботу: 'Суббота',
+    субботе: 'Суббота',
+    воскресенье: 'Воскресенье',
+    воскресенья: 'Воскресенье',
+  };
+  const matchedWeekday = weekdayMatch ? weekdayLabelMap[weekdayMatch[1].toLowerCase()] : undefined;
+
   const preferredDate = combinedUserText.includes('сегодня')
     ? `Сегодня${preferredTime ? `, ${preferredTime}` : ''}`
-    : combinedUserText.includes('пятниц')
-    ? `Пятница${preferredTime ? `, ${preferredTime}` : ''}`
-    : combinedUserText.includes('суббот')
-    ? `Суббота${preferredTime ? `, ${preferredTime}` : ''}`
+    : combinedUserText.includes('послезавтра')
+    ? `Послезавтра${preferredTime ? `, ${preferredTime}` : ''}`
+    : combinedUserText.includes('завтра')
+    ? `Завтра${preferredTime ? `, ${preferredTime}` : ''}`
+    : matchedWeekday
+    ? `${matchedWeekday}${preferredTime ? `, ${preferredTime}` : ''}`
     : isLeadCaptured
     ? `Ближайшее окно${preferredTime ? ` (${preferredTime})` : ''}`
     : undefined;
 
   const fullText = userMessages.map((m) => m.text).join(' ');
   const directNameMatch = fullText.match(
-    /(?:меня зовут|зовут меня|мое имя|моё имя|это)\s+([А-ЯЁа-яё]+(?:\s+[А-ЯЁа-яё]+)?)/i
+    /(?:меня зовут|зовут меня|мое имя|моё имя|на имя)\s+([А-ЯЁа-яё]{2,}(?:\s+[А-ЯЁа-яё]{2,})?)/i
   );
 
   const STOP_NAME_WORDS = new Set([
     'на', 'меня', 'нас', 'пожалуйста', 'в', 'во', 'к', 'ко', 'сегодня', 'завтра', 'послезавтра',
     'утром', 'вечером', 'днем', 'вечернюю', 'утреннюю', 'группу', 'прием', 'приём', 'тоже', 'также',
-    'только', 'сейчас', 'быстрее', 'дежурного', 'специалиста'
+    'только', 'сейчас', 'быстрее', 'дежурного', 'специалиста', 'автошкола', 'сто', 'клиника', 'салон',
+    'сколько', 'дорого', 'просто', 'категорию', 'диагностику', 'консультацию'
   ]);
 
   let extractedName: string | null = null;
@@ -596,7 +706,10 @@ export function createCallLogFromDialogue(params: {
     now.getHours()
   )}:${pad(now.getMinutes())}`;
 
-  const firstQuestion = userMessages[0].text;
+  const substantiveQuestion =
+    userMessages.find((m) => !/^(?:алло|ало|здравствуйте|добрый\s+\w+|привет|меня\s+слышно)[.!?\s]*$/i.test(m.text.trim()))
+      ?.text || userMessages[0].text;
+  const firstQuestion = substantiveQuestion;
   const isNegative = /жалоб|плох|претензи|дорог|не надо|ужас|ошибк|верните|отмените|груб|хам/.test(combinedUserText);
   const isPositive = !isNegative && (isLeadCaptured || /спасибо|супер|отлично|запиш|подходит|договорились|буду|давайте|удобно|хорошо|благодар/.test(combinedUserText));
   const sentiment: 'positive' | 'neutral' | 'negative' = isNegative ? 'negative' : isPositive ? 'positive' : 'neutral';
@@ -604,6 +717,8 @@ export function createCallLogFromDialogue(params: {
   const tags: string[] = [];
   if (transferTriggered) {
     tags.push('Перевод', transferTriggered.reason === 'conflict' ? 'Претензия' : 'Оператор');
+  } else if (isCancellation) {
+    tags.push('Отмена / перенос');
   } else if (isLeadCaptured) {
     tags.push('Запись');
   } else {
@@ -626,6 +741,8 @@ export function createCallLogFromDialogue(params: {
 
   const oneSentenceSummary = transferTriggered
     ? `Вызов переведён сотруднику: ${transferTriggered.triggerPhrase}. Сводка передана дежурному персоналу.`
+    : isCancellation
+    ? `Клиент обратился для отмены или переноса ранее созданной записи.`
     : isLeadCaptured
     ? `Клиент ${finalCallerName} успешно записан на ${preferredDate || 'согласованное время'}.`
     : `Консультация клиента по услугам и прайс-листу компании.`;
@@ -719,7 +836,12 @@ export function createCallLogFromDialogue(params: {
  */
 export function detectWarmTransferRequest(
   text: string,
-  triggers: ('human_request' | 'conflict' | 'complex_query')[] = ['human_request', 'conflict', 'complex_query']
+  triggers: ('human_request' | 'conflict' | 'conflict_or_complaint' | 'complex_query')[] = [
+    'human_request',
+    'conflict',
+    'conflict_or_complaint',
+    'complex_query',
+  ]
 ): {
   isTransferRequested: boolean;
   reason?: 'human_request' | 'conflict' | 'complex_query';
@@ -727,13 +849,13 @@ export function detectWarmTransferRequest(
 } {
   const clean = text.toLowerCase().trim();
 
-  // 1. Human request
+  // 1. Human request (requires an explicit transfer/call verb or "живой сотрудник/оператор" so "нужен специалист по имплантации" isn't misclassified)
   if (triggers.includes('human_request')) {
     const humanMatch =
-      /(?:позовите|соедините|соедини|переведите|переведи|переключите|переключи|дайте|дай|хочу|нужен|поговорить с|разговаривать с|свяжите с)\s*(?:меня\s+)?(?:с\s+|на\s+)?(?:(?:живого|живым|дежурного|старшего|главного)\s+)?(?:человек|человеком|оператор|оператором|менеджер|менеджером|администратор|администратором|директор|директором|руководител|специалист|девушк)|живой\s+оператор|живой\s+менеджер|живой\s+человек|хватит\s+робота|не\s+робот|не\s+хочу\s+(?:говорить\s+)?с\s+роботом|дай\s+человека|переведи\s+на\s+человека|^(?:на\s+|к\s+)?(?:менеджер[ауом]?|оператор[ауом]?|живого\s+менеджера|живого\s+оператора)[.!?\s]*$/i;
+      /(?:позовите|позови|соедините|соедини|переведите|переведи|переключите|переключи|свяжите|свяжи|дайте\s+трубку)\s*(?:меня\s+)?(?:с\s+|на\s+)?(?:(?:живого|живым|дежурного|старшего|главного)\s+)?(?:человек\w*|оператор\w*|менеджер\w*|администратор\w*|директор\w*|руководител\w*|специалист\w*)|(?:поговорить|разговаривать)\s+с\s+(?:(?:живым|старшим|главным)\s+)?(?:человеком|оператором|менеджером|администратором|директором|руководителем)|живо(?:й|го|му|м)\s+(?:оператор\w*|менеджер\w*|человек\w*|специалист\w*|сотрудник\w*|администратор\w*)|хватит\s+робота|не\s+хочу\s+(?:говорить\s+)?с\s+(?:роботом|ботом|автоответчиком)|дай(?:те)?\s+(?:мне\s+)?(?:живого\s+)?(?:человека|оператора|менеджера)|^(?:на\s+|к\s+)?(?:менеджер[ауом]?|оператор[ауом]?|живого\s+менеджера|живого\s+оператора)[.!?\s]*$/i;
     const isLooseHumanReq =
       (clean.includes('оператор') || clean.includes('человек') || clean.includes('менеджер') || clean.includes('администратор')) &&
-      (clean.includes('соедини') || clean.includes('позови') || clean.includes('переключи') || clean.includes('переведи') || clean.includes('дайте') || clean.includes('свяжи') || clean.includes('живой') || clean.includes('живым'));
+      (clean.includes('соедини') || clean.includes('позови') || clean.includes('переключи') || clean.includes('переведи') || clean.includes('свяжи') || clean.includes('живой') || clean.includes('живым') || clean.includes('живого'));
 
     if (humanMatch.test(clean) || isLooseHumanReq) {
       return {
@@ -744,10 +866,10 @@ export function detectWarmTransferRequest(
     }
   }
 
-  // 2. Conflict or complaint
-  if (triggers.includes('conflict')) {
+  // 2. Conflict or complaint (supports both 'conflict' and 'conflict_or_complaint' from SipSettings)
+  if (triggers.includes('conflict') || triggers.includes('conflict_or_complaint')) {
     const conflictMatch =
-      /жалоба|претензия|верните деньги|обман|мошенники|хамство|подам в суд|жалобную книгу|не согласен с ценой|ужасное обслуживание/i;
+      /жалоб[ауые]|претензи[яюи]|верните\s+деньги|обман|мошенник|хамств|подам\s+в\s+суд|жалобную\s+книгу|не\s+согласен\s+с\s+ценой|ужасное\s+обслуживание/i;
     if (conflictMatch.test(clean)) {
       return {
         isTransferRequested: true,

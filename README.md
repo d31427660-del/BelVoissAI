@@ -72,7 +72,7 @@ flowchart TB
    - Автоматическое уведомление абонента о записи разговора в первой фразе ассистента ([botDialogueEngine.ts](file:///Users/jmaxess/Desktop/telerobot/src/lib/botDialogueEngine.ts)).
    - Полнотекстовые страницы документов `/privacy`, `/offer` (Публичный договор-оферта ИП), `/sla` (SLA 99.9%).
 2. **Сессии и защита от XSS**:
-   - Авторизационные токены хранятся исключительно в `HttpOnly`-cookie с флагами `SameSite=Strict` и `Secure`.
+   - Авторизационные токены хранятся исключительно в `HttpOnly`-cookie с флагами `SameSite=Lax` и `Secure`.
    - JavaScript не имеет доступа к токену сессии, в `localStorage` хранится лишь несекретный флаг `voxi_has_session`.
 3. **Защита от CSRF**:
    - Функция `voxi_csrf_guard()` проверяет совпадение `Origin` / `Referer` с белым списком доменов (`voxi.by`, `www.voxi.by`, `localhost`).

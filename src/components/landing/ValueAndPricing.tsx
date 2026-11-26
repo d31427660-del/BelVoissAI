@@ -281,7 +281,7 @@ export const ValueAndPricing: React.FC<ValueAndPricingProps> = ({ onOpenAuth }) 
                 onChange={setBillingMode}
                 className="bg-[#F5F5F5] border-black/[0.08]"
                 options={[
-                  { value: 'packages', label: 'Пакеты минут (−22%)' },
+                  { value: 'packages', label: 'Пакеты минут (до −22%)' },
                   { value: 'payg', label: 'Поминутно (PAYG)' },
                 ]}
               />
@@ -407,6 +407,10 @@ export const ValueAndPricing: React.FC<ValueAndPricingProps> = ({ onOpenAuth }) 
                         <CheckCircleIcon size={17} className="text-[#6BFF91] shrink-0 mt-0.5" />
                         <span>Перевод сложных звонков на живого сотрудника</span>
                       </li>
+                      <li className="flex items-start gap-2.5">
+                        <CheckCircleIcon size={17} className="text-[#6BFF91] shrink-0 mt-0.5" />
+                        <span>SLA 99.9% и единоличные акты Минфина № 13</span>
+                      </li>
                     </ul>
                   </div>
 
@@ -449,7 +453,7 @@ export const ValueAndPricing: React.FC<ValueAndPricingProps> = ({ onOpenAuth }) 
                           BYN
                         </span>
                       </div>
-                      <div className="mt-1.5 font-mono text-[12px] text-[#0225AC] font-medium">
+                      <div className="mt-1.5 font-mono text-[12px] text-[#1C3B36] font-semibold">
                         0.35 BYN / мин · экономия 100 BYN
                       </div>
                     </div>

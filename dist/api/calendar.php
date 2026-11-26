@@ -60,7 +60,7 @@ function voxi_http_json(string $url, string $method = 'GET', array $headers = []
     $raw = curl_exec($ch);
     $status = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
     $err = curl_error($ch);
-    curl_close($ch);
+    unset($ch);
 
     if ($raw === false) {
         return ['status' => 0, 'error' => $err ?: 'Network error', 'data' => null];
