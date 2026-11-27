@@ -190,7 +190,9 @@ export function App() {
               if (bundle.user?.billing?.billingStatus === 'suspended') {
                 cleaned.isActive = false;
               }
-              cleaned.systemPrompt = generateSystemPrompt(cleaned);
+              if (!cleaned.systemPrompt?.trim() || wasDemoCompany) {
+                cleaned.systemPrompt = generateSystemPrompt(cleaned);
+              }
               setAgent(withMandatoryNotice(cleaned));
             } else if (bundle.user?.companyName && !isMockCompanyOrTest(bundle.user.companyName)) {
               setAgent((prev) => {

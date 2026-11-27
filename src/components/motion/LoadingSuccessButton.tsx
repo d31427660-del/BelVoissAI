@@ -35,21 +35,22 @@ export const LoadingSuccessButton: React.FC<LoadingSuccessButtonProps> = ({
       disabled={disabled || status === 'loading'}
       aria-busy={status === 'loading'}
       className={cn(
-        'relative inline-flex items-center justify-center overflow-hidden rounded-full font-medium transition-colors cursor-pointer disabled:opacity-80 disabled:cursor-not-allowed',
+        'relative inline-flex items-center justify-center overflow-hidden rounded-full font-medium transition-colors cursor-pointer disabled:cursor-not-allowed',
+        status === 'loading' ? 'disabled:opacity-100' : 'disabled:opacity-60',
         status === 'success' && 'bg-emerald-600 hover:bg-emerald-600 text-white',
         className
       )}
       {...rest}
     >
-      <AnimatePresence mode="wait" initial={false}>
+      <AnimatePresence mode="popLayout" initial={false}>
         {status === 'loading' ? (
           <motion.span
             key="loading"
-            initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.85 }}
+            initial={prefersReducedMotion ? false : { opacity: 0.92, scale: 0.96 }}
             animate={{ opacity: 1, scale: 1 }}
-            exit={prefersReducedMotion ? undefined : { opacity: 0, scale: 0.85 }}
+            exit={prefersReducedMotion ? undefined : { opacity: 0, scale: 0.96 }}
             transition={MOTION_SPRINGS.panel}
-            className="inline-flex items-center justify-center gap-2"
+            className="inline-flex items-center justify-center gap-2 text-inherit"
           >
             <span
               aria-hidden="true"

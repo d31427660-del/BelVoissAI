@@ -389,6 +389,14 @@ if ($action === 'sync_assistant') {
     }
 
     $errMsg = (string)($decoded['message'] ?? $decoded['error'] ?? "HTTP {$httpCode}");
+    if ($httpCode === 401 || $httpCode === 403) {
+        voxi_json([
+            'ok' => false,
+            'success' => false,
+            'configured' => false,
+            'error' => "Шлюз Vapi.ai не авторизован ({$errMsg}). Проверьте приватный VAPI_API_KEY в .env.",
+        ], 200);
+    }
     voxi_json([
         'ok' => false,
         'success' => false,

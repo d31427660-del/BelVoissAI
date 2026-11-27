@@ -11,7 +11,10 @@ export type CallSentiment = 'positive' | 'neutral' | 'negative';
 export interface YclientsSlotConfig {
   isEnabled: boolean;
   companyId: string;
+  yclientsCompanyId?: string;
+  yclientsPartnerToken?: string;
   googleCalendarId?: string;
+  googleOAuthToken?: string;
   partnerToken: string;
   platform: 'none' | 'yclients' | 'google_calendar';
   autoBookSlots: boolean;

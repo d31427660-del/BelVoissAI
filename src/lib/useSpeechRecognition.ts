@@ -316,7 +316,7 @@ export function useSpeechRecognition({
       }
       if (event.error === 'network') {
         setError(
-          'Ваш браузер блокирует встроенное распознавание речи (часто в Brave / Arc / Firefox). Откройте сайт в Chrome или Safari либо нажмите «Текст» для ввода с клавиатуры.'
+          'Ваш браузер блокирует встроенное распознавание речи (часто в Brave / Arc / Firefox). Откройте сайт в Chrome или Safari либо напишите вопрос в поле ниже.'
         );
       }
     };

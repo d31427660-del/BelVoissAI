@@ -103,19 +103,9 @@ export const PhoneTab: React.FC<PhoneTabProps> = ({
     );
   }, [baselineSip, localSip]);
 
-  const handleSelectRentalMode = async (useOwnSip: boolean) => {
-    const nextSip = { ...localSip, byoSipMode: useOwnSip };
-    setLocalSip(nextSip);
-    await Promise.resolve(onSaveSip(nextSip)).catch(() => {});
-    const freshUser = await ispUpdateNumberRentalMode(useOwnSip ? 'own_sip' : 'rental');
-    if (freshUser && onUserUpdated) {
-      onUserUpdated(freshUser);
-    }
-    if (!useOwnSip && !hasAssignedDid) {
-      setRentalRequestNotice('Заявка на выделение номера А1 ВАТС отправлена менеджеру. Подключим номер в рабочее время (09:00–21:00).');
-    } else {
-      setRentalRequestNotice(null);
-    }
+  const handleSelectRentalMode = (useOwnSip: boolean) => {
+    setRentalRequestNotice(null);
+    setLocalSip((prev) => ({ ...prev, byoSipMode: useOwnSip }));
   };
 
   const handleTestSip = async () => {
@@ -158,7 +148,21 @@ export const PhoneTab: React.FC<PhoneTabProps> = ({
 
     setIsSaving(true);
     try {
+      const modeChanged = Boolean(localSip.byoSipMode) !== Boolean(baselineSip.byoSipMode);
       await onSaveSip(localSip);
+      if (modeChanged) {
+        const freshUser = await ispUpdateNumberRentalMode(localSip.byoSipMode ? 'own_sip' : 'rental');
+        if (freshUser && onUserUpdated) {
+          onUserUpdated(freshUser);
+        }
+        if (!localSip.byoSipMode && !hasAssignedDid) {
+          setRentalRequestNotice(
+            'Заявка на выделение номера А1 ВАТС отправлена менеджеру. Подключим номер в рабочее время (09:00–21:00).'
+          );
+        } else {
+          setRentalRequestNotice(null);
+        }
+      }
       if (localSip.transferPhone && !agent.phone?.trim()) {
         await onSaveAgent({
           ...agent,

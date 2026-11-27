@@ -54,17 +54,20 @@ export const LeadsTab: React.FC<LeadsTabProps> = ({
 
   // CRM & Webhook integration states
   const [yclientsCompanyId, setYclientsCompanyId] = useState(
-    agent.yclientsConfig?.platform === 'yclients' ? agent.yclientsConfig?.companyId || '' : ''
+    agent.yclientsConfig?.yclientsCompanyId ||
+      (agent.yclientsConfig?.platform === 'yclients' ? agent.yclientsConfig?.companyId || '' : '')
   );
   const [partnerToken, setPartnerToken] = useState(
-    agent.yclientsConfig?.platform === 'yclients' ? agent.yclientsConfig?.partnerToken || '' : ''
+    agent.yclientsConfig?.yclientsPartnerToken ||
+      (agent.yclientsConfig?.platform === 'yclients' ? agent.yclientsConfig?.partnerToken || '' : '')
   );
   const [googleCalendarId, setGoogleCalendarId] = useState(
     agent.yclientsConfig?.googleCalendarId ||
       (agent.yclientsConfig?.platform === 'google_calendar' ? agent.yclientsConfig?.companyId || '' : '')
   );
   const [googleOAuthToken, setGoogleOAuthToken] = useState(
-    agent.yclientsConfig?.platform === 'google_calendar' ? agent.yclientsConfig?.partnerToken || '' : ''
+    agent.yclientsConfig?.googleOAuthToken ||
+      (agent.yclientsConfig?.platform === 'google_calendar' ? agent.yclientsConfig?.partnerToken || '' : '')
   );
   const [calendarTestResult, setCalendarTestResult] = useState<{ ok: boolean; message: string } | null>(null);
   const [isTestingCalendar, setIsTestingCalendar] = useState(false);
@@ -116,12 +119,23 @@ export const LeadsTab: React.FC<LeadsTabProps> = ({
         setSmsTemplate(agent.callerNotification.template);
       }
     }
-    if (agent.yclientsConfig?.platform === 'google_calendar') {
-      setGoogleCalendarId(agent.yclientsConfig.googleCalendarId || agent.yclientsConfig.companyId || '');
-      setGoogleOAuthToken(agent.yclientsConfig.partnerToken || '');
-    } else if (agent.yclientsConfig?.platform === 'yclients') {
-      setYclientsCompanyId(agent.yclientsConfig.companyId || '');
-      setPartnerToken(agent.yclientsConfig.partnerToken || '');
+    if (agent.yclientsConfig) {
+      setYclientsCompanyId(
+        agent.yclientsConfig.yclientsCompanyId ||
+          (agent.yclientsConfig.platform === 'yclients' ? agent.yclientsConfig.companyId || '' : '')
+      );
+      setPartnerToken(
+        agent.yclientsConfig.yclientsPartnerToken ||
+          (agent.yclientsConfig.platform === 'yclients' ? agent.yclientsConfig.partnerToken || '' : '')
+      );
+      setGoogleCalendarId(
+        agent.yclientsConfig.googleCalendarId ||
+          (agent.yclientsConfig.platform === 'google_calendar' ? agent.yclientsConfig.companyId || '' : '')
+      );
+      setGoogleOAuthToken(
+        agent.yclientsConfig.googleOAuthToken ||
+          (agent.yclientsConfig.platform === 'google_calendar' ? agent.yclientsConfig.partnerToken || '' : '')
+      );
     }
   }, [agent]);
 
@@ -225,7 +239,10 @@ export const LeadsTab: React.FC<LeadsTabProps> = ({
           partnerToken: nextPlatform === 'google_calendar' ? googleOAuthToken.trim() : partnerToken.trim(),
           companyId:
             nextPlatform === 'google_calendar' ? googleCalendarId.trim() : yclientsCompanyId.trim(),
+          yclientsCompanyId: yclientsCompanyId.trim(),
+          yclientsPartnerToken: partnerToken.trim(),
           googleCalendarId: googleCalendarId.trim(),
+          googleOAuthToken: googleOAuthToken.trim(),
           platform: nextPlatform,
           autoBookSlots: agent.yclientsConfig?.autoBookSlots ?? false,
           notifyClientSms: agent.yclientsConfig?.notifyClientSms ?? false,
