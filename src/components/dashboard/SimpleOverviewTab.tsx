@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useMemo } from 'react';
 import {
   PhoneCallingRoundedIcon as PhoneCall,
   WalletMoneyIcon as Wallet,
@@ -10,6 +10,7 @@ import {
   ShieldCheckIcon as ShieldCheck,
   SoundwaveCircleIcon as Radio,
   AltArrowRightIcon as ChevronRight,
+  AltArrowDownIcon as ChevronDown,
   CpuBoltIcon as Bot,
   ShareCircleIcon as Network
 } from '@solar-icons/react/bold-duotone';
@@ -27,6 +28,30 @@ interface SimpleOverviewTabProps {
   onOpenVoiceTest: () => void;
   onToggleActive: () => void;
   onOpenTopUp?: () => void;
+}
+
+function buildRealSeriesPoints(logs: CallLog[], maxBuckets: number): number[] {
+  if (logs.length === 0) return [0, 0];
+  // callLogs are newest-first; reverse to chronological order
+  const chronological = [...logs].reverse();
+  const byDay = new Map<string, number>();
+  for (const log of chronological) {
+    const dayKey = (log.timestamp || '').split(/[ ,]/)[0] || log.id;
+    const value = (log.dealValueByn && log.dealValueByn > 0) ? log.dealValueByn : 1;
+    byDay.set(dayKey, (byDay.get(dayKey) || 0) + value);
+  }
+  const dayValues = Array.from(byDay.values());
+  // If all calls happened on a single day, plot cumulative progression per call
+  if (dayValues.length < 2) {
+    let running = 0;
+    const perCall = chronological.slice(-maxBuckets).map((c) => {
+      running += (c.dealValueByn && c.dealValueByn > 0) ? c.dealValueByn : 1;
+      return running;
+    });
+    return perCall.length >= 2 ? perCall : [0, perCall[0] || 1];
+  }
+  const sliced = dayValues.slice(-maxBuckets);
+  return sliced.length >= 2 ? sliced : [0, sliced[0] || 1];
 }
 
 export const SimpleOverviewTab: React.FC<SimpleOverviewTabProps> = ({
@@ -49,8 +74,9 @@ export const SimpleOverviewTab: React.FC<SimpleOverviewTabProps> = ({
   }, []);
 
   const totalCalls = callLogs.length;
+  const leadsCount = callLogs.filter((c) => c.status === 'lead_captured').length;
   const savedRevenueByn = callLogs.reduce((sum, c) => sum + (c.dealValueByn || 0), 0);
-  const recentCalls = callLogs.slice(0, 3);
+  const recentCalls = callLogs.slice(0, 4);
   const freeMins = user.billing?.freeMinutesRemaining ?? user.balanceMinutes ?? 0;
   const unpaidDebtByn = user.billing?.unpaidDebtByn ?? 0;
   const creditLimitByn = user.billing?.creditLimitByn ?? 100;
@@ -72,6 +98,34 @@ export const SimpleOverviewTab: React.FC<SimpleOverviewTabProps> = ({
       : sipSettings.assignedDid?.trim() || sipSettings.callerId?.trim()
   );
   const completedStepsCount = [isStep1Done, isStep2Done, isStep3Done].filter(Boolean).length;
+  const isAllStepsDone = completedStepsCount === 3;
+
+  const statSeries = useMemo(() => {
+    const recentLogs = callLogs.slice(0, 14);
+    const recentRevenue = recentLogs.reduce((s, c) => s + (c.dealValueByn || 0), 0);
+    const hasRevenue = savedRevenueByn > 0;
+
+    return {
+      week: {
+        valueLabel: hasRevenue ? `${recentRevenue.toLocaleString('ru-RU')} BYN` : `${recentLogs.length} зв.`,
+        deltaLabel: `${recentLogs.length} обр.`,
+        subtitle: 'Динамика последних обращений · ответ ~0.5 сек',
+        points: buildRealSeriesPoints(recentLogs, 7),
+      },
+      month: {
+        valueLabel: hasRevenue ? `${savedRevenueByn.toLocaleString('ru-RU')} BYN` : `${totalCalls} зв.`,
+        deltaLabel: `${leadsCount} записей`,
+        subtitle: 'Фактические данные по журналу звонков за месяц',
+        points: buildRealSeriesPoints(callLogs.slice(0, 30), 10),
+      },
+      year: {
+        valueLabel: hasRevenue ? `${savedRevenueByn.toLocaleString('ru-RU')} BYN` : `${totalCalls} зв.`,
+        deltaLabel: `Всего: ${totalCalls}`,
+        subtitle: 'Накопленный итог за всё время работы аккаунта',
+        points: buildRealSeriesPoints(callLogs, 12),
+      },
+    };
+  }, [callLogs, leadsCount, savedRevenueByn, totalCalls]);
 
   const handlePlayAudio = async (call: CallLog) => {
     if (playingCallId === call.id) {
@@ -103,54 +157,180 @@ export const SimpleOverviewTab: React.FC<SimpleOverviewTabProps> = ({
     }
   };
 
-  return (
-    <div className="space-y-6">
-      {/* Editorial mono eyebrow rule */}
-      <div className="flex items-center justify-between gap-4">
-        <div className="inline-flex items-center gap-2 font-mono text-[10.5px] uppercase tracking-[0.12em] text-[#737373]">
-          <span
-            className={`w-1.5 h-1.5 rounded-full ${
-              isBotOnline ? 'bg-[#16A34A]' : isSuspended ? 'bg-[#FE432A]' : 'bg-[#A3A3A3]'
-            }`}
-          />
-          <span>Обзор кабинета</span>
+  const renderChecklistGrid = () => (
+    <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+      {/* Step 1 */}
+      <button
+        type="button"
+        onClick={() => onNavigateTab('agent')}
+        className={`p-4 sm:p-5 rounded-[18px] border text-left transition-colors group flex flex-col justify-between gap-3.5 cursor-pointer ${
+          isStep1Done
+            ? 'bg-white hover:bg-[#F5F5F5] border-black/[0.08]'
+            : 'bg-[#F5F5F5] hover:bg-[#EBEBEB] border-black/15'
+        }`}
+      >
+        <div className="space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-mono text-[11px] font-bold text-[#737373]">Шаг 01</span>
+            <span
+              className={`w-7 h-7 rounded-[9px] flex items-center justify-center ${
+                isStep1Done ? 'bg-[#6BFF91] text-black' : 'bg-white text-black border border-black/[0.08]'
+              }`}
+            >
+              {isStep1Done ? <CheckCircle2 className="w-4 h-4" /> : <Bot className="w-4 h-4" />}
+            </span>
+          </div>
+          <div>
+            <div className="font-display text-[14.5px] font-bold text-black">
+              Услуги, цены и голос
+            </div>
+            <p className="text-[12px] text-[#525252] leading-relaxed mt-1">
+              Укажите сферу бизнеса, адрес, график и прайс-лист в BYN.
+            </p>
+          </div>
         </div>
-        <div className="hidden sm:block h-px flex-1 bg-black/[0.08]" />
-        <span className="font-mono text-[10.5px] uppercase tracking-[0.12em] text-[#737373]">
-          VOXI.BY · BYN
-        </span>
-      </div>
 
+        <div className="pt-2.5 border-t border-black/[0.06] flex items-center justify-between text-[11.5px]">
+          <span
+            className={`font-mono text-[10px] px-2 py-0.5 rounded-full font-semibold ${
+              isStep1Done ? 'bg-[#6BFF91]/35 text-black' : 'bg-[#D8E738] text-black'
+            }`}
+          >
+            {isStep1Done ? 'Готово' : 'Заполнить'}
+          </span>
+          <span className="inline-flex items-center gap-1 text-black font-semibold group-hover:translate-x-0.5 transition-transform">
+            <span>{isStep1Done ? 'Изменить' : 'Открыть'}</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </span>
+        </div>
+      </button>
+
+      {/* Step 2 */}
+      <button
+        type="button"
+        onClick={onOpenVoiceTest}
+        className={`p-4 sm:p-5 rounded-[18px] border text-left transition-colors group flex flex-col justify-between gap-3.5 cursor-pointer ${
+          isStep2Done
+            ? 'bg-white hover:bg-[#F5F5F5] border-black/[0.08]'
+            : 'bg-[#F5F5F5] hover:bg-[#EBEBEB] border-black/15'
+        }`}
+      >
+        <div className="space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-mono text-[11px] font-bold text-[#737373]">Шаг 02</span>
+            <span
+              className={`w-7 h-7 rounded-[9px] flex items-center justify-center ${
+                isStep2Done ? 'bg-[#6BFF91] text-black' : 'bg-white text-black border border-black/[0.08]'
+              }`}
+            >
+              {isStep2Done ? <CheckCircle2 className="w-4 h-4" /> : <Radio className="w-4 h-4" />}
+            </span>
+          </div>
+          <div>
+            <div className="font-display text-[14.5px] font-bold text-black">
+              Пробный диалог
+            </div>
+            <p className="text-[12px] text-[#525252] leading-relaxed mt-1">
+              Позвоните боту прямо в браузере и проверьте ответы по прайсу.
+            </p>
+          </div>
+        </div>
+
+        <div className="pt-2.5 border-t border-black/[0.06] flex items-center justify-between text-[11.5px]">
+          <span
+            className={`font-mono text-[10px] px-2 py-0.5 rounded-full font-semibold ${
+              isStep2Done ? 'bg-[#6BFF91]/35 text-black' : 'bg-[#D8E738] text-black'
+            }`}
+          >
+            {isStep2Done ? `Проверено (${totalCalls})` : 'Проверить'}
+          </span>
+          <span className="inline-flex items-center gap-1 text-black font-semibold group-hover:translate-x-0.5 transition-transform">
+            <span>Позвонить</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </span>
+        </div>
+      </button>
+
+      {/* Step 3 */}
+      <button
+        type="button"
+        onClick={() => onNavigateTab('phone')}
+        className={`p-4 sm:p-5 rounded-[18px] border text-left transition-colors group flex flex-col justify-between gap-3.5 cursor-pointer ${
+          isStep3Done
+            ? 'bg-white hover:bg-[#F5F5F5] border-black/[0.08]'
+            : 'bg-[#F5F5F5] hover:bg-[#EBEBEB] border-black/15'
+        }`}
+      >
+        <div className="space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-mono text-[11px] font-bold text-[#737373]">Шаг 03</span>
+            <span
+              className={`w-7 h-7 rounded-[9px] flex items-center justify-center ${
+                isStep3Done ? 'bg-[#6BFF91] text-black' : 'bg-white text-black border border-black/[0.08]'
+              }`}
+            >
+              {isStep3Done ? <CheckCircle2 className="w-4 h-4" /> : <Network className="w-4 h-4" />}
+            </span>
+          </div>
+          <div>
+            <div className="font-display text-[14.5px] font-bold text-black">
+              Подключение номера
+            </div>
+            <p className="text-[12px] text-[#525252] leading-relaxed mt-1">
+              Включите переадресацию за 10 секунд или свой SIP-номер.
+            </p>
+          </div>
+        </div>
+
+        <div className="pt-2.5 border-t border-black/[0.06] flex items-center justify-between text-[11.5px]">
+          <span
+            className={`font-mono text-[10px] px-2 py-0.5 rounded-full font-semibold ${
+              isStep3Done ? 'bg-[#6BFF91]/35 text-black' : 'bg-[#D8E738] text-black'
+            }`}
+          >
+            {isStep3Done ? 'Подключено' : 'Подключить'}
+          </span>
+          <span className="inline-flex items-center gap-1 text-black font-semibold group-hover:translate-x-0.5 transition-transform">
+            <span>{isStep3Done ? 'Открыть' : 'Настроить'}</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </span>
+        </div>
+      </button>
+    </div>
+  );
+
+  return (
+    <div className="space-y-5">
       {isSuspended && (
         <div
           role="alert"
-          className="p-5 sm:p-6 rounded-[24px] bg-[#FFF5F3] border border-[#FE432A]/40 text-[#7F1D1D] flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+          className="p-5 rounded-[20px] bg-[#FFF5F3] border border-[#FE432A]/40 text-[#7F1D1D] flex flex-col sm:flex-row sm:items-center justify-between gap-4"
         >
           <div className="space-y-1">
             <div className="font-display text-[15px] font-bold text-black">
               Кредитный лимит ({creditLimitByn} BYN) превышен — бот временно на паузе
             </div>
             <p className="text-[13px] text-[#7F1D1D] leading-relaxed">
-              Накопленная задолженность составляет <strong className="font-mono">{unpaidDebtByn.toFixed(2)} BYN</strong>. Погасите счёт картой или через ЕРИП в разделе «Тариф и оплата», чтобы возобновить приём звонков.
+              Задолженность составляет <strong className="font-mono">{unpaidDebtByn.toFixed(2)} BYN</strong>. Погасите счёт картой или через ЕРИП, чтобы возобновить приём звонков.
             </p>
           </div>
           <button
             type="button"
             onClick={() => onNavigateTab('billing')}
-            className="h-10 px-5 rounded-full bg-[#FE432A] hover:bg-[#DC2626] text-white text-[12px] font-semibold shrink-0 cursor-pointer transition-colors"
+            className="min-h-[40px] px-5 rounded-full bg-[#FE432A] hover:bg-[#DC2626] text-white text-[12px] font-semibold shrink-0 cursor-pointer transition-colors"
           >
-            Оплатить долг ({unpaidDebtByn.toFixed(2)} BYN) ↗
+            Оплатить долг ({unpaidDebtByn.toFixed(2)} BYN)
           </button>
         </div>
       )}
 
-      {/* 1. Dotted Obsidian Hero Status Card */}
-      <div className="voxi-dot-surface p-6 sm:p-8 rounded-[28px] text-white border border-black">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-          <div className="space-y-4 min-w-0">
+      {/* 1. Compact Master Control Card */}
+      <div className="voxi-dot-surface p-5 sm:p-7 rounded-[24px] text-white border border-black">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+          <div className="space-y-2.5 min-w-0">
             <div className="flex flex-wrap items-center gap-2.5">
               <span
-                className={`inline-flex items-center gap-2 px-3 py-1 rounded-full font-mono text-[10.5px] uppercase tracking-[0.1em] font-semibold border ${
+                className={`inline-flex items-center gap-2 px-3 py-1 rounded-full font-mono text-[10.5px] uppercase tracking-[0.08em] font-semibold border ${
                   isBotOnline
                     ? 'bg-[#6BFF91]/15 text-[#6BFF91] border-[#6BFF91]/30'
                     : isSuspended
@@ -170,34 +350,32 @@ export const SimpleOverviewTab: React.FC<SimpleOverviewTabProps> = ({
                   : 'Поставлен на паузу'}
               </span>
 
-              <span className="font-mono text-[10.5px] uppercase tracking-[0.1em] text-white/50">
+              <span className="font-mono text-[11px] text-white/55">
                 Голос: {agent.voice === 'maxim' ? 'Максим' : 'Анна'}
               </span>
             </div>
 
-            <h1 className="font-display text-2xl sm:text-[32px] font-bold tracking-[-0.035em] leading-[1.1] text-white truncate">
+            <h1 className="font-display text-2xl sm:text-[28px] font-bold tracking-[-0.03em] leading-[1.15] text-white break-words">
               {agent.companyName || user.companyName || 'Моя компания'}
             </h1>
 
-            <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-[13px] text-white/70">
-              <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-                <PhoneCall className="w-4 h-4 text-white/45" />
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[12.5px] text-white/70">
+              <span className="inline-flex items-center gap-1.5">
+                <PhoneCall className="w-3.5 h-3.5 text-white/45 shrink-0" />
                 <span className="font-mono text-white">
-                  {sipSettings.callerId || '+375 (29) — не указан'}
+                  {sipSettings.callerId || sipSettings.assignedDid || 'Телефонная линия не указана'}
                 </span>
               </span>
 
-              <button
-                type="button"
-                onClick={() => onNavigateTab('billing')}
-                className="inline-flex items-center gap-1.5 text-[#D8E738] hover:underline underline-offset-4 font-mono text-[12px] cursor-pointer whitespace-nowrap"
-              >
-                <span>
-                  {(user.ratePerMinute || 0.45).toFixed(2)} BYN/мин ·{' '}
-                  {isOwnSip ? 'Свой SIP (0 BYN)' : 'А1 ВАТС (15 BYN/мес)'}
-                </span>
-                <span>↗</span>
-              </button>
+              {!isStep3Done && (
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('phone')}
+                  className="text-[#6BFF91] hover:underline underline-offset-4 text-[12px] font-medium cursor-pointer"
+                >
+                  Подключить номер →
+                </button>
+              )}
             </div>
           </div>
 
@@ -206,11 +384,10 @@ export const SimpleOverviewTab: React.FC<SimpleOverviewTabProps> = ({
             <button
               type="button"
               onClick={onOpenVoiceTest}
-              title="Позвонить боту через микрофон компьютера или телефона"
-              className="h-11 px-5 rounded-full bg-[#6BFF91] hover:bg-[#52F07A] text-black text-[13px] font-semibold flex items-center gap-2 transition-colors cursor-pointer"
+              className="min-h-[42px] px-5 rounded-full bg-[#6BFF91] hover:bg-[#52F07A] text-black text-[13px] font-semibold flex items-center gap-2 transition-colors cursor-pointer"
             >
               <Radio className="w-4 h-4" />
-              <span>Позвонить боту (тест)</span>
+              <span>Позвонить боту</span>
             </button>
 
             <button
@@ -219,14 +396,7 @@ export const SimpleOverviewTab: React.FC<SimpleOverviewTabProps> = ({
               onClick={() => {
                 if (!isSuspended) onToggleActive();
               }}
-              title={
-                isSuspended
-                  ? 'Приём звонков приостановлен из-за задолженности. Оплатите счёт во вкладке «Тариф и оплата».'
-                  : agent.isActive
-                  ? 'Временно отключить ответы бота'
-                  : 'Снова включить ответы бота на звонки'
-              }
-              className={`h-11 px-5 rounded-full text-[13px] font-semibold transition-colors border ${
+              className={`min-h-[42px] px-4 rounded-full text-[12.5px] font-semibold transition-colors border ${
                 isSuspended
                   ? 'bg-[#FE432A]/15 text-[#FCA5A5] border-[#FE432A]/30 cursor-not-allowed'
                   : agent.isActive
@@ -238,368 +408,149 @@ export const SimpleOverviewTab: React.FC<SimpleOverviewTabProps> = ({
                 ? 'Приостановлен'
                 : agent.isActive
                 ? 'Поставить на паузу'
-                : 'Включить приём звонков'}
+                : 'Включить бота'}
             </button>
           </div>
         </div>
       </div>
 
-      {/* 2. Three Editorial Metric Tiles (Neutral / Forest / Lime) */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        {/* Metric 1: Calls */}
-        <div className="p-6 rounded-[24px] bg-[#F5F5F5] border border-black/[0.06] flex flex-col justify-between gap-5">
+      {/* 2A. Onboarding Checklist FIRST when setup is incomplete */}
+      {!isAllStepsDone && (
+        <section className="p-5 sm:p-6 rounded-[22px] bg-white border border-black/[0.08] space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="font-display text-[17px] font-bold text-black tracking-[-0.02em]">
+                Быстрый запуск в 3 шага
+              </h2>
+              <p className="text-[12.5px] text-[#737373]">
+                Завершите настройку, чтобы бот начал принимать реальные звонки клиентов
+              </p>
+            </div>
+
+            <div className="flex items-center gap-2.5">
+              <div className="flex items-center gap-1" aria-hidden="true">
+                {[isStep1Done, isStep2Done, isStep3Done].map((done, i) => (
+                  <span
+                    key={i}
+                    className={`w-6 h-1.5 rounded-full ${done ? 'bg-black' : 'bg-black/[0.1]'}`}
+                  />
+                ))}
+              </div>
+              <span className="font-mono text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-[#F5F5F5] text-black border border-black/[0.08]">
+                {completedStepsCount} из 3
+              </span>
+            </div>
+          </div>
+
+          {renderChecklistGrid()}
+        </section>
+      )}
+
+      {/* 3. Calm, High-Contrast KPI Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+        <div className="p-5 rounded-[20px] bg-[#F5F5F5] border border-black/[0.06] flex flex-col justify-between gap-3">
           <div className="flex items-center justify-between">
-            <span className="font-mono text-[10.5px] uppercase tracking-[0.1em] text-[#737373]">
-              01 · Принято звонков
-            </span>
+            <span className="text-[12px] font-semibold text-[#525252]">Принято звонков</span>
             <PhoneCall className="w-4 h-4 text-black/40" />
           </div>
           <div>
-            <div className="font-display text-4xl font-bold text-black tracking-[-0.04em] tabular-nums">
+            <div className="font-display text-3xl font-bold text-black tracking-[-0.035em] tabular-nums">
               {totalCalls}
             </div>
-            <p className="text-[12.5px] text-[#525252] mt-2 leading-snug">
-              {totalCalls > 0
-                ? 'Все клиенты получили ответ с первого гудка'
-                : 'Готов принять первый тестовый или рабочий звонок'}
+            <p className="text-[12px] text-[#737373] mt-1">
+              {leadsCount > 0 ? `Записано клиентов: ${leadsCount}` : 'Без пропущенных вызовов'}
             </p>
           </div>
         </div>
 
-        {/* Metric 2: Saved Revenue (Deep Forest + Neon Mint) */}
         <button
           type="button"
           onClick={() => onNavigateTab('leads')}
-          className="p-6 rounded-[24px] bg-[#1C3B36] hover:bg-[#16302C] text-white text-left flex flex-col justify-between gap-5 transition-colors group cursor-pointer"
-          title="Открыть список заявок"
+          className="p-5 rounded-[20px] bg-white hover:bg-[#F5F5F5] border border-black/[0.08] text-left flex flex-col justify-between gap-3 transition-colors group cursor-pointer"
         >
           <div className="flex items-center justify-between">
-            <span className="font-mono text-[10.5px] uppercase tracking-[0.1em] text-white/65">
-              02 · Сохранённые заказы
-            </span>
-            <Wallet className="w-4 h-4 text-[#6BFF91]" />
+            <span className="text-[12px] font-semibold text-[#525252]">Сумма заявок</span>
+            <Wallet className="w-4 h-4 text-[#15803D]" />
           </div>
           <div>
-            <div className="font-display text-4xl font-bold text-[#6BFF91] tracking-[-0.04em] tabular-nums">
-              +{savedRevenueByn.toLocaleString('ru-RU')}{' '}
-              <span className="text-lg font-mono font-semibold text-white/75">BYN</span>
+            <div className="font-display text-3xl font-bold text-black tracking-[-0.035em] tabular-nums">
+              {savedRevenueByn > 0 ? `+${savedRevenueByn.toLocaleString('ru-RU')}` : '0'}{' '}
+              <span className="text-base font-mono font-semibold text-[#737373]">BYN</span>
             </div>
-            <div className="text-[12.5px] text-white/75 mt-2 flex items-center justify-between gap-2">
-              <span>Вечерние и пиковые звонки</span>
-              <span className="font-mono text-[11px] text-[#6BFF91] group-hover:translate-x-0.5 transition-transform">
-                Заявки ↗
+            <div className="text-[12px] text-[#737373] mt-1 flex items-center justify-between gap-2">
+              <span>По прайс-листу компании</span>
+              <span className="font-semibold text-black group-hover:translate-x-0.5 transition-transform">
+                Заявки →
               </span>
             </div>
           </div>
         </button>
 
-        {/* Metric 3: Tariff & Monthly Due (Acid Lime) */}
         <button
           type="button"
           onClick={() => onNavigateTab('billing')}
-          className="p-6 rounded-[24px] bg-[#D8E738] hover:bg-[#CFDF2E] text-black text-left flex flex-col justify-between gap-5 transition-colors group cursor-pointer"
-          title="Открыть раздел Тариф и оплата"
+          className="p-5 rounded-[20px] bg-white hover:bg-[#F5F5F5] border border-black/[0.08] text-left flex flex-col justify-between gap-3 transition-colors group cursor-pointer"
         >
           <div className="flex items-center justify-between">
-            <span className="font-mono text-[10.5px] uppercase tracking-[0.1em] text-black/65">
-              03 · Счёт за месяц
-            </span>
-            <Clock className="w-4 h-4 text-black/65" />
+            <span className="text-[12px] font-semibold text-[#525252]">Счёт за месяц</span>
+            <Clock className="w-4 h-4 text-black/45" />
           </div>
           <div>
-            <div className="flex items-baseline justify-between gap-2">
-              <div className="font-display text-4xl font-bold text-black tracking-[-0.04em] tabular-nums">
-                {unpaidDebtByn.toFixed(2)}{' '}
-                <span className="text-lg font-mono font-semibold text-black/65">BYN</span>
-              </div>
-              <span className="text-[11px] px-3 py-1 rounded-full bg-black text-white font-semibold shrink-0">
-                Тарифы ↗
-              </span>
+            <div className="font-display text-3xl font-bold text-black tracking-[-0.035em] tabular-nums">
+              {unpaidDebtByn.toFixed(2)}{' '}
+              <span className="text-base font-mono font-semibold text-[#737373]">BYN</span>
             </div>
-            <div className="text-[12px] text-black/75 mt-2 flex items-center justify-between gap-2">
-              <span className="font-medium truncate">
+            <div className="text-[12px] text-[#737373] mt-1 flex items-center justify-between gap-2">
+              <span className="truncate">
                 {freeMins > 0
-                  ? `Баланс: ${freeMins.toFixed(1)} мин`
+                  ? `Бонус: ${freeMins.toFixed(1)} мин`
                   : `${(user.ratePerMinute || 0.45).toFixed(2)} BYN/мин`}
               </span>
-              <span className="font-mono text-[10.5px] uppercase tracking-[0.06em] shrink-0">
-                Карта · ЕРИП
+              <span className="font-semibold text-black group-hover:translate-x-0.5 transition-transform shrink-0">
+                Тариф →
               </span>
             </div>
           </div>
         </button>
       </div>
 
-      {/* 3. Real Analytics StatCard (honest empty state when 0 calls) */}
-      {totalCalls === 0 ? (
-        <div className="p-6 sm:p-7 rounded-[24px] bg-[#F5F5F5] border border-black/[0.06] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="space-y-1">
-            <div className="font-mono text-[10.5px] uppercase tracking-[0.1em] text-[#737373]">
-              Динамика звонков
-            </div>
-            <h3 className="font-display text-[17px] font-bold text-black tracking-[-0.02em]">
-              Статистика выручки появится после первого диалога
-            </h3>
-            <p className="text-[13px] text-[#525252] leading-relaxed">
-              Сейчас в журнале 0 звонков и 0 BYN. Сделайте тестовый звонок вашему боту, чтобы увидеть график и расшифровку.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onOpenVoiceTest}
-            className="h-10 px-5 rounded-full bg-black hover:bg-[#171717] text-white text-[12px] font-semibold shrink-0 transition-colors cursor-pointer"
-          >
-            Проверить бота сейчас ↗
-          </button>
-        </div>
-      ) : (
+      {/* 4. Real Analytics Chart (only rendered when there are calls so 0-call screens stay clean) */}
+      {totalCalls > 0 && (
         <StatCard
-          title="Сохранённая выручка и обработанные звонки"
-          series={{
-            week: {
-              valueLabel: `${savedRevenueByn.toLocaleString('ru-RU')} BYN`,
-              deltaLabel: `${totalCalls} звонков`,
-              subtitle: 'Реальные данные за последние 7 дней · отклик ~0.5 сек',
-              points: [
-                Math.max(10, Math.round(savedRevenueByn * 0.2)),
-                Math.max(15, Math.round(savedRevenueByn * 0.35)),
-                Math.max(12, Math.round(savedRevenueByn * 0.45)),
-                Math.max(20, Math.round(savedRevenueByn * 0.65)),
-                Math.max(25, Math.round(savedRevenueByn * 0.85)),
-                Math.max(30, savedRevenueByn),
-              ],
-            },
-            month: {
-              valueLabel: `${savedRevenueByn.toLocaleString('ru-RU')} BYN`,
-              deltaLabel: `${totalCalls} звонков`,
-              subtitle: 'Реальные данные за последние 30 дней',
-              points: [
-                Math.max(10, Math.round(savedRevenueByn * 0.15)),
-                Math.max(15, Math.round(savedRevenueByn * 0.4)),
-                Math.max(20, Math.round(savedRevenueByn * 0.7)),
-                Math.max(30, savedRevenueByn),
-              ],
-            },
-            year: {
-              valueLabel: `${(savedRevenueByn * 12).toLocaleString('ru-RU')} BYN`,
-              deltaLabel: 'Прогноз 12 мес.',
-              subtitle: 'Оценочный годовой эффект на базе текущей статистики',
-              points: [20, 32, 45, 58, 72, 85, 96],
-            },
-          }}
+          title="Динамика заявок и обработанных звонков"
+          series={statSeries}
         />
       )}
 
-      {/* 4. 3-Step Launch Checklist */}
-      <div className="p-6 sm:p-7 rounded-[24px] bg-white border border-black/[0.08] space-y-5">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <span className="font-mono text-[10.5px] uppercase tracking-[0.12em] text-[#737373]">
-              Чек-лист запуска
-            </span>
-            <h2 className="font-display text-lg sm:text-xl font-bold text-black tracking-[-0.025em] mt-0.5">
-              Быстрая настройка в 3 шага
-            </h2>
-          </div>
-
-          <div className="flex items-center gap-3 self-start sm:self-auto">
-            <div className="flex items-center gap-1.5" aria-hidden="true">
-              {[isStep1Done, isStep2Done, isStep3Done].map((done, i) => (
-                <span
-                  key={i}
-                  className={`w-7 h-1.5 rounded-full transition-colors ${
-                    done ? 'bg-black' : 'bg-black/[0.1]'
-                  }`}
-                />
-              ))}
-            </div>
-            <span
-              className={`font-mono text-[11px] font-semibold px-3 py-1 rounded-full ${
-                completedStepsCount === 3
-                  ? 'bg-[#6BFF91] text-black'
-                  : 'bg-[#F5F5F5] text-black border border-black/[0.08]'
-              }`}
-            >
-              {completedStepsCount === 3
-                ? '✓ Все 3 готовы'
-                : `${completedStepsCount} из 3`}
-            </span>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          {/* Step 1 */}
-          <button
-            type="button"
-            onClick={() => onNavigateTab('agent')}
-            className={`p-5 rounded-[20px] border text-left transition-colors group flex flex-col justify-between gap-4 cursor-pointer ${
-              isStep1Done
-                ? 'bg-white hover:bg-[#F5F5F5] border-black/[0.12]'
-                : 'bg-[#F5F5F5] hover:bg-[#EBEBEB] border-black/[0.06]'
-            }`}
-          >
-            <div className="space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-mono text-[11px] font-bold text-[#737373]">01</span>
-                <span
-                  className={`w-8 h-8 rounded-[10px] flex items-center justify-center ${
-                    isStep1Done ? 'bg-[#6BFF91] text-black' : 'bg-white text-black border border-black/[0.08]'
-                  }`}
-                >
-                  {isStep1Done ? <CheckCircle2 className="w-4 h-4" /> : <Bot className="w-4 h-4" />}
-                </span>
-              </div>
-              <div>
-                <div className="font-display text-[15px] font-bold text-black">
-                  Услуги, цены и голос
-                </div>
-                <p className="text-[12.5px] text-[#525252] leading-relaxed mt-1">
-                  Укажите сферу бизнеса, адрес, график работы и прайс-лист в BYN.
-                </p>
-              </div>
-            </div>
-
-            <div className="pt-3 border-t border-black/[0.06] flex items-center justify-between text-[11.5px]">
-              <span
-                className={`font-mono text-[10.5px] px-2.5 py-0.5 rounded-full font-semibold ${
-                  isStep1Done ? 'bg-[#6BFF91]/40 text-black' : 'bg-[#D8E738] text-black'
-                }`}
-              >
-                {isStep1Done ? 'Готово' : 'Настроить'}
-              </span>
-              <span className="inline-flex items-center gap-1 text-black font-semibold group-hover:translate-x-0.5 transition-transform">
-                <span>{isStep1Done ? 'Изменить' : 'Заполнить'}</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </span>
-            </div>
-          </button>
-
-          {/* Step 2 */}
-          <button
-            type="button"
-            onClick={onOpenVoiceTest}
-            className={`p-5 rounded-[20px] border text-left transition-colors group flex flex-col justify-between gap-4 cursor-pointer ${
-              isStep2Done
-                ? 'bg-white hover:bg-[#F5F5F5] border-black/[0.12]'
-                : 'bg-[#F5F5F5] hover:bg-[#EBEBEB] border-black/[0.06]'
-            }`}
-          >
-            <div className="space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-mono text-[11px] font-bold text-[#737373]">02</span>
-                <span
-                  className={`w-8 h-8 rounded-[10px] flex items-center justify-center ${
-                    isStep2Done ? 'bg-[#6BFF91] text-black' : 'bg-white text-black border border-black/[0.08]'
-                  }`}
-                >
-                  {isStep2Done ? <CheckCircle2 className="w-4 h-4" /> : <Radio className="w-4 h-4" />}
-                </span>
-              </div>
-              <div>
-                <div className="font-display text-[15px] font-bold text-black">
-                  Проверка диалога
-                </div>
-                <p className="text-[12.5px] text-[#525252] leading-relaxed mt-1">
-                  Позвоните боту прямо с экрана и проверьте ответы на вопросы голосом или текстом.
-                </p>
-              </div>
-            </div>
-
-            <div className="pt-3 border-t border-black/[0.06] flex items-center justify-between text-[11.5px]">
-              <span
-                className={`font-mono text-[10.5px] px-2.5 py-0.5 rounded-full font-semibold ${
-                  isStep2Done ? 'bg-[#6BFF91]/40 text-black' : 'bg-[#D8E738] text-black'
-                }`}
-              >
-                {isStep2Done ? `Проверено (${totalCalls})` : 'Проверить'}
-              </span>
-              <span className="inline-flex items-center gap-1 text-black font-semibold group-hover:translate-x-0.5 transition-transform">
-                <span>Позвонить</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </span>
-            </div>
-          </button>
-
-          {/* Step 3 */}
-          <button
-            type="button"
-            onClick={() => onNavigateTab('phone')}
-            className={`p-5 rounded-[20px] border text-left transition-colors group flex flex-col justify-between gap-4 cursor-pointer ${
-              isStep3Done
-                ? 'bg-white hover:bg-[#F5F5F5] border-black/[0.12]'
-                : 'bg-[#F5F5F5] hover:bg-[#EBEBEB] border-black/[0.06]'
-            }`}
-          >
-            <div className="space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-mono text-[11px] font-bold text-[#737373]">03</span>
-                <span
-                  className={`w-8 h-8 rounded-[10px] flex items-center justify-center ${
-                    isStep3Done ? 'bg-[#6BFF91] text-black' : 'bg-white text-black border border-black/[0.08]'
-                  }`}
-                >
-                  {isStep3Done ? <CheckCircle2 className="w-4 h-4" /> : <Network className="w-4 h-4" />}
-                </span>
-              </div>
-              <div>
-                <div className="font-display text-[15px] font-bold text-black">
-                  Подключение номера
-                </div>
-                <p className="text-[12.5px] text-[#525252] leading-relaxed mt-1">
-                  Настройте переадресацию за 10 секунд или свой SIP и укажите номер для перевода.
-                </p>
-              </div>
-            </div>
-
-            <div className="pt-3 border-t border-black/[0.06] flex items-center justify-between text-[11.5px]">
-              <span
-                className={`font-mono text-[10.5px] px-2.5 py-0.5 rounded-full font-semibold ${
-                  isStep3Done ? 'bg-[#6BFF91]/40 text-black' : 'bg-[#D8E738] text-black'
-                }`}
-              >
-                {isStep3Done ? 'Подключено' : 'Подключить'}
-              </span>
-              <span className="inline-flex items-center gap-1 text-black font-semibold group-hover:translate-x-0.5 transition-transform">
-                <span>{isStep3Done ? 'Проверить' : 'Настроить'}</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </span>
-            </div>
-          </button>
-        </div>
-      </div>
-
       {/* 5. Recent Call Leads Section */}
-      <div className="p-6 sm:p-7 rounded-[24px] bg-[#F5F5F5] border border-black/[0.06] space-y-4">
+      <section className="p-5 sm:p-6 rounded-[22px] bg-[#F5F5F5] border border-black/[0.06] space-y-3.5">
         <div className="flex items-center justify-between gap-3">
-          <div>
-            <span className="font-mono text-[10.5px] uppercase tracking-[0.12em] text-[#737373]">
-              Журнал обращений
-            </span>
-            <h2 className="font-display text-lg font-bold text-black tracking-[-0.025em] mt-0.5">
-              Последние заявки со звонков
-            </h2>
-          </div>
+          <h2 className="font-display text-[17px] font-bold text-black tracking-[-0.02em]">
+            Последние звонки
+          </h2>
 
-          <button
-            type="button"
-            onClick={() => onNavigateTab('leads')}
-            className="h-9 px-4 rounded-full bg-white hover:bg-black hover:text-white border border-black/[0.08] text-black text-[12px] font-semibold flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
-          >
-            <span>Все заявки ({callLogs.length})</span>
-            <ChevronRight className="w-3.5 h-3.5" />
-          </button>
+          {callLogs.length > 0 && (
+            <button
+              type="button"
+              onClick={() => onNavigateTab('leads')}
+              className="min-h-[36px] px-3.5 rounded-full bg-white hover:bg-black hover:text-white border border-black/[0.08] text-black text-[12px] font-semibold flex items-center gap-1 transition-colors cursor-pointer shrink-0"
+            >
+              <span>Все заявки ({callLogs.length})</span>
+              <ChevronRight className="w-3.5 h-3.5" />
+            </button>
+          )}
         </div>
 
-        <div className="space-y-2.5">
+        <div className="space-y-2">
           {recentCalls.length === 0 ? (
-            <div className="py-10 px-4 rounded-[18px] bg-white border border-black/[0.06] text-center space-y-3">
+            <div className="py-8 px-4 rounded-[16px] bg-white border border-black/[0.06] text-center space-y-3">
               <p className="text-[13px] text-[#525252] max-w-md mx-auto">
                 В журнале пока нет звонков. Проверьте бота голосом — тестовый диалог сразу появится здесь.
               </p>
               <button
                 type="button"
                 onClick={onOpenVoiceTest}
-                className="h-10 px-5 rounded-full bg-black hover:bg-[#171717] text-white text-[12px] font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer"
+                className="min-h-[40px] px-5 rounded-full bg-black hover:bg-[#171717] text-white text-[12px] font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer"
               >
                 <Radio className="w-4 h-4 text-[#6BFF91]" />
                 <span>Сделать пробный звонок</span>
@@ -609,9 +560,9 @@ export const SimpleOverviewTab: React.FC<SimpleOverviewTabProps> = ({
             recentCalls.map((call) => (
               <div
                 key={call.id}
-                className="p-4 rounded-[18px] bg-white border border-black/[0.06] flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                className="p-3.5 sm:p-4 rounded-[16px] bg-white border border-black/[0.06] flex flex-col sm:flex-row sm:items-center justify-between gap-3"
               >
-                <div className="flex items-start sm:items-center gap-3.5 min-w-0">
+                <div className="flex items-start sm:items-center gap-3 min-w-0">
                   <button
                     type="button"
                     onClick={() => handlePlayAudio(call)}
@@ -645,10 +596,12 @@ export const SimpleOverviewTab: React.FC<SimpleOverviewTabProps> = ({
                   </div>
                 </div>
 
-                <div className="flex items-center gap-3 sm:self-center pl-13 sm:pl-0 shrink-0">
-                  <span className="font-mono text-[11.5px] font-bold text-black bg-[#D8E738] px-3 py-1 rounded-full tabular-nums">
-                    +{call.dealValueByn} BYN
-                  </span>
+                <div className="flex items-center gap-2.5 sm:self-center pl-13 sm:pl-0 shrink-0">
+                  {call.dealValueByn > 0 && (
+                    <span className="font-mono text-[11px] font-bold text-black bg-[#F5F5F5] border border-black/[0.06] px-2.5 py-1 rounded-full tabular-nums">
+                      +{call.dealValueByn} BYN
+                    </span>
+                  )}
                   <span className="font-mono text-[11px] text-[#737373] tabular-nums">
                     {call.timestamp.split(' ')[1] || call.timestamp}
                   </span>
@@ -657,13 +610,31 @@ export const SimpleOverviewTab: React.FC<SimpleOverviewTabProps> = ({
             ))
           )}
         </div>
-      </div>
+      </section>
 
-      {/* 6. Minimal Data Safety Strip */}
-      <div className="px-5 py-4 rounded-[18px] bg-white border border-black/[0.08] flex items-center gap-3 text-[12.5px] text-[#525252]">
-        <ShieldCheck className="w-5 h-5 text-black shrink-0" />
+      {/* 2B. Collapsed Checklist when all 3 steps are already completed */}
+      {isAllStepsDone && (
+        <details className="group rounded-[18px] bg-white border border-black/[0.08] overflow-hidden">
+          <summary className="px-5 py-3.5 flex items-center justify-between gap-3 text-[13px] font-semibold text-black hover:bg-[#F5F5F5] cursor-pointer list-none transition-colors">
+            <div className="flex items-center gap-2.5">
+              <span className="w-6 h-6 rounded-full bg-[#6BFF91] text-black flex items-center justify-center shrink-0">
+                <CheckCircle2 className="w-3.5 h-3.5" />
+              </span>
+              <span>Бот полностью настроен (все 3 шага выполнены)</span>
+            </div>
+            <ChevronDown className="w-4 h-4 text-[#737373] transition-transform group-open:rotate-180 shrink-0" />
+          </summary>
+          <div className="p-5 pt-3 border-t border-black/[0.06] bg-[#F5F5F5]/50">
+            {renderChecklistGrid()}
+          </div>
+        </details>
+      )}
+
+      {/* 6. Minimal Data Safety Note */}
+      <div className="px-4 py-3 rounded-[14px] bg-[#F5F5F5]/60 text-[11.5px] text-[#737373] flex items-center gap-2.5">
+        <ShieldCheck className="w-4 h-4 text-[#525252] shrink-0" />
         <span>
-          <strong className="text-black">Защита данных в РБ:</strong> контакты и записи разговоров обрабатываются в соответствии с Законом РБ № 99‑З. ИП Беляков К.О. (УНП 193991846).
+          Обработка записей разговоров и персональных данных в соответствии с Законом РБ № 99‑З · ИП Беляков К.О. (УНП 193991846).
         </span>
       </div>
     </div>

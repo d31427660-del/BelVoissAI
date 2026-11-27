@@ -593,9 +593,20 @@ export function App() {
                 onUserUpdated={setUser}
                 agent={agent}
                 onSaveAgent={async (updatedAgent) => {
+                  const wasDefaultPrompt =
+                    !agent.systemPrompt?.trim() ||
+                    agent.systemPrompt.trim() === generateSystemPrompt(agent).trim();
+                  const didCallerChangePrompt =
+                    updatedAgent.systemPrompt?.trim() !== agent.systemPrompt?.trim();
+                  const resolvedPrompt =
+                    didCallerChangePrompt && updatedAgent.systemPrompt?.trim()
+                      ? updatedAgent.systemPrompt.trim()
+                      : wasDefaultPrompt
+                      ? generateSystemPrompt(updatedAgent)
+                      : updatedAgent.systemPrompt!.trim();
                   const agentWithPrompt: AgentConfig = {
                     ...updatedAgent,
-                    systemPrompt: generateSystemPrompt(updatedAgent),
+                    systemPrompt: resolvedPrompt,
                   };
                   await ispSaveAgent(agentWithPrompt);
                   setAgent(agentWithPrompt);

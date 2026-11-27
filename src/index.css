@@ -190,6 +190,47 @@ dialog::backdrop {
   overscroll-behavior: contain;
 }
 
+.voxi-modal-dialog {
+  margin: auto;
+  padding: 0;
+  border: 1px solid rgba(0, 0, 0, 0.1);
+  background: #ffffff;
+  color: #000000;
+  max-inline-size: min(var(--dialog-max-w, 28rem), calc(100vw - 1.5rem));
+  width: 100%;
+  max-block-size: calc(100dvh - 1.5rem);
+}
+
+.voxi-modal-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.5);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
+
+.voxi-safe-bottom {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom, 0px));
+  padding-left: max(0.5rem, env(safe-area-inset-left, 0px));
+  padding-right: max(0.5rem, env(safe-area-inset-right, 0px));
+}
+
+.voxi-hit-target {
+  position: relative;
+}
+
+@media (pointer: coarse) {
+  .voxi-hit-target::after {
+    content: "";
+    position: absolute;
+    inset: -8px;
+  }
+}
+
+@supports not selector(:popover-open) {
+  [popover]:not(.\:popover-open) {
+    display: none;
+  }
+}
+
 /* Accessible Keyboard Focus Indicator */
 :where(a:any-link, button, input, select, textarea, summary):focus-visible {
   outline: 2px solid #2563eb;

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Widget5Icon as LayoutDashboard,
   CpuBoltIcon as Bot,
@@ -72,29 +72,61 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
   const [saveToast, setSaveToast] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
 
-  React.useEffect(() => {
+  // Preserve unsaved agent edits across tabs and feed live draft into unified voice tester
+  const [draftAgent, setDraftAgent] = useState<AgentConfig | null>(null);
+  const [isAgentDirty, setIsAgentDirty] = useState(false);
+
+  const testerDialogRef = useRef<HTMLDialogElement>(null);
+  const pressedOutsideTesterRef = useRef(false);
+
+  useEffect(() => {
     if (initialSelectedPackage) {
       setActiveTab('billing');
     }
   }, [initialSelectedPackage]);
 
-  React.useEffect(() => {
-    if (!isLiveTesterOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setIsLiveTesterOpen(false);
-    };
-    document.addEventListener('keydown', onKeyDown, true);
-    return () => document.removeEventListener('keydown', onKeyDown, true);
+  useEffect(() => {
+    const dialog = testerDialogRef.current;
+    if (!dialog) return;
+    if (isLiveTesterOpen) {
+      if (!dialog.open) {
+        dialog.showModal();
+      }
+    } else if (dialog.open) {
+      dialog.close();
+    }
   }, [isLiveTesterOpen]);
+
+  const handleTesterPointerDown = (e: React.PointerEvent<HTMLDialogElement>) => {
+    if ('closedBy' in HTMLDialogElement.prototype) return;
+    const dialog = testerDialogRef.current;
+    if (!dialog) return;
+    const r = dialog.getBoundingClientRect();
+    pressedOutsideTesterRef.current =
+      e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+  };
+
+  const handleTesterPointerUp = (e: React.PointerEvent<HTMLDialogElement>) => {
+    if ('closedBy' in HTMLDialogElement.prototype) return;
+    const dialog = testerDialogRef.current;
+    if (!dialog || !pressedOutsideTesterRef.current) return;
+    const r = dialog.getBoundingClientRect();
+    const isOutside =
+      e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+    pressedOutsideTesterRef.current = false;
+    if (isOutside) {
+      dialog.close();
+    }
+  };
 
   const showSaveResult = (ok: boolean, errorMsg?: string) => {
     if (ok) {
       setSaveError(null);
-      setSaveToast('Изменения успешно сохранены!');
+      setSaveToast('Изменения сохранены');
       window.setTimeout(() => setSaveToast(null), 2600);
     } else {
       setSaveToast(null);
-      setSaveError(errorMsg || 'Не удалось сохранить изменения на сервере. Проверьте подключение.');
+      setSaveError(errorMsg || 'Не удалось сохранить изменения. Проверьте подключение.');
       window.setTimeout(() => setSaveError(null), 5000);
     }
   };
@@ -102,6 +134,8 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
   const handleSaveAgentWithToast = async (updatedAgent: AgentConfig) => {
     try {
       await onSaveAgent(updatedAgent);
+      setDraftAgent(null);
+      setIsAgentDirty(false);
       showSaveResult(true);
     } catch (err: unknown) {
       showSaveResult(false, err instanceof Error ? err.message : undefined);
@@ -158,43 +192,44 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
     (billing?.overdueInvoicesCount || 0) > 0 ||
     unpaidDebtByn > creditLimitByn;
   const isBotOnline = agent.isActive && !isSuspended;
-  const isOwnSip = billing ? billing.numberRentalMode === 'own_sip' : Boolean(sipSettings.byoSipMode);
+
+  const effectiveTesterAgent = isAgentDirty && draftAgent ? draftAgent : agent;
 
   const primaryNavItems = [
     {
       id: 'overview' as const,
       label: 'Главная',
-      subtitle: 'Статус бота и сводка',
+      shortLabel: 'Главная',
       icon: <LayoutDashboard className="w-4 h-4 shrink-0" />,
       badge: undefined
     },
     {
       id: 'agent' as const,
       label: 'Настройка бота',
-      subtitle: 'Голос, услуги и график',
+      shortLabel: 'Бот',
       icon: <Bot className="w-4 h-4 shrink-0" />,
-      badge: undefined
+      badge: isAgentDirty ? 'Черновик' : undefined
     },
     {
       id: 'leads' as const,
       label: 'Заявки',
-      subtitle: 'Контакты и Telegram',
+      shortLabel: 'Заявки',
       icon: <ChecklistIcon className="w-4 h-4 shrink-0" />,
-      badge: `${leadsCount}`
+      badge: leadsCount > 0 ? `${leadsCount}` : undefined
     },
     {
       id: 'phone' as const,
       label: 'Телефония',
-      subtitle: 'Номер и перевод',
+      shortLabel: 'Номер',
       icon: <PhoneCall className="w-4 h-4 shrink-0" />,
-      badge: isOwnSip ? '0 BYN' : '15 BYN'
+      badge: undefined
     },
     {
       id: 'billing' as const,
       label: 'Тариф и оплата',
-      subtitle: 'Карта и ЕРИП',
+      shortLabel: 'Тариф',
       icon: <Wallet className="w-4 h-4 shrink-0" />,
-      badge: `${(user.ratePerMinute || 0.45).toFixed(2)} BYN`
+      badge: unpaidDebtByn >= 0.5 && isSuspended ? 'Долг' : undefined
     }
   ];
 
@@ -210,16 +245,17 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
         onClick={() => {
           setActiveTab(item.id);
           setIsMobileMenuOpen(false);
+          window.scrollTo({ top: 0, behavior: 'smooth' });
         }}
-        className={`group w-full text-left px-3 py-2.5 rounded-[14px] text-[13px] flex items-center justify-between transition-colors cursor-pointer ${
+        className={`group w-full min-h-[42px] text-left px-3 py-2 rounded-[12px] text-[13px] flex items-center justify-between gap-2 transition-colors cursor-pointer ${
           isActive
             ? 'bg-[#0A0A0A] text-white font-semibold'
             : 'text-[#404040] hover:text-black hover:bg-[#F5F5F5] font-medium'
         }`}
       >
-        <div className="flex items-center gap-3 min-w-0">
+        <div className="flex items-center gap-2.5 min-w-0">
           <span
-            className={`w-8 h-8 rounded-[10px] flex items-center justify-center shrink-0 transition-colors ${
+            className={`w-7 h-7 rounded-[8px] flex items-center justify-center shrink-0 transition-colors ${
               isActive
                 ? 'bg-white/10 text-[#6BFF91]'
                 : 'bg-[#F5F5F5] group-hover:bg-white text-black border border-black/[0.06]'
@@ -227,21 +263,17 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
           >
             {item.icon}
           </span>
-          <div className="truncate">
-            <div className={`leading-tight ${isActive ? 'font-semibold text-white' : 'font-semibold text-black'}`}>
-              {item.label}
-            </div>
-            <div className={`text-[11px] font-normal truncate mt-0.5 ${isActive ? 'text-white/60' : 'text-[#737373]'}`}>
-              {item.subtitle}
-            </div>
-          </div>
+          <span className="truncate leading-tight">{item.label}</span>
         </div>
+
         {item.badge && (
           <span
             className={`text-[10px] px-2 py-0.5 rounded-full font-mono font-semibold shrink-0 tabular-nums ${
-              isActive
+              item.badge === 'Долг'
+                ? 'bg-[#FE432A] text-white'
+                : isActive
                 ? 'bg-[#D8E738] text-black'
-                : 'bg-[#F5F5F5] group-hover:bg-white text-[#525252] border border-black/[0.06]'
+                : 'bg-[#EBEBEB] text-black'
             }`}
           >
             {item.badge}
@@ -252,18 +284,18 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
   };
 
   return (
-    <div className="min-h-screen bg-white text-black flex font-sans selection:bg-black selection:text-white relative overflow-x-clip">
-      {/* 1. Left Editorial Sidebar */}
+    <div className="min-h-screen bg-white text-black flex font-sans selection:bg-black selection:text-white relative">
+      {/* 1. Compact Left Sidebar */}
       <aside
         className={`
-          fixed inset-y-0 left-0 z-50 w-[272px] shrink-0 bg-white border-r border-black/[0.08] flex flex-col justify-between transition-transform duration-200 ease-in-out
+          fixed inset-y-0 left-0 z-50 w-[252px] shrink-0 bg-white border-r border-black/[0.08] flex flex-col justify-between transition-transform duration-200 ease-in-out
           lg:sticky lg:top-0 lg:h-screen lg:translate-x-0
           ${isMobileMenuOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full lg:shadow-none'}
         `}
       >
-        <div className="p-4 sm:p-5 space-y-5 overflow-y-auto">
-          {/* Workspace Brand (matches Landing Navbar) */}
-          <div className="flex items-center justify-between pb-4 border-b border-black/[0.08]">
+        <div className="p-4 space-y-4 overflow-y-auto voxi-scroll">
+          {/* Workspace Brand */}
+          <div className="flex items-center justify-between pb-3.5 border-b border-black/[0.08]">
             <button
               type="button"
               onClick={onExitToLanding}
@@ -273,7 +305,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
               <svg
                 viewBox="0 0 32 32"
                 aria-hidden="true"
-                className="w-8 h-8 shrink-0 transition-transform group-hover:scale-105"
+                className="w-7 h-7 shrink-0 transition-transform group-hover:scale-105"
               >
                 <rect width="32" height="32" rx="9" fill="#0A0A0A" />
                 <rect x="6.5" y="14" width="2.4" height="5.2" rx="1.2" fill="#FFFFFF" />
@@ -288,10 +320,10 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
                 />
               </svg>
               <div>
-                <div className="font-display font-extrabold text-[17px] tracking-[-0.04em] leading-none text-black">
+                <div className="font-display font-extrabold text-[16px] tracking-[-0.04em] leading-none text-black">
                   voxi<span className="text-[#737373]">.by</span>
                 </div>
-                <div className="font-mono text-[9.5px] uppercase tracking-[0.12em] text-[#737373] mt-1">
+                <div className="font-mono text-[9px] uppercase tracking-[0.12em] text-[#737373] mt-0.5">
                   Кабинет
                 </div>
               </div>
@@ -301,96 +333,84 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
               type="button"
               onClick={() => setIsMobileMenuOpen(false)}
               aria-label="Закрыть меню"
-              className="lg:hidden w-8 h-8 rounded-full flex items-center justify-center text-[#737373] hover:text-black hover:bg-[#F5F5F5] cursor-pointer"
+              className="lg:hidden w-9 h-9 rounded-full flex items-center justify-center text-[#737373] hover:text-black hover:bg-[#F5F5F5] cursor-pointer"
             >
               <X className="w-5 h-5" />
             </button>
           </div>
 
           {/* Company Status Pill */}
-          <div className="p-3.5 rounded-[18px] bg-[#F5F5F5] border border-black/[0.06] space-y-1.5">
+          <div className="px-3 py-2.5 rounded-[14px] bg-[#F5F5F5] border border-black/[0.06] space-y-1">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[13px] font-bold text-black truncate">
+              <span className="text-[12.5px] font-bold text-black truncate">
                 {agent.companyName || user.companyName || 'Моя компания'}
               </span>
               <span
-                className={`w-2 h-2 rounded-full shrink-0 ${
-                  isBotOnline ? 'bg-[#16A34A] animate-pulse' : isSuspended ? 'bg-[#FE432A]' : 'bg-[#A3A3A3]'
-                }`}
-                title={isBotOnline ? 'Бот принимает звонки' : isSuspended ? 'Приостановлен из-за лимита' : 'Бот на паузе'}
-              />
-            </div>
-            <div className="text-[11px] flex items-center justify-between gap-2">
-              <span className="font-mono text-[#737373] truncate">
-                {sipSettings.callerId || 'Линия не указана'}
-              </span>
-              <span
-                className={`font-mono text-[10px] uppercase tracking-[0.06em] font-semibold shrink-0 ${
+                className={`inline-flex items-center gap-1 font-mono text-[9.5px] uppercase tracking-[0.06em] font-semibold shrink-0 ${
                   isBotOnline ? 'text-[#15803D]' : isSuspended ? 'text-[#FE432A]' : 'text-[#737373]'
                 }`}
               >
+                <span
+                  className={`w-1.5 h-1.5 rounded-full ${
+                    isBotOnline ? 'bg-[#16A34A] animate-pulse' : isSuspended ? 'bg-[#FE432A]' : 'bg-[#A3A3A3]'
+                  }`}
+                />
                 {isBotOnline ? 'На линии' : isSuspended ? 'Лимит' : 'Пауза'}
               </span>
+            </div>
+            <div className="font-mono text-[11px] text-[#737373] truncate">
+              {sipSettings.callerId || sipSettings.assignedDid || 'Номер не подключён'}
             </div>
           </div>
 
           {/* Navigation */}
           <nav className="space-y-1" aria-label="Разделы кабинета">
-            <span className="block font-mono text-[10px] font-semibold text-[#737373] uppercase tracking-[0.12em] px-3 pb-1.5">
-              Навигация
-            </span>
             {primaryNavItems.map(renderNavButton)}
           </nav>
         </div>
 
-        {/* Bottom Sidebar: Obsidian Billing Summary + Manager */}
+        {/* Bottom Sidebar: Compact Balance + Support + Account */}
         <div className="p-4 border-t border-black/[0.08] space-y-3 bg-white">
-          <div className="space-y-3 p-4 rounded-[20px] bg-[#0A0A0A] text-white">
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-mono text-[10px] uppercase tracking-[0.1em] text-white/60">
-                Баланс минут
-              </span>
-              <span className="font-mono font-bold text-[11px] text-black bg-[#6BFF91] px-2.5 py-0.5 rounded-full tabular-nums">
+          <div className="p-3.5 rounded-[16px] bg-[#0A0A0A] text-white space-y-2.5">
+            <div className="flex items-center justify-between gap-2 text-[11.5px]">
+              <span className="text-white/65">Баланс</span>
+              <span className="font-mono font-bold text-[11px] text-black bg-[#6BFF91] px-2 py-0.5 rounded-full tabular-nums">
                 {freeMins.toFixed(1)} мин
               </span>
             </div>
 
-            <div className="flex items-baseline justify-between text-[12px] text-white/70">
-              <span>К оплате за месяц</span>
-              <strong
-                className={`font-mono text-[13px] tabular-nums ${
-                  isSuspended ? 'text-[#FE432A]' : 'text-white'
-                }`}
-              >
-                {unpaidDebtByn.toFixed(2)} BYN
-              </strong>
-            </div>
+            {unpaidDebtByn > 0 && (
+              <div className="flex items-baseline justify-between text-[11.5px] text-white/65">
+                <span>Счёт месяца</span>
+                <strong
+                  className={`font-mono text-[12px] tabular-nums ${
+                    isSuspended ? 'text-[#FCA5A5]' : 'text-white'
+                  }`}
+                >
+                  {unpaidDebtByn.toFixed(2)} BYN
+                </strong>
+              </div>
+            )}
 
             <button
               type="button"
               onClick={navigateToBillingPayment}
-              className="w-full h-9 px-3 rounded-full bg-white hover:bg-[#D8E738] text-black text-[12px] font-semibold transition-colors cursor-pointer text-center"
+              className="w-full min-h-[34px] px-3 rounded-full bg-white hover:bg-[#D8E738] text-black text-[11.5px] font-semibold transition-colors cursor-pointer text-center"
             >
-              {unpaidDebtByn > 0 ? 'Оплатить картой / ЕРИП' : 'Тарифы и пополнение ↗'}
+              {unpaidDebtByn > 0 ? 'Оплатить счёт' : 'Пополнить минуты'}
             </button>
           </div>
 
-          {/* Quick Manager Contacts */}
-          <div className="p-3 rounded-[16px] bg-[#F5F5F5] border border-black/[0.06] space-y-2 text-[11px]">
-            <div className="text-black font-semibold flex items-center justify-between">
-              <span>Поддержка 09–21</span>
-              <span className="inline-flex items-center gap-1 font-mono text-[10px] uppercase tracking-[0.06em] text-[#15803D]">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#16A34A]" />
-                На связи
-              </span>
-            </div>
+          {/* Single-row Support Links */}
+          <div className="flex items-center justify-between gap-2 px-1 text-[11px] text-[#525252]">
+            <span className="font-medium">Поддержка:</span>
             <div className="flex items-center gap-1.5">
               <a
                 href={VOXI_CONTACTS.telegramUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                title={`Написать менеджеру в Telegram (${VOXI_CONTACTS.telegramHandle})`}
-                className="flex-1 h-7 px-2 rounded-full bg-white hover:bg-black hover:text-white text-black border border-black/[0.08] font-semibold text-[10.5px] flex items-center justify-center gap-1 transition-colors"
+                title={`Telegram (${VOXI_CONTACTS.telegramHandle})`}
+                className="voxi-hit-target px-2 py-1 rounded-full bg-[#F5F5F5] hover:bg-black hover:text-white text-black font-semibold text-[10.5px] inline-flex items-center gap-1 transition-colors"
               >
                 <TelegramIcon size={11} />
                 <span>TG</span>
@@ -399,8 +419,8 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
                 href={VOXI_CONTACTS.whatsappUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                title="Написать менеджеру в WhatsApp"
-                className="flex-1 h-7 px-2 rounded-full bg-white hover:bg-black hover:text-white text-black border border-black/[0.08] font-semibold text-[10.5px] flex items-center justify-center gap-1 transition-colors"
+                title="WhatsApp"
+                className="voxi-hit-target px-2 py-1 rounded-full bg-[#F5F5F5] hover:bg-black hover:text-white text-black font-semibold text-[10.5px] inline-flex items-center gap-1 transition-colors"
               >
                 <WhatsAppIcon size={11} />
                 <span>WA</span>
@@ -408,19 +428,19 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
               <a
                 href={VOXI_CONTACTS.phoneTel}
                 title={`Позвонить: ${VOXI_CONTACTS.phoneDisplay}`}
-                className="h-7 px-2.5 rounded-full bg-white hover:bg-black hover:text-white text-black border border-black/[0.08] font-mono font-semibold text-[10.5px] flex items-center justify-center transition-colors"
+                className="voxi-hit-target px-2 py-1 rounded-full bg-[#F5F5F5] hover:bg-black hover:text-white text-black font-mono font-semibold text-[10.5px] inline-flex items-center transition-colors"
               >
                 Тел
               </a>
             </div>
           </div>
 
-          <div className="pt-0.5 px-1 flex items-center justify-between text-[12px] text-[#737373]">
+          <div className="pt-2 border-t border-black/[0.06] px-1 flex items-center justify-between text-[12px] text-[#737373]">
             {onExitToLanding && (
               <button
                 type="button"
                 onClick={onExitToLanding}
-                className="hover:text-black flex items-center gap-1.5 font-medium transition-colors cursor-pointer"
+                className="voxi-hit-target hover:text-black flex items-center gap-1.5 font-medium transition-colors cursor-pointer"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
                 <span>На сайт</span>
@@ -431,7 +451,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
               <button
                 type="button"
                 onClick={onLogout}
-                className="hover:text-[#FE432A] flex items-center gap-1.5 font-medium transition-colors cursor-pointer"
+                className="voxi-hit-target hover:text-[#FE432A] flex items-center gap-1.5 font-medium transition-colors cursor-pointer"
                 title="Выйти из аккаунта"
               >
                 <LogOut className="w-3.5 h-3.5" />
@@ -442,74 +462,46 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
         </div>
       </aside>
 
-      {/* Backdrop overlay for mobile menu */}
+      {/* Backdrop overlay for mobile drawer */}
       {isMobileMenuOpen && (
         <div
           onClick={() => setIsMobileMenuOpen(false)}
+          aria-hidden="true"
           className="fixed inset-0 bg-black/40 backdrop-blur-xs z-40 lg:hidden"
         />
       )}
 
       {/* 2. Main Content Canvas */}
       <div className="flex-1 flex flex-col min-w-0 relative z-10 bg-white">
-        {/* Sticky Editorial Topbar */}
-        <header className="h-[64px] sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-black/[0.08] px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-3 sm:gap-4">
-          <div className="flex items-center gap-2.5 sm:gap-3.5 min-w-0">
+        {/* Compact Sticky Topbar (zero duplicate widgets on desktop) */}
+        <header className="h-[56px] sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-black/[0.08] px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
               onClick={() => setIsMobileMenuOpen(true)}
-              aria-label="Открыть меню разделов"
-              className="lg:hidden w-9 h-9 rounded-full flex items-center justify-center text-black hover:bg-[#F5F5F5] cursor-pointer shrink-0"
+              aria-label="Открыть меню аккаунта и поддержки"
+              className="lg:hidden w-9 h-9 -ml-1 rounded-full flex items-center justify-center text-black hover:bg-[#F5F5F5] cursor-pointer shrink-0"
             >
               <Menu className="w-5 h-5" />
             </button>
 
-            <div className="flex items-center gap-2 min-w-0 shrink">
-              <span className="font-mono text-[10.5px] uppercase tracking-[0.12em] text-[#737373] hidden md:inline">
-                Кабинет
-              </span>
-              <span className="text-black/20 hidden md:inline">/</span>
-              <span className="font-display text-[15px] font-bold tracking-[-0.02em] text-black truncate">
-                {currentNav.label}
-              </span>
-            </div>
+            <span className="font-display text-[15px] font-bold tracking-[-0.02em] text-black truncate">
+              {currentNav.label}
+            </span>
 
-            <div
-              className={`hidden xl:flex items-center gap-2 px-3 py-1 rounded-full border text-[11px] font-medium shrink-0 ${
-                isBotOnline
-                  ? 'bg-[#F5F5F5] border-black/[0.06] text-black'
-                  : isSuspended
-                  ? 'bg-[#FFF5F3] border-[#FE432A]/30 text-[#B91C1C]'
-                  : 'bg-[#F5F5F5] border-black/[0.06] text-[#737373]'
-              }`}
-            >
-              <span
-                className={`w-1.5 h-1.5 rounded-full ${
-                  isBotOnline ? 'bg-[#16A34A] animate-pulse' : isSuspended ? 'bg-[#FE432A]' : 'bg-[#A3A3A3]'
-                }`}
-              />
-              <span>
-                {isBotOnline
-                  ? 'Бот на линии · ответ 0.5 сек'
-                  : isSuspended
-                  ? 'Приём звонков приостановлен (лимит)'
-                  : 'Бот поставлен на паузу'}
-              </span>
-            </div>
-
+            {/* Show compact balance pill in topbar ONLY on <lg screens where sidebar is hidden */}
             {activeTab !== 'billing' && (
               <button
                 type="button"
                 onClick={() => setActiveTab('billing')}
-                title="Открыть раздел тарифов, калькулятора и оплаты"
-                className="hidden sm:flex items-center gap-2 pl-3 pr-1.5 py-1 rounded-full text-[12px] font-semibold bg-[#F5F5F5] hover:bg-[#EBEBEB] text-black border border-black/[0.06] transition-colors cursor-pointer shrink-0"
+                className="lg:hidden inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-mono font-semibold bg-[#F5F5F5] text-black border border-black/[0.06] shrink-0 cursor-pointer tabular-nums"
               >
-                <span className="whitespace-nowrap font-mono text-[11px] tabular-nums">
-                  {freeMins > 0 ? `${freeMins.toFixed(0)} мин` : `${unpaidDebtByn.toFixed(2)} BYN`}
-                </span>
-                <span className="text-[10.5px] px-2.5 py-0.5 rounded-full font-semibold whitespace-nowrap bg-[#D8E738] text-black">
-                  Тариф ↗
-                </span>
+                <span
+                  className={`w-1.5 h-1.5 rounded-full ${
+                    isBotOnline ? 'bg-[#16A34A]' : isSuspended ? 'bg-[#FE432A]' : 'bg-[#A3A3A3]'
+                  }`}
+                />
+                <span>{freeMins > 0 ? `${freeMins.toFixed(0)} мин` : `${unpaidDebtByn.toFixed(2)} BYN`}</span>
               </button>
             )}
           </div>
@@ -518,22 +510,23 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
             <button
               type="button"
               onClick={() => setIsGuideOpen(true)}
+              aria-label="Шпаргалка: как запустить бота"
               title="Краткая пошаговая шпаргалка по запуску"
-              className="h-9 px-3.5 rounded-full bg-white hover:bg-[#F5F5F5] border border-black/[0.12] text-black text-[12px] font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
+              className="min-h-[36px] px-3 rounded-full bg-white hover:bg-[#F5F5F5] border border-black/[0.12] text-black text-[12px] font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
             >
-              <HelpCircle className="w-4 h-4 text-black" />
-              <span className="hidden sm:inline">Как запустить?</span>
+              <HelpCircle className="w-4 h-4 text-black shrink-0" />
+              <span className="hidden sm:inline">Шпаргалка</span>
             </button>
 
             <button
               type="button"
               onClick={() => setIsLiveTesterOpen(true)}
               title="Проверить диалог с вашим ботом голосом или текстом"
-              className="h-9 px-4 rounded-full bg-black hover:bg-[#171717] text-white text-[12px] font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+              className="min-h-[36px] px-3.5 sm:px-4 rounded-full bg-black hover:bg-[#171717] text-white text-[12px] font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
             >
               <Radio className="w-4 h-4 text-[#6BFF91] shrink-0" />
               <span className="hidden sm:inline">Тестовый звонок</span>
-              <span className="sm:hidden">Тест</span>
+              <span className="sm:hidden">Тест бота</span>
             </button>
           </div>
         </header>
@@ -543,7 +536,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
           <div
             role={saveError ? 'alert' : 'status'}
             aria-live="polite"
-            className={`fixed bottom-5 right-5 left-5 sm:left-auto sm:max-w-sm z-50 px-4 py-3.5 rounded-[16px] text-[13px] font-semibold flex items-center gap-2.5 shadow-xl border ${
+            className={`fixed bottom-20 lg:bottom-5 right-4 left-4 sm:left-auto sm:max-w-sm z-50 px-4 py-3 rounded-[14px] text-[13px] font-semibold flex items-center gap-2.5 shadow-xl border ${
               saveError
                 ? 'bg-[#FFF5F3] text-[#991B1B] border-[#FE432A]/40'
                 : 'bg-[#0A0A0A] text-white border-white/10'
@@ -555,7 +548,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
         )}
 
         {/* Tab Body */}
-        <div className="flex-1 px-4 py-6 sm:px-6 lg:px-10 lg:py-8 max-w-[1160px] mx-auto w-full">
+        <div className="flex-1 px-4 py-5 pb-24 sm:px-6 lg:px-10 lg:py-7 lg:pb-12 max-w-[1060px] mx-auto w-full">
           {activeTab === 'overview' && (
             <SimpleOverviewTab
               user={user}
@@ -568,6 +561,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
                 else if (t === 'agent') setActiveTab('agent');
                 else if (t === 'billing') setActiveTab('billing');
                 else setActiveTab('overview');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
               }}
               onOpenVoiceTest={() => setIsLiveTesterOpen(true)}
               onToggleActive={() => void handleSaveAgentWithToast({ ...agent, isActive: !agent.isActive }).catch(() => {})}
@@ -578,8 +572,13 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
           {activeTab === 'agent' && (
             <SimpleAgentTab
               agent={agent}
+              initialDraft={draftAgent}
+              onDraftChange={(nextDraft, dirty) => {
+                setDraftAgent(dirty ? nextDraft : null);
+                setIsAgentDirty(dirty);
+              }}
               onSaveAgent={handleSaveAgentWithToast}
-              onCallCompleted={onCallCompleted}
+              onOpenVoiceTest={() => setIsLiveTesterOpen(true)}
             />
           )}
 
@@ -592,6 +591,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
               onSaveTelegram={handleSaveTelegramWithToast}
               webhookSettings={webhookSettings}
               onSaveWebhook={handleSaveWebhookWithToast}
+              onOpenVoiceTest={() => setIsLiveTesterOpen(true)}
             />
           )}
 
@@ -612,7 +612,10 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
               sipSettings={sipSettings}
               onSaveSip={handleSaveSipWithToast}
               onUserUpdated={onUserUpdated}
-              onNavigateTab={(t) => setActiveTab(t)}
+              onNavigateTab={(t) => {
+                setActiveTab(t);
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
               initialSelectedPackage={initialSelectedPackage}
               onInitialPackageConsumed={onInitialPackageConsumed}
             />
@@ -620,40 +623,86 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
         </div>
       </div>
 
-      {/* Live Bot Tester Modal */}
-      {isLiveTesterOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Тестовый звонок вашему боту"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55 backdrop-blur-xs"
-        >
-          <div className="relative w-full max-w-md max-h-[90vh] overflow-y-auto rounded-[24px] bg-white p-5 sm:p-6 shadow-2xl border border-black/[0.1]">
-            <div className="flex items-center justify-between pb-3.5 mb-4 border-b border-black/[0.08]">
+      {/* 3. Mobile Bottom Tab Bar (<lg) for 1-thumb switching */}
+      <nav
+        aria-label="Быстрая навигация по разделам"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-black/[0.08] voxi-safe-bottom"
+      >
+        <div className="grid grid-cols-5 gap-0.5 px-1.5 pt-1.5">
+          {primaryNavItems.map((item) => {
+            const isActive = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                aria-current={isActive ? 'page' : undefined}
+                onClick={() => {
+                  setActiveTab(item.id);
+                  setIsMobileMenuOpen(false);
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+                className={`relative min-h-[48px] py-1 px-1 rounded-[12px] flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ${
+                  isActive ? 'text-black font-bold bg-[#F5F5F5]' : 'text-[#737373] font-medium hover:text-black'
+                }`}
+              >
+                <span className={isActive ? 'text-black' : 'text-[#737373]'}>{item.icon}</span>
+                <span className="text-[10.5px] leading-tight truncate max-w-full">{item.shortLabel}</span>
+                {item.badge && (
+                  <span
+                    className={`absolute top-1 right-2 w-2 h-2 rounded-full ${
+                      item.badge === 'Долг' ? 'bg-[#FE432A]' : 'bg-[#16A34A]'
+                    }`}
+                  />
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </nav>
+
+      {/* Unified Live Bot Tester Native Modal Dialog */}
+      <dialog
+        ref={testerDialogRef}
+        {...({ closedby: 'any' } as React.DialogHTMLAttributes<HTMLDialogElement>)}
+        aria-labelledby="live-tester-dialog-title"
+        onClose={() => setIsLiveTesterOpen(false)}
+        onPointerDown={handleTesterPointerDown}
+        onPointerUp={handleTesterPointerUp}
+        style={{ '--dialog-max-w': '28rem' } as React.CSSProperties}
+        className="voxi-modal-dialog rounded-[24px] shadow-2xl overflow-hidden"
+      >
+        {isLiveTesterOpen && (
+          <div className="p-5 sm:p-6 max-h-[88dvh] overflow-y-auto voxi-scroll">
+            <div className="flex items-center justify-between pb-3.5 mb-4 border-b border-black/[0.08] gap-2">
               <div className="flex items-center gap-2.5 min-w-0">
                 <span className="w-7 h-7 rounded-full bg-black text-[#6BFF91] flex items-center justify-center shrink-0">
                   <Radio className="w-3.5 h-3.5" />
                 </span>
-                <span className="font-display text-[14px] font-bold text-black truncate">
-                  Тест бота · {agent.companyName || user.companyName}
-                </span>
+                <h1 id="live-tester-dialog-title" className="font-display text-[14.5px] font-bold text-black truncate">
+                  Тест бота · {effectiveTesterAgent.companyName || user.companyName || 'Компания'}
+                </h1>
+                {isAgentDirty && (
+                  <span className="font-mono text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#D8E738] text-black shrink-0">
+                    Черновик
+                  </span>
+                )}
               </div>
               <button
                 type="button"
                 aria-label="Закрыть тестовый звонок"
                 onClick={() => setIsLiveTesterOpen(false)}
-                className="w-8 h-8 rounded-full flex items-center justify-center text-[#737373] hover:text-black hover:bg-[#F5F5F5] cursor-pointer shrink-0 transition-colors"
+                className="w-9 h-9 rounded-full flex items-center justify-center text-[#737373] hover:text-black hover:bg-[#F5F5F5] cursor-pointer shrink-0 transition-colors"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
             <LiveBotTester
-              agent={agent}
+              agent={effectiveTesterAgent}
               onCallCompleted={onCallCompleted}
             />
           </div>
-        </div>
-      )}
+        )}
+      </dialog>
 
       {/* Guide Modal */}
       <GuideModal

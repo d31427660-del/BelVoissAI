@@ -3,11 +3,9 @@ import {
   WalletMoneyIcon,
   Card2Icon as CreditCardIcon,
   ShieldCheckIcon,
-  ArrowRightIcon
+  AltArrowDownIcon as ChevronDown
 } from '@solar-icons/react/bold-duotone';
 import { SipSettings, UserSession } from '../../types';
-import { ispUpdateNumberRentalMode } from '../../lib/ispDbClient';
-import { StorageMeter } from '@/components/motion';
 
 interface BillingTabProps {
   user: UserSession;
@@ -45,8 +43,6 @@ const DISCOUNT_PACKAGES = [
 export const BillingTab: React.FC<BillingTabProps> = ({
   user,
   sipSettings,
-  onSaveSip,
-  onUserUpdated,
   onNavigateTab,
   initialSelectedPackage,
   onInitialPackageConsumed
@@ -75,7 +71,7 @@ export const BillingTab: React.FC<BillingTabProps> = ({
   const creditLimitByn = billing?.creditLimitByn ?? 100;
   const isSuspended = billing?.billingStatus === 'suspended' || unpaidDebtByn > creditLimitByn;
 
-  // Interactive Calculator State (calls per day, ~1.5 min avg call matching landing calculator)
+  // Interactive Calculator State (inside optional disclosure)
   const [callsPerDay, setCallsPerDay] = useState<number>(10);
   const estimatedMonthlyCalls = callsPerDay * 30;
   const estimatedMonthlyMinutes = Math.round(estimatedMonthlyCalls * 1.5);
@@ -100,32 +96,12 @@ export const BillingTab: React.FC<BillingTabProps> = ({
   const [paymentMethod, setPaymentMethod] = useState<'card' | 'erip'>('card');
   const [isProcessing, setIsProcessing] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [rentalSavedNotice, setRentalSavedNotice] = useState<string | null>(null);
 
   const rawCustomMins = parseInt(customMinutes || '0', 10) || 0;
   const isCustomValid = rawCustomMins >= 50 && rawCustomMins <= 10000;
   const clampedCustomMins = Math.max(50, Math.min(10000, rawCustomMins || 50));
   const customRate = clampedCustomMins >= 1000 ? 0.35 : clampedCustomMins >= 300 ? 0.40 : 0.45;
   const customAmountByn = +(clampedCustomMins * customRate).toFixed(2);
-
-  const handleToggleRentalMode = async (useOwnSip: boolean) => {
-    const updatedSip: SipSettings = {
-      ...sipSettings,
-      byoSipMode: useOwnSip
-    };
-    onSaveSip(updatedSip);
-    setRentalSavedNotice(
-      useOwnSip
-        ? 'Свой SIP · 0 BYN/мес'
-        : 'Номер А1 · 15 BYN/мес'
-    );
-    setTimeout(() => setRentalSavedNotice(null), 3500);
-
-    const freshUser = await ispUpdateNumberRentalMode(useOwnSip ? 'own_sip' : 'rental');
-    if (freshUser && onUserUpdated) {
-      onUserUpdated(freshUser);
-    }
-  };
 
   // Compute active payment summary
   let activeMinutes = 0;
@@ -157,7 +133,7 @@ export const BillingTab: React.FC<BillingTabProps> = ({
 
     if (activeAmountByn < 0.5) {
       setErrorMsg(
-        'По текущему месяцу сумма к оплате пока 0.00 BYN (у вас ещё есть бесплатные минуты). Если хотите пополнить минуты заранее со скидкой, выберите пакет на 300 или 1000 минут.'
+        'По текущему месяцу сумма к оплате пока 0.00 BYN (расходуются бонусные минуты). Чтобы пополнить баланс заранее со скидкой, выберите пакет 300 или 1000 минут.'
       );
       return;
     }
@@ -194,7 +170,7 @@ export const BillingTab: React.FC<BillingTabProps> = ({
       setErrorMsg(
         errData?.message ||
           errData?.error ||
-          'Платёжный шлюз bePaid временно недоступен. Пожалуйста, попробуйте чуть позже или напишите персональному менеджеру.'
+          'Платёжный шлюз bePaid временно недоступен. Попробуйте чуть позже или напишите персональному менеджеру.'
       );
     } catch {
       setErrorMsg('Не удалось связаться с платёжным сервером bePaid.');
@@ -204,86 +180,56 @@ export const BillingTab: React.FC<BillingTabProps> = ({
   };
 
   return (
-    <div className="space-y-6">
-      {/* Editorial mono eyebrow rule */}
-      <div className="flex items-center justify-between gap-4">
-        <div className="inline-flex items-center gap-2 font-mono text-[10.5px] uppercase tracking-[0.12em] text-[#737373]">
-          <span className="w-1.5 h-1.5 rounded-full bg-black" />
-          <span>Тариф и оплата · BYN</span>
-        </div>
-        <div className="hidden sm:block h-px flex-1 bg-black/[0.08]" />
-        <span className="font-mono text-[10.5px] uppercase tracking-[0.12em] text-[#737373]">
-          BEPAID · КАРТА · ЕРИП
-        </span>
-      </div>
-
+    <div className="space-y-5">
       {isSuspended && (
         <div
           role="alert"
-          className="p-5 sm:p-6 rounded-[24px] bg-[#FFF5F3] border border-[#FE432A]/40 text-[#7F1D1D] flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+          className="p-5 rounded-[20px] bg-[#FFF5F3] border border-[#FE432A]/40 text-[#7F1D1D] flex flex-col sm:flex-row sm:items-center justify-between gap-4"
         >
           <div className="space-y-1">
             <div className="font-display text-[15px] font-bold text-black">
-              Кредитный лимит ({creditLimitByn} BYN) превышен — приём звонков временно приостановлен
+              Кредитный лимит ({creditLimitByn} BYN) превышен — приём звонков приостановлен
             </div>
             <p className="text-[13px] text-[#7F1D1D] leading-relaxed">
-              Накопленная задолженность составила <strong className="font-mono">{unpaidDebtByn.toFixed(2)} BYN</strong>. Оплатите текущий счёт онлайн картой или через ЕРИП — бот автоматически включится обратно.
+              Накопленная задолженность составляет <strong className="font-mono">{unpaidDebtByn.toFixed(2)} BYN</strong>. Погасите счёт ниже картой или через ЕРИП — бот включится автоматически.
             </p>
           </div>
           <a
             href="#payment-section"
             onClick={() => setSelectedTarget('postpaid')}
-            className="h-10 px-5 rounded-full bg-[#FE432A] hover:bg-[#DC2626] text-white text-[12px] font-semibold inline-flex items-center justify-center shrink-0 transition-colors"
+            className="min-h-[40px] px-5 rounded-full bg-[#FE432A] hover:bg-[#DC2626] text-white text-[12px] font-semibold inline-flex items-center justify-center shrink-0 transition-colors"
           >
-            Погасить долг ({unpaidDebtByn.toFixed(2)} BYN) ↗
+            К оплате ({unpaidDebtByn.toFixed(2)} BYN) ↓
           </a>
         </div>
       )}
 
-      {/* 1. Dotted Obsidian Balance Hero */}
-      <div className="voxi-dot-surface p-6 sm:p-8 rounded-[28px] text-white border border-black space-y-6">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-6 border-b border-white/10">
-          <div className="space-y-2">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/10 border border-white/15 font-mono text-[10.5px] uppercase tracking-[0.1em] text-[#D8E738]">
-              <WalletMoneyIcon className="w-3.5 h-3.5" />
-              <span>Постоплата 1–7 числа · пакеты со скидкой до −22%</span>
-            </div>
-            <h1 className="font-display text-2xl sm:text-[32px] font-bold tracking-[-0.035em] leading-[1.1] text-white">
-              Ваш баланс и тарифный план
+      {/* 1. Compact Balance Summary */}
+      <section className="voxi-dot-surface p-5 sm:p-7 rounded-[24px] text-white border border-black space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h1 className="font-display text-xl sm:text-[26px] font-bold tracking-[-0.03em] leading-tight text-white">
+              Баланс и тарифный план
             </h1>
+            <p className="text-[12.5px] text-white/65 mt-0.5">
+              Постоплата 1–7 числа месяца или предоплаченные пакеты минут со скидкой до −22%
+            </p>
           </div>
-
-          <a
-            href="#payment-section"
-            onClick={() => {
-              if (unpaidDebtByn >= 0.5) setSelectedTarget('postpaid');
-            }}
-            className="h-11 px-5 rounded-full bg-[#D8E738] hover:bg-[#CFDF2E] text-black text-[13px] font-semibold inline-flex items-center gap-2 transition-colors self-start lg:self-center shrink-0"
-          >
-            <CreditCardIcon className="w-4 h-4" />
-            <span>
-              {unpaidDebtByn >= 0.5
-                ? `Оплатить счёт (${unpaidDebtByn.toFixed(2)} BYN)`
-                : 'Перейти к оплате (Карта / ЕРИП)'}
-            </span>
-          </a>
         </div>
 
-        {/* 3 Key Balance Tiles */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <div className="p-5 rounded-[20px] bg-white/[0.06] border border-white/10 space-y-2.5">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+          {/* Tile 1: Minutes */}
+          <div className="p-4 sm:p-5 rounded-[18px] bg-white/[0.06] border border-white/10 space-y-2.5">
             <div className="flex items-center justify-between gap-2">
-              <span className="font-mono text-[10px] uppercase tracking-[0.1em] text-white/60">
-                Баланс минут
+              <span className="font-mono text-[10px] uppercase tracking-[0.08em] text-white/60">
+                Пакетные / бонусные минуты
               </span>
               <span
-                className={`font-mono text-[10px] font-bold px-2.5 py-0.5 rounded-full ${
-                  freeMinsRemaining > 0
-                    ? 'text-black bg-[#6BFF91]'
-                    : 'text-black bg-[#D8E738]'
+                className={`font-mono text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                  freeMinsRemaining > 0 ? 'text-black bg-[#6BFF91]' : 'text-white/80 bg-white/15'
                 }`}
               >
-                {freeMinsRemaining > 0 ? 'Первыми' : 'Бонус 0'}
+                {freeMinsRemaining > 0 ? 'Не сгорают' : 'Израсходованы'}
               </span>
             </div>
             <div className="font-display text-3xl font-bold text-white tracking-[-0.035em] tabular-nums">
@@ -302,22 +248,21 @@ export const BillingTab: React.FC<BillingTabProps> = ({
             </div>
           </div>
 
+          {/* Tile 2: Monthly Due */}
           <div
-            className={`p-5 rounded-[20px] border space-y-2.5 ${
+            className={`p-4 sm:p-5 rounded-[18px] border space-y-2 ${
               isSuspended
                 ? 'bg-[#FE432A]/15 border-[#FE432A]/40'
                 : 'bg-white/[0.06] border-white/10'
             }`}
           >
             <div className="flex items-center justify-between gap-2">
-              <span className="font-mono text-[10px] uppercase tracking-[0.1em] text-white/60">
+              <span className="font-mono text-[10px] uppercase tracking-[0.08em] text-white/60">
                 К оплате за месяц
               </span>
               <span
-                className={`font-mono text-[10px] font-bold px-2.5 py-0.5 rounded-full ${
-                  isSuspended
-                    ? 'text-white bg-[#FE432A]'
-                    : 'text-white/85 bg-white/15'
+                className={`font-mono text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                  isSuspended ? 'text-white bg-[#FE432A]' : 'text-white/80 bg-white/15'
                 }`}
               >
                 {isSuspended ? 'Лимит превышен' : `Лимит ${creditLimitByn} BYN`}
@@ -332,295 +277,55 @@ export const BillingTab: React.FC<BillingTabProps> = ({
               <span className="font-mono text-[13px] font-normal text-white/55">BYN</span>
             </div>
             <p className="text-[11.5px] text-white/65 leading-snug">
-              Разговоры: <strong className="text-white font-mono">{billableMinsThisMonth.toFixed(1)} мин</strong> ({minutesCostThisMonth.toFixed(2)} BYN)
-              {monthlySubByn > 0 ? ` + А1: ${monthlySubByn.toFixed(2)} BYN` : ''}
-              {paidEarlyThisMonth > 0 ? ` − Оплачено: ${paidEarlyThisMonth.toFixed(2)} BYN` : ''}
+              Сверх пакета: <strong className="text-white font-mono">{billableMinsThisMonth.toFixed(1)} мин</strong> ({minutesCostThisMonth.toFixed(2)} BYN)
+              {monthlySubByn > 0 ? ` + А1: ${monthlySubByn} BYN` : ''}
             </p>
           </div>
 
-          <div className="p-5 rounded-[20px] bg-white/[0.06] border border-white/10 space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-mono text-[10px] uppercase tracking-[0.1em] text-white/60">
-                Телефонная линия
-              </span>
-              <span className="font-mono text-[10px] font-bold text-black bg-white px-2.5 py-0.5 rounded-full">
-                {isOwnSip ? 'Свой SIP' : 'А1 ВАТС'}
-              </span>
-            </div>
-            <div className="font-display text-3xl font-bold text-white tracking-[-0.035em] tabular-nums">
-              {monthlySubByn}.00{' '}
-              <span className="font-mono text-[13px] font-normal text-white/55">BYN / мес</span>
-            </div>
-            <p className="text-[11.5px] text-white/65">
-              Базовая ставка сверх бонуса:{' '}
-              <strong className="text-[#6BFF91] font-mono">{ratePerMin.toFixed(2)} BYN/мин</strong>
-            </p>
-          </div>
-        </div>
-      </div>
-
-      {/* Minutes Consumption Meter */}
-      <StorageMeter
-        title="Расход минут по сценариям и периодам"
-        usedMinutes={Math.round(freeMinsUsed + billableMinsThisMonth)}
-        totalMinutes={Math.max(15, Math.round(freeMinsTotal + billableMinsThisMonth))}
-        segments={[
-          {
-            id: 'free-used',
-            label: 'Бонусные минуты (использовано)',
-            minutes: Math.round(freeMinsUsed),
-            colorClass: 'bg-emerald-500',
-            detail: `Из ${Math.round(freeMinsTotal)} доступных минут израсходовано ${Math.round(freeMinsUsed)} мин. Остаток: ${Math.round(freeMinsRemaining)} мин (не сгорает).`
-          },
-          {
-            id: 'billable',
-            label: 'Оплачиваемые звонки в текущем месяце',
-            minutes: Math.round(billableMinsThisMonth),
-            colorClass: 'bg-black',
-            detail: `Тарифицируется только фактическое время диалога по ставке ${ratePerMin.toFixed(2)} BYN/мин. Гудки и ожидание — 0 BYN.`
-          }
-        ]}
-      />
-
-      {/* 2. Pricing Rules + Interactive Calculator */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        {/* Left: 3 Rules */}
-        <section className="lg:col-span-6 p-6 sm:p-7 rounded-[24px] bg-white border border-black/[0.08] flex flex-col justify-between gap-5">
-          <div className="space-y-4">
-            <div className="flex flex-wrap items-start justify-between gap-2">
-              <div>
-                <span className="font-mono text-[10.5px] uppercase tracking-[0.12em] text-[#737373]">
-                  Прозрачная модель
+          {/* Tile 3: Line Mode (single source of truth points to PhoneTab) */}
+          <div className="p-4 sm:p-5 rounded-[18px] bg-white/[0.06] border border-white/10 flex flex-col justify-between gap-2">
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-mono text-[10px] uppercase tracking-[0.08em] text-white/60">
+                  Телефонная линия
                 </span>
-                <h2 className="font-display text-lg font-bold text-black tracking-[-0.025em] mt-0.5">
-                  Как считается цена (3 правила)
-                </h2>
+                <span className="font-mono text-[10px] font-bold text-black bg-white px-2 py-0.5 rounded-full">
+                  {isOwnSip ? 'Свой SIP' : 'А1 ВАТС'}
+                </span>
               </div>
-              {rentalSavedNotice && (
-                <span
-                  role="status"
-                  className="font-mono text-[10.5px] font-bold text-black bg-[#6BFF91] px-2.5 py-1 rounded-full"
+              <div className="font-display text-3xl font-bold text-white tracking-[-0.035em] tabular-nums">
+                {monthlySubByn}.00{' '}
+                <span className="font-mono text-[13px] font-normal text-white/55">BYN / мес</span>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-2 text-[11.5px] text-white/65">
+              <span>Ставка: <strong className="text-[#6BFF91] font-mono">{ratePerMin.toFixed(2)} BYN/мин</strong></span>
+              {onNavigateTab && (
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('phone')}
+                  className="text-white hover:text-[#D8E738] underline underline-offset-4 font-medium cursor-pointer shrink-0"
                 >
-                  ✓ {rentalSavedNotice}
-                </span>
+                  Изменить →
+                </button>
               )}
             </div>
-
-            <div className="space-y-3 text-[13px]">
-              <div className="p-4 rounded-[18px] bg-[#F5F5F5] border border-black/[0.06] flex items-center justify-between gap-3">
-                <div>
-                  <span className="font-bold text-black block">01. Первые 15 минут диалогов</span>
-                  <span className="text-[#525252] text-[12px]">Даются бесплатно при регистрации без карты</span>
-                </div>
-                <span className="font-mono text-[14px] font-bold bg-[#6BFF91] text-black px-2.5 py-1 rounded-full shrink-0">
-                  0 BYN
-                </span>
-              </div>
-
-              <div className="p-4 rounded-[18px] bg-[#F5F5F5] border border-black/[0.06] flex items-center justify-between gap-3">
-                <div>
-                  <span className="font-bold text-black block">02. Разговоры ИИ сверх бонуса</span>
-                  <span className="text-[#525252] text-[12px]">Постоплата в конце месяца (0.35–0.40 BYN в пакетах)</span>
-                </div>
-                <span className="font-mono text-[13.5px] font-bold text-black shrink-0">
-                  0.45 BYN/мин
-                </span>
-              </div>
-
-              {/* Line mode switcher */}
-              <div className="p-4 rounded-[18px] bg-[#F5F5F5] border border-black/[0.06] space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="font-bold text-black">03. Телефонная линия</span>
-                  <span className="font-mono font-bold text-black">
-                    {isOwnSip ? '0 BYN/мес' : '15 BYN/мес'}
-                  </span>
-                </div>
-
-                <fieldset className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  <legend className="visually-hidden">Режим телефонного номера</legend>
-                  <label
-                    className={`flex items-center gap-2.5 p-3 rounded-[14px] border text-[12.5px] cursor-pointer transition-colors ${
-                      isOwnSip
-                        ? 'bg-[#0A0A0A] border-black text-white font-semibold'
-                        : 'bg-white border-black/[0.08] text-black hover:border-black/30'
-                    }`}
-                  >
-                    <input
-                      type="radio"
-                      name="billing-sip-mode"
-                      checked={isOwnSip}
-                      onChange={() => handleToggleRentalMode(true)}
-                      className="accent-black"
-                    />
-                    <div>
-                      <span className="block leading-tight">Свой SIP-номер</span>
-                      <span
-                        className={`text-[10.5px] font-mono font-bold ${
-                          isOwnSip ? 'text-[#6BFF91]' : 'text-[#525252]'
-                        }`}
-                      >
-                        0 BYN / мес
-                      </span>
-                    </div>
-                  </label>
-
-                  <label
-                    className={`flex items-center gap-2.5 p-3 rounded-[14px] border text-[12.5px] cursor-pointer transition-colors ${
-                      !isOwnSip
-                        ? 'bg-[#0A0A0A] border-black text-white font-semibold'
-                        : 'bg-white border-black/[0.08] text-black hover:border-black/30'
-                    }`}
-                  >
-                    <input
-                      type="radio"
-                      name="billing-sip-mode"
-                      checked={!isOwnSip}
-                      onChange={() => handleToggleRentalMode(false)}
-                      className="accent-black"
-                    />
-                    <div>
-                      <span className="block leading-tight">Номер А1 от Voxi</span>
-                      <span
-                        className={`text-[10.5px] font-mono font-bold ${
-                          !isOwnSip ? 'text-[#D8E738]' : 'text-[#525252]'
-                        }`}
-                      >
-                        15 BYN / мес
-                      </span>
-                    </div>
-                  </label>
-                </fieldset>
-              </div>
-            </div>
           </div>
+        </div>
+      </section>
 
-          {onNavigateTab && (
-            <button
-              type="button"
-              onClick={() => onNavigateTab('phone')}
-              className="text-[12.5px] font-semibold text-black hover:opacity-75 inline-flex items-center gap-1.5 cursor-pointer self-start"
-            >
-              <span>Перейти к настройкам телефонного номера</span>
-              <ArrowRightIcon className="w-4 h-4" />
-            </button>
-          )}
-        </section>
-
-        {/* Right: Interactive Calculator */}
-        <section className="lg:col-span-6 p-6 sm:p-7 rounded-[24px] bg-[#F5F5F5] border border-black/[0.06] flex flex-col justify-between gap-5">
-          <div className="space-y-4">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <span className="font-mono text-[10.5px] uppercase tracking-[0.12em] text-[#737373]">
-                  Калькулятор BYN
-                </span>
-                <h2 className="font-display text-lg font-bold text-black tracking-[-0.025em] mt-0.5">
-                  Сколько вы заплатите за месяц?
-                </h2>
-              </div>
-              <span className="px-3 py-1 rounded-full bg-[#0A0A0A] text-[#D8E738] font-mono text-[11.5px] font-bold whitespace-nowrap shrink-0 tabular-nums">
-                ~{estimatedMonthlyMinutes} мин/мес
-              </span>
-            </div>
-
-            <div className="p-4 sm:p-5 rounded-[18px] bg-white border border-black/[0.06] space-y-2.5">
-              <div className="flex items-center justify-between text-[13px]">
-                <label htmlFor="calls-per-day-slider" className="font-semibold text-black">
-                  Звонков в день
-                </label>
-                <span className="font-mono text-[15px] font-bold text-black tabular-nums">
-                  {callsPerDay} зв. / день
-                </span>
-              </div>
-
-              <input
-                id="calls-per-day-slider"
-                type="range"
-                min={2}
-                max={50}
-                step={1}
-                value={callsPerDay}
-                aria-valuetext={`${callsPerDay} звонков в день`}
-                style={
-                  {
-                    '--attr-min': 2,
-                    '--attr-max': 50,
-                    '--control-value': callsPerDay
-                  } as React.CSSProperties
-                }
-                onChange={(e) => setCallsPerDay(Number(e.target.value))}
-                className="voxi-editorial-slider"
-              />
-
-              <div className="flex justify-between font-mono text-[10px] uppercase tracking-[0.06em] text-[#737373]">
-                <span>2 зв./день</span>
-                <span>15 зв./день (СТО)</span>
-                <span>50 зв./день</span>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="p-4 rounded-[18px] bg-white border border-black/[0.06]">
-                <span className="font-mono text-[10px] uppercase tracking-[0.08em] text-[#737373] block">
-                  По факту в конце месяца
-                </span>
-                <div className="font-display text-2xl font-bold text-black tracking-[-0.03em] tabular-nums mt-1">
-                  ~{basePostpaidCostByn} BYN
-                </div>
-                <span className="text-[11.5px] text-[#525252]">
-                  по 0.45 BYN/мин {isOwnSip ? '' : '(+15 BYN номер)'}
-                </span>
-              </div>
-
-              <div className="p-4 rounded-[18px] bg-[#1C3B36] text-white">
-                <span className="font-mono text-[10px] uppercase tracking-[0.08em] text-white/65 block">
-                  С пакетом минут
-                </span>
-                <div className="font-display text-2xl font-bold text-[#6BFF91] tracking-[-0.03em] tabular-nums mt-1">
-                  ~{optimizedCostByn} BYN
-                </div>
-                <span className="text-[11.5px] text-white/80">
-                  {monthlySavingsByn > 0
-                    ? `Экономия ${monthlySavingsByn} BYN/мес`
-                    : 'На малом объёме выгоднее постоплата'}
-                </span>
-              </div>
-            </div>
-          </div>
-
-          <div className="p-4 rounded-[16px] bg-white border border-black/[0.08] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[12.5px] text-black">
-            <span className="text-[#404040]">
-              {estimatedMonthlyMinutes >= 300
-                ? `На объёме ~${estimatedMonthlyMinutes} мин/мес выгоднее пакет по ${recommendedRate.toFixed(2)} BYN/мин.`
-                : `При ${callsPerDay} звонках в день можно ничего не покупать вперёд — пользуйтесь постоплатой.`}
-            </span>
-            {estimatedMonthlyMinutes >= 300 && (
-              <a
-                href="#payment-section"
-                onClick={() => setSelectedTarget(estimatedMonthlyMinutes >= 1000 ? 'pack_1000' : 'pack_300')}
-                className="font-semibold text-black underline underline-offset-4 shrink-0"
-              >
-                Выбрать пакет ↓
-              </a>
-            )}
-          </div>
-        </section>
-      </div>
-
-      {/* 3. Unified Payment Section */}
+      {/* 2. Unified Payment Section — immediately visible on screen without scrolling past calculators */}
       <section
         id="payment-section"
-        className="p-6 sm:p-7 rounded-[24px] bg-white border border-black/[0.08] space-y-5 scroll-mt-20"
+        className="p-5 sm:p-6 rounded-[22px] bg-white border border-black/[0.08] space-y-5 scroll-mt-20"
       >
         <div>
-          <span className="font-mono text-[10.5px] uppercase tracking-[0.12em] text-[#737373]">
-            Оплата онлайн · bePaid
-          </span>
-          <h2 className="font-display text-lg sm:text-xl font-bold text-black tracking-[-0.025em] mt-0.5">
-            Пополнение минут со скидкой и оплата месяца
+          <h2 className="font-display text-lg sm:text-xl font-bold text-black tracking-[-0.025em]">
+            Пополнение минут и оплата счёта
           </h2>
           <p className="text-[12.5px] text-[#525252] mt-1">
-            Купленные в пакете минуты начисляются мгновенно и расходуются первыми — пока они есть, ежемесячный счёт остаётся 0 BYN.
+            Минуты из пакетов зачисляются мгновенно и расходуются первыми — пока они есть, счёт месяца остаётся 0 BYN.
           </p>
         </div>
 
@@ -631,18 +336,19 @@ export const BillingTab: React.FC<BillingTabProps> = ({
         )}
 
         {/* 4 Selection Cards */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           {DISCOUNT_PACKAGES.map((pkg) => {
             const isSelected = selectedTarget === pkg.id;
             return (
               <button
                 key={pkg.id}
                 type="button"
+                aria-pressed={isSelected}
                 onClick={() => {
                   setSelectedTarget(pkg.id);
                   setErrorMsg(null);
                 }}
-                className={`p-5 rounded-[20px] border text-left transition-colors flex flex-col justify-between gap-3 cursor-pointer ${
+                className={`p-4 sm:p-5 rounded-[18px] border text-left transition-colors flex flex-col justify-between gap-2.5 cursor-pointer ${
                   isSelected
                     ? 'bg-[#0A0A0A] text-white border-black'
                     : 'bg-[#F5F5F5] hover:bg-[#EBEBEB] text-black border-black/[0.06]'
@@ -652,7 +358,7 @@ export const BillingTab: React.FC<BillingTabProps> = ({
                   <div className="flex items-center justify-between gap-1.5 mb-2">
                     <span className="text-[13px] font-bold">{pkg.name}</span>
                     <span
-                      className={`font-mono text-[10.5px] px-2 py-0.5 rounded-full font-bold shrink-0 ${
+                      className={`font-mono text-[10px] px-2 py-0.5 rounded-full font-bold shrink-0 ${
                         isSelected ? 'bg-[#6BFF91] text-black' : 'bg-[#D8E738] text-black'
                       }`}
                     >
@@ -663,7 +369,7 @@ export const BillingTab: React.FC<BillingTabProps> = ({
                     {pkg.priceByn} BYN
                   </div>
                   <div className={`text-[11.5px] mt-1 font-mono ${isSelected ? 'text-white/65' : 'text-[#525252]'}`}>
-                    {pkg.ratePerMinute.toFixed(2)} BYN/мин · −{pkg.savingsByn} BYN
+                    {pkg.ratePerMinute.toFixed(2)} BYN/мин · выгода {pkg.savingsByn} BYN
                   </div>
                 </div>
               </button>
@@ -676,7 +382,7 @@ export const BillingTab: React.FC<BillingTabProps> = ({
               setSelectedTarget('custom');
               setErrorMsg(null);
             }}
-            className={`p-5 rounded-[20px] border text-left transition-colors flex flex-col justify-between gap-2 cursor-pointer ${
+            className={`p-4 sm:p-5 rounded-[18px] border text-left transition-colors flex flex-col justify-between gap-2 cursor-pointer ${
               selectedTarget === 'custom'
                 ? 'bg-[#0A0A0A] text-white border-black'
                 : 'bg-[#F5F5F5] hover:bg-[#EBEBEB] text-black border-black/[0.06]'
@@ -698,6 +404,7 @@ export const BillingTab: React.FC<BillingTabProps> = ({
               <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1.5">
                 <input
                   id="billing-custom-mins"
+                  name="customMinutes"
                   type="text"
                   inputMode="numeric"
                   value={customMinutes}
@@ -717,7 +424,7 @@ export const BillingTab: React.FC<BillingTabProps> = ({
                       setCustomMinutes('10000');
                     }
                   }}
-                  className={`w-20 min-w-0 shrink-0 px-2.5 py-1.5 rounded-[10px] text-[13px] font-mono font-bold border focus:outline-none ${
+                  className={`w-20 min-w-0 shrink-0 px-2.5 py-1.5 min-h-[38px] rounded-[10px] text-base sm:text-[13px] font-mono font-bold border focus:outline-none ${
                     !isCustomValid && customMinutes !== ''
                       ? 'border-[#FE432A] bg-[#FE432A]/15 text-[#FE432A]'
                       : selectedTarget === 'custom'
@@ -730,22 +437,18 @@ export const BillingTab: React.FC<BillingTabProps> = ({
                   = {isCustomValid ? `${customAmountByn.toFixed(2)} BYN` : 'мин. 50'}
                 </span>
               </div>
-              {!isCustomValid && customMinutes !== '' && (
-                <p className="text-[11px] mt-1.5 font-medium text-[#FE432A]">
-                  От 50 до 10 000 минут
-                </p>
-              )}
             </div>
           </div>
 
           {/* Card 4: Postpaid Invoice */}
           <button
             type="button"
+            aria-pressed={selectedTarget === 'postpaid'}
             onClick={() => {
               setSelectedTarget('postpaid');
               setErrorMsg(null);
             }}
-            className={`p-5 rounded-[20px] border text-left transition-colors flex flex-col justify-between gap-3 cursor-pointer ${
+            className={`p-4 sm:p-5 rounded-[18px] border text-left transition-colors flex flex-col justify-between gap-2.5 cursor-pointer ${
               selectedTarget === 'postpaid'
                 ? 'bg-[#0A0A0A] text-white border-black'
                 : 'bg-[#F5F5F5] hover:bg-[#EBEBEB] text-black border-black/[0.06]'
@@ -766,23 +469,23 @@ export const BillingTab: React.FC<BillingTabProps> = ({
                 {unpaidDebtByn.toFixed(2)} BYN
               </div>
               <div className={`text-[11.5px] mt-1 ${selectedTarget === 'postpaid' ? 'text-white/65' : 'text-[#525252]'}`}>
-                {unpaidDebtByn >= 0.5 ? 'Досрочное погашение' : 'Сейчас к оплате 0 BYN'}
+                {unpaidDebtByn >= 0.5 ? 'Погашение текущего счёта' : 'Сейчас к оплате 0 BYN'}
               </div>
             </div>
           </button>
         </div>
 
-        {/* Step 2: Payment Method & Checkout Strip */}
-        <div className="p-5 sm:p-6 rounded-[22px] bg-[#0A0A0A] text-white flex flex-col xl:flex-row xl:items-center justify-between gap-5">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <span className="font-mono text-[10.5px] uppercase tracking-[0.1em] text-white/55 mr-1">
+        {/* Payment Method & Checkout Strip */}
+        <div className="p-4 sm:p-5 rounded-[18px] bg-[#0A0A0A] text-white flex flex-col xl:flex-row xl:items-center justify-between gap-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-mono text-[10.5px] uppercase tracking-[0.08em] text-white/55 mr-1">
               Способ:
             </span>
             <button
               type="button"
               aria-pressed={paymentMethod === 'card'}
               onClick={() => setPaymentMethod('card')}
-              className={`h-10 px-4 rounded-full text-[12.5px] font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer border ${
+              className={`min-h-[40px] px-4 rounded-full text-[12.5px] font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer border ${
                 paymentMethod === 'card'
                   ? 'bg-[#6BFF91] text-black border-[#6BFF91]'
                   : 'bg-white/[0.08] text-white border-white/15 hover:bg-white/[0.15]'
@@ -796,14 +499,14 @@ export const BillingTab: React.FC<BillingTabProps> = ({
               type="button"
               aria-pressed={paymentMethod === 'erip'}
               onClick={() => setPaymentMethod('erip')}
-              className={`h-10 px-4 rounded-full text-[12.5px] font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer border ${
+              className={`min-h-[40px] px-4 rounded-full text-[12.5px] font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer border ${
                 paymentMethod === 'erip'
                   ? 'bg-[#D8E738] text-black border-[#D8E738]'
                   : 'bg-white/[0.08] text-white border-white/15 hover:bg-white/[0.15]'
               }`}
             >
               <span className="font-mono px-1.5 py-0.5 rounded bg-black/15 text-[10px] font-bold">ЕРИП</span>
-              <span>Система «Расчёт» (QR-код)</span>
+              <span>Система «Расчёт» (QR)</span>
             </button>
           </div>
 
@@ -819,7 +522,7 @@ export const BillingTab: React.FC<BillingTabProps> = ({
               type="button"
               onClick={handleActionSubmit}
               disabled={isProcessing || activeAmountByn < 0.5 || (selectedTarget === 'custom' && !isCustomValid)}
-              className="h-11 px-6 rounded-full bg-[#D8E738] hover:bg-[#CFDF2E] text-black text-[13px] font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed shrink-0"
+              className="min-h-[44px] px-6 rounded-full bg-[#D8E738] hover:bg-[#CFDF2E] text-black text-[13px] font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed shrink-0"
             >
               <WalletMoneyIcon size={18} />
               <span>
@@ -838,25 +541,20 @@ export const BillingTab: React.FC<BillingTabProps> = ({
         <div className="flex items-center gap-2.5 text-[12px] text-[#525252]">
           <ShieldCheckIcon size={16} className="text-black shrink-0" aria-hidden="true" />
           <span>
-            Безопасные платежи в BYN через <strong className="text-black">bePaid</strong> (PCI DSS Level 1). Электронный чек сразу приходит на ваш email ({user.email || 'корпоративная почта'}).
+            Платежи в BYN через <strong className="text-black">bePaid</strong> (PCI DSS Level 1). Чек отправляется на {user.email || 'корпоративную почту'}.
           </span>
         </div>
       </section>
 
-      {/* 4. Responsive Semantic Invoice Table */}
+      {/* 3. Responsive Semantic Invoice Table */}
       {invoices.length > 0 && (
-        <section className="p-6 sm:p-7 rounded-[24px] bg-white border border-black/[0.08] space-y-4">
-          <div>
-            <span className="font-mono text-[10.5px] uppercase tracking-[0.12em] text-[#737373]">
-              Расчётные периоды
-            </span>
-            <h2
-              id="invoices-table-title"
-              className="font-display text-lg font-bold text-black tracking-[-0.025em] mt-0.5"
-            >
-              История счетов по месяцам
-            </h2>
-          </div>
+        <section className="p-5 sm:p-6 rounded-[22px] bg-white border border-black/[0.08] space-y-4">
+          <h2
+            id="invoices-table-title"
+            className="font-display text-[17px] font-bold text-black tracking-[-0.02em]"
+          >
+            История счетов по месяцам
+          </h2>
 
           <div
             tabIndex={0}
@@ -924,6 +622,104 @@ export const BillingTab: React.FC<BillingTabProps> = ({
           </div>
         </section>
       )}
+
+      {/* 4. Optional Pricing Rules & Calculator Disclosure (zero clutter for routine billing) */}
+      <details className="group rounded-[22px] bg-white border border-black/[0.08] overflow-hidden">
+        <summary className="p-5 flex items-center justify-between gap-3 text-[13.5px] font-semibold text-black hover:bg-[#F5F5F5] cursor-pointer list-none transition-colors">
+          <span>Как считается тариф и калькулятор выгоды пакетов</span>
+          <ChevronDown className="w-4 h-4 text-[#737373] transition-transform group-open:rotate-180 shrink-0" />
+        </summary>
+
+        <div className="p-5 pt-4 border-t border-black/[0.08] bg-[#F5F5F5] grid grid-cols-1 lg:grid-cols-12 gap-4">
+          {/* 3 Rules */}
+          <div className="lg:col-span-6 space-y-2.5 text-[12.5px]">
+            <div className="p-3.5 rounded-[14px] bg-white border border-black/[0.06] flex items-center justify-between gap-3">
+              <div>
+                <span className="font-bold text-black block">01. Первые 15 минут</span>
+                <span className="text-[#525252] text-[11.5px]">Бесплатно при регистрации без карты</span>
+              </div>
+              <span className="font-mono text-[13px] font-bold bg-[#6BFF91] text-black px-2.5 py-0.5 rounded-full shrink-0">
+                0 BYN
+              </span>
+            </div>
+
+            <div className="p-3.5 rounded-[14px] bg-white border border-black/[0.06] flex items-center justify-between gap-3">
+              <div>
+                <span className="font-bold text-black block">02. Разговоры ИИ сверх пакета</span>
+                <span className="text-[#525252] text-[11.5px]">Гудки и ожидание не тарифицируются (0.35–0.40 BYN в пакетах)</span>
+              </div>
+              <span className="font-mono text-[13px] font-bold text-black shrink-0">
+                0.45 BYN/мин
+              </span>
+            </div>
+
+            <div className="p-3.5 rounded-[14px] bg-white border border-black/[0.06] flex items-center justify-between gap-3">
+              <div>
+                <span className="font-bold text-black block">03. Телефонная линия</span>
+                <span className="text-[#525252] text-[11.5px]">Свой SIP — 0 BYN/мес, аренда шлюза А1 — 15 BYN/мес</span>
+              </div>
+              <span className="font-mono text-[13px] font-bold text-black shrink-0">
+                {monthlySubByn} BYN/мес
+              </span>
+            </div>
+          </div>
+
+          {/* Calculator */}
+          <div className="lg:col-span-6 p-4 rounded-[16px] bg-white border border-black/[0.06] space-y-3">
+            <div className="flex items-center justify-between text-[13px]">
+              <label htmlFor="calls-per-day-slider" className="font-semibold text-black">
+                Звонков в день (~{estimatedMonthlyMinutes} мин/мес)
+              </label>
+              <span className="font-mono text-[14px] font-bold text-black tabular-nums">
+                {callsPerDay} зв./день
+              </span>
+            </div>
+
+            <input
+              id="calls-per-day-slider"
+              name="callsPerDay"
+              type="range"
+              min={2}
+              max={50}
+              step={1}
+              value={callsPerDay}
+              aria-valuetext={`${callsPerDay} звонков в день`}
+              style={
+                {
+                  '--attr-min': 2,
+                  '--attr-max': 50,
+                  '--control-value': callsPerDay
+                } as React.CSSProperties
+              }
+              onChange={(e) => setCallsPerDay(Number(e.target.value))}
+              className="voxi-editorial-slider"
+            />
+
+            <div className="grid grid-cols-2 gap-2.5 pt-1">
+              <div className="p-3 rounded-[12px] bg-[#F5F5F5]">
+                <span className="font-mono text-[10px] uppercase tracking-[0.06em] text-[#737373] block">
+                  Постоплата
+                </span>
+                <div className="font-display text-xl font-bold text-black tabular-nums mt-0.5">
+                  ~{basePostpaidCostByn} BYN
+                </div>
+              </div>
+
+              <div className="p-3 rounded-[12px] bg-[#0A0A0A] text-white">
+                <span className="font-mono text-[10px] uppercase tracking-[0.06em] text-white/60 block">
+                  С пакетом минут
+                </span>
+                <div className="font-display text-xl font-bold text-[#6BFF91] tabular-nums mt-0.5">
+                  ~{optimizedCostByn} BYN
+                </div>
+                {monthlySavingsByn > 0 && (
+                  <span className="text-[11px] text-white/75">Экономия {monthlySavingsByn} BYN/мес</span>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      </details>
     </div>
   );
 };
