@@ -828,17 +828,31 @@ if ($action === 'signup') {
 
         $pdo->commit();
     } catch (Throwable $txErr) {
-        $pdo->rollBack();
-        throw $txErr;
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        error_log('[voxi][db][signup] transaction failed: ' . $txErr->getMessage());
+        voxi_json([
+            'ok' => false,
+            'error' => 'Не удалось завершить регистрацию аккаунта. Пожалуйста, повторите попытку через пару секунд.',
+        ], 500);
     }
 
-    voxi_issue_session($pdo, $userId);
-    $stmtUser = $pdo->prepare('SELECT * FROM users WHERE id = ? LIMIT 1');
-    $stmtUser->execute([$userId]);
-    $createdUser = $stmtUser->fetch();
+    try {
+        voxi_issue_session($pdo, $userId);
+        $stmtUser = $pdo->prepare('SELECT * FROM users WHERE id = ? LIMIT 1');
+        $stmtUser->execute([$userId]);
+        $createdUser = $stmtUser->fetch();
 
-    $formattedCreatedUser = voxi_format_user_session($createdUser);
-    $formattedCreatedUser['billing'] = voxi_build_billing_summary($pdo, $createdUser);
+        $formattedCreatedUser = voxi_format_user_session($createdUser);
+        $formattedCreatedUser['billing'] = voxi_build_billing_summary($pdo, $createdUser);
+    } catch (Throwable $postErr) {
+        error_log('[voxi][db][signup] post-signup session/billing error: ' . $postErr->getMessage());
+        voxi_json([
+            'ok' => false,
+            'error' => 'Аккаунт создан, но возникла ошибка при открытии сессии. Пожалуйста, войдите по email и паролю.',
+        ], 500);
+    }
 
     // Мгновенное уведомление создателю платформы в Telegram о новом клиенте
     $safeEmail = htmlspecialchars($email, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');

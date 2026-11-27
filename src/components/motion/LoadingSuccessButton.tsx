@@ -35,7 +35,7 @@ export const LoadingSuccessButton: React.FC<LoadingSuccessButtonProps> = ({
       disabled={disabled || status === 'loading'}
       aria-busy={status === 'loading'}
       className={cn(
-        'relative inline-flex items-center justify-center overflow-hidden rounded-full font-medium transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed',
+        'relative inline-flex items-center justify-center overflow-hidden rounded-full font-medium transition-colors cursor-pointer disabled:opacity-80 disabled:cursor-not-allowed',
         status === 'success' && 'bg-emerald-600 hover:bg-emerald-600 text-white',
         className
       )}

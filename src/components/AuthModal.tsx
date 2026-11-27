@@ -503,7 +503,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 <ArrowRightIcon size={17} aria-hidden="true" />
               </>
             }
-            className="w-full h-11 rounded-full bg-black hover:bg-[#171717] text-white font-semibold text-[13px]"
+            className="w-full h-11 rounded-full bg-black hover:bg-[#171717] disabled:bg-[#171717] text-white disabled:text-white font-semibold text-[13px]"
           />
         </form>
 

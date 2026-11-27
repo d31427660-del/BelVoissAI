@@ -352,16 +352,23 @@ function voxi_is_db_configured(array $cfg): bool
     return true;
 }
 
-function voxi_ensure_column(PDO $pdo, string $table, string $column, string $definition): void
+function voxi_ensure_column(PDO $pdo, string $table, string $column, string $definition): bool
 {
+    if (!preg_match('/^[a-zA-Z0-9_]+$/', $table) || !preg_match('/^[a-zA-Z0-9_]+$/', $column)) {
+        return false;
+    }
     try {
-        $stmt = $pdo->prepare("SHOW COLUMNS FROM `{$table}` LIKE ?");
-        $stmt->execute([$column]);
-        if (!$stmt->fetch()) {
+        // SHOW COLUMNS не поддерживает бинарный протокол prepare() при ATTR_EMULATE_PREPARES=false (MySQL 1295),
+        // поэтому используем безопасный query() с PDO::quote().
+        $quotedCol = $pdo->quote($column);
+        $stmt = $pdo->query("SHOW COLUMNS FROM `{$table}` LIKE {$quotedCol}");
+        if ($stmt && !$stmt->fetch()) {
             $pdo->exec("ALTER TABLE `{$table}` ADD COLUMN `{$column}` {$definition}");
         }
+        return true;
     } catch (Throwable $e) {
         error_log("voxi_ensure_column error ({$table}.{$column}): " . $e->getMessage());
+        return false;
     }
 }
 
@@ -369,7 +376,7 @@ function voxi_ensure_schema(PDO $pdo, string $dbName): void
 {
     $markerFile = rtrim(sys_get_temp_dir(), DIRECTORY_SEPARATOR)
         . DIRECTORY_SEPARATOR
-        . 'voxi_schema_v5_' . substr(hash('sha256', $dbName), 0, 16) . '.ok';
+        . 'voxi_schema_v6_' . substr(hash('sha256', $dbName), 0, 16) . '.ok';
 
     if (is_file($markerFile) && (time() - (int)@filemtime($markerFile)) < 3600) {
         return;
@@ -564,15 +571,21 @@ function voxi_ensure_schema(PDO $pdo, string $dbName): void
     }
 
     // Безопасная миграция существующих таблиц
-    voxi_ensure_column($pdo, 'users', 'unp', 'VARCHAR(32) DEFAULT NULL');
-    voxi_ensure_column($pdo, 'users', 'number_rental_mode', "VARCHAR(16) NOT NULL DEFAULT 'own_sip'");
-    voxi_ensure_column($pdo, 'users', 'monthly_subscription_byn', 'DECIMAL(10, 2) NOT NULL DEFAULT 0.00');
-    voxi_ensure_column($pdo, 'users', 'credit_limit_byn', 'DECIMAL(10, 2) NOT NULL DEFAULT 100.00');
-    voxi_ensure_column($pdo, 'users', 'billing_status', "VARCHAR(16) NOT NULL DEFAULT 'active'");
-    voxi_ensure_column($pdo, 'payment_orders', 'invoice_id', 'CHAR(36) DEFAULT NULL');
-    voxi_ensure_column($pdo, 'payment_orders', 'order_kind', "VARCHAR(24) NOT NULL DEFAULT 'invoice_payment'");
+    $allMigrated = true;
+    $allMigrated = voxi_ensure_column($pdo, 'users', 'unp', 'VARCHAR(32) DEFAULT NULL') && $allMigrated;
+    $allMigrated = voxi_ensure_column($pdo, 'users', 'number_rental_mode', "VARCHAR(16) NOT NULL DEFAULT 'own_sip'") && $allMigrated;
+    $allMigrated = voxi_ensure_column($pdo, 'users', 'monthly_subscription_byn', 'DECIMAL(10, 2) NOT NULL DEFAULT 0.00') && $allMigrated;
+    $allMigrated = voxi_ensure_column($pdo, 'users', 'credit_limit_byn', 'DECIMAL(10, 2) NOT NULL DEFAULT 100.00') && $allMigrated;
+    $allMigrated = voxi_ensure_column($pdo, 'users', 'billing_status', "VARCHAR(16) NOT NULL DEFAULT 'active'") && $allMigrated;
+    $allMigrated = voxi_ensure_column($pdo, 'users', 'consent_99z_accepted_at', 'DATETIME DEFAULT CURRENT_TIMESTAMP') && $allMigrated;
+    $allMigrated = voxi_ensure_column($pdo, 'users', 'reset_token_hash', 'VARCHAR(64) DEFAULT NULL') && $allMigrated;
+    $allMigrated = voxi_ensure_column($pdo, 'users', 'reset_token_expires_at', 'DATETIME DEFAULT NULL') && $allMigrated;
+    $allMigrated = voxi_ensure_column($pdo, 'payment_orders', 'invoice_id', 'CHAR(36) DEFAULT NULL') && $allMigrated;
+    $allMigrated = voxi_ensure_column($pdo, 'payment_orders', 'order_kind', "VARCHAR(24) NOT NULL DEFAULT 'invoice_payment'") && $allMigrated;
 
-    @file_put_contents($markerFile, (string)time());
+    if ($allMigrated) {
+        @file_put_contents($markerFile, (string)time());
+    }
 }
 
 function voxi_get_pdo(array $cfg): PDO
