@@ -1034,7 +1034,9 @@ export const LeadsTab: React.FC<LeadsTabProps> = ({
                       <Clock className="w-3.5 h-3.5 text-[#525252] shrink-0" />
                       <span>
                         {log.bookedSlot
-                          ? `${log.bookedSlot.date || 'Ближайшая дата'}, ${log.bookedSlot.time}`
+                          ? log.bookedSlot.time && !(log.bookedSlot.date || '').includes(log.bookedSlot.time)
+                            ? `${log.bookedSlot.date || 'Ближайшая дата'}, ${log.bookedSlot.time}`
+                            : log.bookedSlot.date || log.bookedSlot.time || 'Ближайшая дата'
                           : log.capturedData?.preferredDate || 'Уточняется'}
                       </span>
                     </span>

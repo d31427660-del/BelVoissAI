@@ -92,6 +92,38 @@ async function runTests() {
   assert(mockLog?.callerFollowUpSent === true, 'Зафиксирована отправка SMS клиенту (callerFollowUpSent)');
   assert(mockLog?.bookedSlot?.isRealtimeChecked === true, 'Зафиксирован проверенный слот бронирования');
   assert(mockLog?.bookedSlot?.time === '18:30', 'Время слота зафиксировано как 18:30');
+  assert(mockLog?.bookedSlot?.date === 'Завтра', `Дата слота не дублирует время: "${mockLog?.bookedSlot?.date}"`);
+
+  // 5. CUSTOM PRICE LIST & BOOKED SERVICE EXTRACTION TEST
+  console.log('\n4. Тестирование подстановки цены и услуги из прайс-листа компании:');
+  const customPriceLog = createCallLogFromDialogue({
+    niche: 'auto_service',
+    companyName: 'АвтоПлюс Минск',
+    address: 'ул. Тимирязева, 121',
+    pricingAndServices: '1. Замена масла и фильтров: 65 BYN\n2. Комплексный шиномонтаж R17: 90 BYN',
+    durationSeconds: 45,
+    messages: [
+      { speaker: 'assistant', text: 'Здравствуйте! АвтоПлюс Минск, Максим.', time: '00:01' },
+      { speaker: 'user', text: 'Сколько стоит замена моторного масла и фильтра?', time: '00:05' },
+      { speaker: 'assistant', text: 'Замена масла и фильтров стоит 65 белорусских рублей.', time: '00:08' },
+      {
+        speaker: 'user',
+        text: 'Запишите меня на завтра в 15:00 на замену масла, меня зовут Алексей, телефон +375297778899',
+        time: '00:15',
+      },
+      { speaker: 'assistant', text: 'Отлично, Алексей! Зафиксировал запись на завтра в 15:00.', time: '00:19' },
+    ],
+  });
+
+  assert(customPriceLog?.dealValueByn === 65, `Сумма заказа взята из прайс-листа компании (65 BYN вместо 280): ${customPriceLog?.dealValueByn}`);
+  assert(
+    customPriceLog?.capturedData?.service === 'Замена масла и фильтров',
+    `Название услуги взято из прайс-листа ("${customPriceLog?.capturedData?.service}")`
+  );
+  assert(
+    customPriceLog?.bookedSlot?.date === 'Завтра' && customPriceLog?.bookedSlot?.time === '15:00',
+    `Дата и время слота разделены без дубля ("${customPriceLog?.bookedSlot?.date}", "${customPriceLog?.bookedSlot?.time}")`
+  );
 
   console.log(`\n========================================`);
   console.log(`ИТОГИ ТЕСТА: Пройдено ${passed}, Ошибок ${failed}`);

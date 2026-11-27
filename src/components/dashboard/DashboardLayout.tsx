@@ -77,7 +77,42 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
   const [isAgentDirty, setIsAgentDirty] = useState(false);
 
   const testerDialogRef = useRef<HTMLDialogElement>(null);
+  const mobileMenuOpenBtnRef = useRef<HTMLButtonElement>(null);
+  const mobileMenuCloseBtnRef = useRef<HTMLButtonElement>(null);
   const pressedOutsideTesterRef = useRef(false);
+
+  const closeMobileDrawer = (restoreFocus = false) => {
+    setIsMobileMenuOpen(false);
+    if (restoreFocus) {
+      window.requestAnimationFrame(() => {
+        mobileMenuOpenBtnRef.current?.focus({ preventScroll: true });
+      });
+    }
+  };
+
+  // Handle Escape key & initial focus for mobile drawer (Modern Web Guidance: navigation-drawer)
+  useEffect(() => {
+    if (!isMobileMenuOpen) return;
+    mobileMenuCloseBtnRef.current?.focus({ preventScroll: true });
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.stopPropagation();
+        closeMobileDrawer(true);
+      }
+    };
+    const mq = window.matchMedia('(min-width: 1024px)');
+    const handleViewportChange = (e: MediaQueryListEvent) => {
+      if (e.matches) setIsMobileMenuOpen(false);
+    };
+
+    document.addEventListener('keydown', handleKeyDown);
+    mq.addEventListener('change', handleViewportChange);
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown);
+      mq.removeEventListener('change', handleViewportChange);
+    };
+  }, [isMobileMenuOpen]);
 
   useEffect(() => {
     if (initialSelectedPackage) {
@@ -285,15 +320,19 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
 
   return (
     <div className="min-h-screen bg-white text-black flex font-sans selection:bg-black selection:text-white relative">
-      {/* 1. Compact Left Sidebar */}
+      {/* 1. Compact Left Sidebar / Mobile Modal Drawer */}
       <aside
+        id="dashboard-sidebar"
+        role={isMobileMenuOpen ? 'dialog' : undefined}
+        aria-modal={isMobileMenuOpen ? true : undefined}
+        aria-label={isMobileMenuOpen ? 'Меню личного кабинета' : undefined}
         className={`
-          fixed inset-y-0 left-0 z-50 w-[252px] shrink-0 bg-white border-r border-black/[0.08] flex flex-col justify-between transition-transform duration-200 ease-in-out
+          fixed inset-y-0 left-0 z-50 w-[min(272px,calc(100dvw-24px))] lg:w-[260px] shrink-0 bg-white border-r border-black/[0.08] flex flex-col justify-between transition-transform duration-200 ease-in-out
           lg:sticky lg:top-0 lg:h-screen lg:translate-x-0
           ${isMobileMenuOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full lg:shadow-none'}
         `}
       >
-        <div className="p-4 space-y-4 overflow-y-auto voxi-scroll">
+        <div className="px-5 py-4 space-y-4 overflow-y-auto voxi-scroll">
           {/* Workspace Brand */}
           <div className="flex items-center justify-between pb-3.5 border-b border-black/[0.08]">
             <button
@@ -330,8 +369,9 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
             </button>
 
             <button
+              ref={mobileMenuCloseBtnRef}
               type="button"
-              onClick={() => setIsMobileMenuOpen(false)}
+              onClick={() => closeMobileDrawer(true)}
               aria-label="Закрыть меню"
               className="lg:hidden w-9 h-9 rounded-full flex items-center justify-center text-[#737373] hover:text-black hover:bg-[#F5F5F5] cursor-pointer"
             >
@@ -370,7 +410,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
         </div>
 
         {/* Bottom Sidebar: Compact Balance + Support + Account */}
-        <div className="p-4 border-t border-black/[0.08] space-y-3 bg-white">
+        <div className="px-5 py-4 border-t border-black/[0.08] space-y-3 bg-white">
           <div className="p-3.5 rounded-[16px] bg-[#0A0A0A] text-white space-y-2.5">
             <div className="flex items-center justify-between gap-2 text-[11.5px]">
               <span className="text-white/65">Баланс</span>
@@ -465,21 +505,27 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
       {/* Backdrop overlay for mobile drawer */}
       {isMobileMenuOpen && (
         <div
-          onClick={() => setIsMobileMenuOpen(false)}
+          onClick={() => closeMobileDrawer(true)}
           aria-hidden="true"
           className="fixed inset-0 bg-black/40 backdrop-blur-xs z-40 lg:hidden"
         />
       )}
 
       {/* 2. Main Content Canvas */}
-      <div className="flex-1 flex flex-col min-w-0 relative z-10 bg-white">
+      <div
+        {...(isMobileMenuOpen ? { inert: true } : {})}
+        className="flex-1 flex flex-col min-w-0 relative z-10 bg-white"
+      >
         {/* Compact Sticky Topbar (zero duplicate widgets on desktop) */}
         <header className="h-[56px] sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-black/[0.08] px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
             <button
+              ref={mobileMenuOpenBtnRef}
               type="button"
               onClick={() => setIsMobileMenuOpen(true)}
               aria-label="Открыть меню аккаунта и поддержки"
+              aria-expanded={isMobileMenuOpen}
+              aria-controls="dashboard-sidebar"
               className="lg:hidden w-9 h-9 -ml-1 rounded-full flex items-center justify-center text-black hover:bg-[#F5F5F5] cursor-pointer shrink-0"
             >
               <Menu className="w-5 h-5" />
@@ -548,7 +594,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
         )}
 
         {/* Tab Body */}
-        <div className="flex-1 px-4 py-5 pb-24 sm:px-6 lg:px-10 lg:py-7 lg:pb-12 max-w-[1060px] mx-auto w-full">
+        <div className="flex-1 px-4 py-5 pb-36 sm:px-6 lg:px-10 lg:py-7 lg:pb-16 max-w-[1060px] mx-auto w-full">
           {activeTab === 'overview' && (
             <SimpleOverviewTab
               user={user}
@@ -625,6 +671,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
 
       {/* 3. Mobile Bottom Tab Bar (<lg) for 1-thumb switching */}
       <nav
+        {...(isMobileMenuOpen ? { inert: true } : {})}
         aria-label="Быстрая навигация по разделам"
         className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-black/[0.08] voxi-safe-bottom"
       >

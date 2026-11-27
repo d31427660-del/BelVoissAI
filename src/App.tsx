@@ -751,14 +751,34 @@ export function App() {
                 setUser(loggedInUser);
                 if (loggedInUser.companyName && loggedInUser.companyName !== agent.companyName) {
                   const voiceLabel = agent.voice === 'maxim' ? 'Максим' : 'Анна';
-                  const prevCompany = agent.companyName;
+                  const wasDemoBase = isMockCompanyOrTest(agent.companyName);
+                  const cleanCompany = loggedInUser.companyName;
                   const updated: AgentConfig = {
                     ...agent,
-                    companyName: loggedInUser.companyName,
-                    name: `${voiceLabel} — ${loggedInUser.companyName}`,
-                    firstMessage: prevCompany
-                      ? agent.firstMessage.replace(prevCompany, loggedInUser.companyName)
-                      : agent.firstMessage,
+                    niche: wasDemoBase ? 'custom' : agent.niche,
+                    companyName: cleanCompany,
+                    name: `${voiceLabel} — ${cleanCompany}`,
+                    address: wasDemoBase && agent.address?.includes('Сурганова') ? '' : (agent.address || ''),
+                    phone:
+                      wasDemoBase && (agent.phone === '+375 (29) 112-44-55' || agent.phone === '+375 (29) 700-11-22')
+                        ? ''
+                        : (agent.phone || ''),
+                    pricingAndServices:
+                      wasDemoBase && agent.pricingAndServices?.includes('категории "B"')
+                        ? ''
+                        : (agent.pricingAndServices || ''),
+                    knowledgeBase:
+                      wasDemoBase && agent.knowledgeBase?.includes('Volkswagen Polo')
+                        ? ''
+                        : (agent.knowledgeBase || ''),
+                    firstMessage: adaptGreetingForVoice(
+                      wasDemoBase
+                        ? `Здравствуйте! Вас приветствует компания «${cleanCompany}». Меня зовут ${voiceLabel}. Разговор записывается в целях контроля качества. Чтобы переключиться на менеджера, скажите «соедините с менеджером». Чем могу вам помочь?`
+                        : agent.firstMessage,
+                      agent.voice,
+                      cleanCompany,
+                      agent.companyName
+                    ),
                   };
                   updated.systemPrompt = generateSystemPrompt(updated);
                   setAgent(updated);

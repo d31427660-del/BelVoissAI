@@ -717,7 +717,7 @@ export const PhoneTab: React.FC<PhoneTabProps> = ({
         <div
           role="region"
           aria-label="Несохранённые изменения"
-          className="sticky bottom-20 lg:bottom-4 z-20 p-3.5 sm:px-5 rounded-[18px] bg-[#0A0A0A] text-white shadow-xl border border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+          className="sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom,0px))] lg:bottom-4 z-20 p-3.5 sm:px-5 rounded-[18px] bg-[#0A0A0A] text-white shadow-xl border border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
         >
           <div className="flex items-center gap-2.5 text-[13px]">
             <span className="w-2 h-2 rounded-full bg-[#D8E738] shrink-0" />

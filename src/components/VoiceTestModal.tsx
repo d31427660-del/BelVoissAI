@@ -156,6 +156,8 @@ export const VoiceTestModal: React.FC<VoiceTestModalProps> = ({
       niche,
       companyName: tmpl.companyName,
       address: tmpl.address,
+      phone: tmpl.phone,
+      pricingAndServices: tmpl.pricingAndServices,
       durationSeconds: callDurationRef.current,
       messages: transcriptRef.current,
     });

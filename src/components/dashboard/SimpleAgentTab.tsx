@@ -148,10 +148,18 @@ export const SimpleAgentTab: React.FC<SimpleAgentTabProps> = ({
 
   const serializedCurrentPricing = useMemo(() => serializePricing(services), [services]);
 
+  const effectiveSystemPrompt = useMemo(() => {
+    if (isCustomPrompt && formData.systemPrompt?.trim()) {
+      return formData.systemPrompt;
+    }
+    return generateSystemPrompt({
+      ...formData,
+      pricingAndServices: serializedCurrentPricing
+    });
+  }, [formData, isCustomPrompt, serializedCurrentPricing]);
+
   const isDirty = useMemo(() => {
-    const bPrompt = isCustomPrompt
-      ? (formData.systemPrompt || '').trim()
-      : generateSystemPrompt({ ...formData, pricingAndServices: serializedCurrentPricing }).trim();
+    const bPrompt = effectiveSystemPrompt.trim();
     const savedPrompt = (baselineAgent.systemPrompt || generateSystemPrompt(baselineAgent)).trim();
 
     return (
@@ -166,23 +174,19 @@ export const SimpleAgentTab: React.FC<SimpleAgentTabProps> = ({
       serializedCurrentPricing.trim() !== serializePricing(parsePricing(baselineAgent.pricingAndServices)).trim() ||
       (isCustomPrompt && bPrompt !== savedPrompt)
     );
-  }, [baselineAgent, formData, isCustomPrompt, serializedCurrentPricing]);
+  }, [baselineAgent, effectiveSystemPrompt, formData, isCustomPrompt, serializedCurrentPricing]);
 
   useEffect(() => {
     if (!onDraftChange) return;
-    const nextPrompt =
-      isCustomPrompt && formData.systemPrompt?.trim()
-        ? formData.systemPrompt.trim()
-        : generateSystemPrompt({ ...formData, pricingAndServices: serializedCurrentPricing });
     onDraftChange(
       {
         ...formData,
         pricingAndServices: serializedCurrentPricing,
-        systemPrompt: nextPrompt
+        systemPrompt: effectiveSystemPrompt.trim()
       },
       isDirty
     );
-  }, [formData, isCustomPrompt, isDirty, onDraftChange, serializedCurrentPricing]);
+  }, [effectiveSystemPrompt, formData, isDirty, onDraftChange, serializedCurrentPricing]);
 
   const getVoiceDisplayName = (voice: VoiceId): string => {
     return voice === 'maxim' ? 'Максим' : 'Анна';
@@ -330,21 +334,27 @@ export const SimpleAgentTab: React.FC<SimpleAgentTabProps> = ({
   const handleGenerateAiPrompt = async () => {
     setIsGeneratingPrompt(true);
     setPromptGenStatus(null);
-    const result = await requestAiPromptImprovement(formData);
+    const currentSnapshot: AgentConfig = {
+      ...formData,
+      pricingAndServices: serializedCurrentPricing
+    };
+    const result = await requestAiPromptImprovement(currentSnapshot);
     setIsGeneratingPrompt(false);
 
     if (result?.systemPrompt) {
       setIsCustomPrompt(true);
       setFormData((prev) => ({
         ...prev,
+        pricingAndServices: serializedCurrentPricing,
         systemPrompt: result.systemPrompt
       }));
       setPromptGenStatus('Правила разговора улучшены нейросетью. Нажмите «Сохранить настройки», чтобы закрепить их.');
     } else {
-      const localPrompt = generateSystemPrompt(formData);
+      const localPrompt = generateSystemPrompt(currentSnapshot);
       setIsCustomPrompt(false);
       setFormData((prev) => ({
         ...prev,
+        pricingAndServices: serializedCurrentPricing,
         systemPrompt: localPrompt
       }));
       setPromptGenStatus('Сервер ИИ временно недоступен — правила пересобраны локально по вашему прайсу и графику.');
@@ -873,7 +883,7 @@ export const SimpleAgentTab: React.FC<SimpleAgentTabProps> = ({
             id="system-prompt"
             name="systemPrompt"
             rows={6}
-            value={formData.systemPrompt}
+            value={effectiveSystemPrompt}
             onChange={(e) => {
               setIsCustomPrompt(true);
               setFormData({ ...formData, systemPrompt: e.target.value });
@@ -895,7 +905,7 @@ export const SimpleAgentTab: React.FC<SimpleAgentTabProps> = ({
         <div
           role="region"
           aria-label="Несохранённые изменения"
-          className="sticky bottom-20 lg:bottom-4 z-20 p-3.5 sm:px-5 rounded-[18px] bg-[#0A0A0A] text-white shadow-xl border border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+          className="sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom,0px))] lg:bottom-4 z-20 p-3.5 sm:px-5 rounded-[18px] bg-[#0A0A0A] text-white shadow-xl border border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
         >
           <div className="flex items-center gap-2.5 text-[13px]">
             <span className="w-2 h-2 rounded-full bg-[#D8E738] shrink-0" />

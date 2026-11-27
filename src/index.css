@@ -84,6 +84,12 @@
   }
   html {
     scroll-padding-top: 96px;
+    scroll-padding-bottom: calc(9.5rem + env(safe-area-inset-bottom, 0px));
+  }
+  @media (min-width: 1024px) {
+    html {
+      scroll-padding-bottom: 6rem;
+    }
   }
   body {
     background-color: hsl(var(--background));

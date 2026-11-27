@@ -572,6 +572,96 @@ export async function requestAiPromptImprovement(
   }
 }
 
+interface ParsedPriceItem {
+  name: string;
+  price: number | null;
+}
+
+const SERVICE_MATCH_STOP_WORDS = new Set([
+  'запишите', 'записать', 'запись', 'забронируйте', 'бронируйте', 'меня', 'мне', 'нас', 'можно',
+  'хочу', 'нужно', 'надо', 'пожалуйста', 'завтра', 'сегодня', 'послезавтра', 'утром', 'вечером',
+  'днем', 'время', 'свободное', 'окно', 'сколько', 'стоит', 'стоят', 'стоимость', 'цена', 'цены',
+  'прайс', 'тариф', 'белорусских', 'рублей', 'рубля', 'рубль', 'руб', 'бел', 'byn', 'телефон',
+  'номер', 'зовут', 'имя', 'здравствуйте', 'добрый', 'день', 'вечер', 'утро', 'алло', 'ало',
+  'компания', 'услуга', 'услуги', 'подскажите', 'скажите', 'какая', 'какие', 'какой',
+]);
+
+function normalizeMatchTokens(text: string): string[] {
+  return (text.toLowerCase().replace(/ё/g, 'е').match(/[а-яa-z0-9]{3,}/g) || []).filter(
+    (w) => !SERVICE_MATCH_STOP_WORDS.has(w) && !/^\d+$/.test(w)
+  );
+}
+
+function tokensMatchStem(a: string, b: string): boolean {
+  if (a === b) return true;
+  if (a.length < 4 || b.length < 4) return false;
+  return a.slice(0, 4) === b.slice(0, 4);
+}
+
+function parseConfiguredPriceList(pricingRaw?: string): ParsedPriceItem[] {
+  if (!pricingRaw?.trim()) return [];
+  const items: ParsedPriceItem[] = [];
+  for (const rawLine of pricingRaw.split('\n')) {
+    const cleaned = rawLine.replace(/^\s*(?:[-•*]|\d+[.)])\s*/, '').trim();
+    if (
+      cleaned.length < 3 ||
+      cleaned.startsWith('Внесите перечень') ||
+      cleaned.startsWith('Способы оплаты:') ||
+      cleaned.startsWith('Условия оплаты:')
+    ) {
+      continue;
+    }
+    const priceMatch = cleaned.match(
+      /^(.*\S)\s*(?::|—|–|\s-\s)\s*(?:от\s*)?(\d+(?:[.,]\d+)?)\s*(?:BYN|бел\.?\s*руб[а-я.]*|руб[а-я.]*|р\.?)?\s*\.?\s*$/i
+    );
+    if (priceMatch) {
+      const parsedNum = parseFloat(priceMatch[2].replace(',', '.'));
+      items.push({
+        name: priceMatch[1].trim(),
+        price: Number.isFinite(parsedNum) ? parsedNum : null,
+      });
+      continue;
+    }
+    const trailingNumMatch = cleaned.match(
+      /^(.*\S)\s+(?:от\s*)?(\d+(?:[.,]\d+)?)\s*(?:BYN|бел\.?\s*руб[а-я.]*|руб[а-я.]*)\s*\.?\s*$/i
+    );
+    if (trailingNumMatch) {
+      const parsedNum = parseFloat(trailingNumMatch[2].replace(',', '.'));
+      items.push({
+        name: trailingNumMatch[1].replace(/[:—–-]\s*$/, '').trim(),
+        price: Number.isFinite(parsedNum) ? parsedNum : null,
+      });
+      continue;
+    }
+    items.push({ name: cleaned.replace(/\.$/, ''), price: null });
+  }
+  return items;
+}
+
+function extractSpokenBookedServicePhrase(bookingTurnText?: string): string | null {
+  if (!bookingTurnText) return null;
+  const regex = /\bна\s+([а-яёa-z0-9][а-яёa-z0-9\s"«»-]{2,55})/gi;
+  let m: RegExpExecArray | null;
+  while ((m = regex.exec(bookingTurnText)) !== null) {
+    const rawCandidate = m[1]
+      .replace(
+        /\s*(?:[,.!?;]|(?:\bна\s+)?(?:сегодня|завтра|послезавтра|понедельник|вторник|сред[ауе]|четверг|пятниц[ауе]|суббот[ауе]|воскресень[ея]|утром|вечером|днем|днём)|(?:\bв|\bк)\s+\d{1,2}[:.]\d{2}|\bменя\s+зовут|\bзовут\s+меня|\bмо[её]\s+имя|\bтелефон|\bномер).*$/i,
+        ''
+      )
+      .trim();
+    if (!rawCandidate || rawCandidate.length < 3) continue;
+    if (
+      /^(?:сегодня|завтра|послезавтра|понедельник|вторник|сред[ауе]|четверг|пятниц[ауе]|суббот[ауе]|воскресень[ея]|утро|вечер|день|выходн\w*|эт[уо]\s+недел\w*|недел\w*|имя\b|\d{1,2}(?:[:.]\d{2})?\b)/i.test(
+        rawCandidate
+      )
+    ) {
+      continue;
+    }
+    return rawCandidate[0].toUpperCase() + rawCandidate.slice(1);
+  }
+  return null;
+}
+
 /**
  * Converts a completed live voice/text test call into a structured CallLog entry
  * so the user immediately sees their test call in «Журнал звонков» and analytics.
@@ -582,11 +672,22 @@ export function createCallLogFromDialogue(params: {
   address?: string;
   phone?: string;
   transferPhone?: string;
+  pricingAndServices?: string;
   durationSeconds: number;
   messages: Array<{ speaker: 'assistant' | 'user'; text: string; time: string }>;
   callerNotification?: CallerNotificationConfig;
 }): CallLog | null {
-  const { niche, companyName, address, phone, transferPhone, durationSeconds, messages, callerNotification } = params;
+  const {
+    niche,
+    companyName,
+    address,
+    phone,
+    transferPhone,
+    pricingAndServices,
+    durationSeconds,
+    messages,
+    callerNotification,
+  } = params;
   const userMessages = messages.filter((m) => m.speaker === 'user');
   if (userMessages.length === 0) return null;
 
@@ -641,16 +742,22 @@ export function createCallLogFromDialogue(params: {
   };
   const matchedWeekday = weekdayMatch ? weekdayLabelMap[weekdayMatch[1].toLowerCase()] : undefined;
 
-  const preferredDate = combinedUserText.includes('сегодня')
-    ? `Сегодня${preferredTime ? `, ${preferredTime}` : ''}`
+  const preferredDateOnly = combinedUserText.includes('сегодня')
+    ? 'Сегодня'
     : combinedUserText.includes('послезавтра')
-    ? `Послезавтра${preferredTime ? `, ${preferredTime}` : ''}`
+    ? 'Послезавтра'
     : combinedUserText.includes('завтра')
-    ? `Завтра${preferredTime ? `, ${preferredTime}` : ''}`
+    ? 'Завтра'
     : matchedWeekday
-    ? `${matchedWeekday}${preferredTime ? `, ${preferredTime}` : ''}`
+    ? matchedWeekday
     : isLeadCaptured
-    ? `Ближайшее окно${preferredTime ? ` (${preferredTime})` : ''}`
+    ? 'Ближайшее окно'
+    : undefined;
+
+  const preferredDate = preferredDateOnly
+    ? preferredDateOnly === 'Ближайшее окно'
+      ? `Ближайшее окно${preferredTime ? ` (${preferredTime})` : ''}`
+      : `${preferredDateOnly}${preferredTime ? `, ${preferredTime}` : ''}`
     : undefined;
 
   const fullText = userMessages.map((m) => m.text).join(' ');
@@ -695,7 +802,64 @@ export function createCallLogFromDialogue(params: {
     ? `+375 (${phoneMatch[1]}) ${phoneMatch[2]}-${phoneMatch[3]}-${phoneMatch[4]}`
     : '+375 (29) 000-00-00 (Тест)';
 
-  const dealValueByn = isLeadCaptured ? tmpl.defaultAvgCheck : 0;
+  const substantiveQuestion =
+    userMessages.find((m) => !/^(?:алло|ало|здравствуйте|добрый\s+\w+|привет|меня\s+слышно)[.!?\s]*$/i.test(m.text.trim()))
+      ?.text || userMessages[0].text;
+
+  // Подбор реальной услуги и цены из прайс-листа компании (с приоритетом реплики записи)
+  const configuredPriceItems = parseConfiguredPriceList(pricingAndServices);
+  const bookingTurn = [...userMessages]
+    .reverse()
+    .find((m) => /(?:запиш|запис|бронир|забронир|хочу\s+на|можно\s+на|подъехать\s+на|приехать\s+на)/i.test(m.text));
+  const bookingTokens = bookingTurn ? normalizeMatchTokens(bookingTurn.text) : [];
+  const allUserTokens = normalizeMatchTokens(combinedUserText);
+  const assistantCombined = messages
+    .filter((m) => m.speaker === 'assistant')
+    .map((m) => m.text)
+    .join(' ');
+  const assistantTokens = normalizeMatchTokens(assistantCombined);
+
+  let matchedItem: ParsedPriceItem | null = null;
+  let bestScore = 0;
+  for (const item of configuredPriceItems) {
+    const itemTokens = normalizeMatchTokens(item.name);
+    if (itemTokens.length === 0) continue;
+    let score = 0;
+    for (const iTok of itemTokens) {
+      if (bookingTokens.some((bTok) => tokensMatchStem(iTok, bTok))) score += 4;
+      if (allUserTokens.some((uTok) => tokensMatchStem(iTok, uTok))) score += 2;
+      if (assistantTokens.some((aTok) => tokensMatchStem(iTok, aTok))) score += 1;
+    }
+    if (score > bestScore) {
+      bestScore = score;
+      matchedItem = item;
+    }
+  }
+
+  let quotedAssistantPrice: number | null = null;
+  const assistantPriceMatch = assistantCombined.match(
+    /(?:стоит|стоимость|цена|составит|обойдется|обойдётся|:\s*)\s*(?:от\s*|около\s*)?(\d+(?:[.,]\d+)?)\s*(?:BYN|белорусских\s+руб[а-я.]*|бел\.?\s*руб[а-я.]*|руб[а-я.]*)/i
+  );
+  if (assistantPriceMatch) {
+    const num = parseFloat(assistantPriceMatch[1].replace(',', '.'));
+    if (Number.isFinite(num) && num > 0) {
+      quotedAssistantPrice = num;
+    }
+  }
+
+  const singleConfiguredPrice =
+    configuredPriceItems.length === 1 && configuredPriceItems[0].price !== null
+      ? configuredPriceItems[0].price
+      : null;
+
+  const resolvedLeadPrice =
+    matchedItem?.price ?? quotedAssistantPrice ?? singleConfiguredPrice ?? tmpl.defaultAvgCheck;
+  const dealValueByn = isLeadCaptured ? resolvedLeadPrice : 0;
+
+  const spokenServicePhrase = extractSpokenBookedServicePhrase(bookingTurn?.text);
+  const resolvedServiceLabel =
+    matchedItem?.name || spokenServicePhrase || substantiveQuestion.slice(0, 70);
+
   const safeDuration = Math.max(durationSeconds, messages.length * 6);
   const mins = Math.floor(safeDuration / 60);
   const secs = String(safeDuration % 60).padStart(2, '0');
@@ -705,11 +869,6 @@ export function createCallLogFromDialogue(params: {
   const timestamp = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(
     now.getHours()
   )}:${pad(now.getMinutes())}`;
-
-  const substantiveQuestion =
-    userMessages.find((m) => !/^(?:алло|ало|здравствуйте|добрый\s+\w+|привет|меня\s+слышно)[.!?\s]*$/i.test(m.text.trim()))
-      ?.text || userMessages[0].text;
-  const firstQuestion = substantiveQuestion;
   const isNegative = /жалоб|плох|претензи|дорог|не надо|ужас|ошибк|верните|отмените|груб|хам/.test(combinedUserText);
   const isPositive = !isNegative && (isLeadCaptured || /спасибо|супер|отлично|запиш|подходит|договорились|буду|давайте|удобно|хорошо|благодар/.test(combinedUserText));
   const sentiment: 'positive' | 'neutral' | 'negative' = isNegative ? 'negative' : isPositive ? 'positive' : 'neutral';
@@ -759,8 +918,8 @@ export function createCallLogFromDialogue(params: {
     ? formatCallerTemplate(callerNotification?.template || '', {
         clientName: finalCallerName,
         companyName: companyName || tmpl.companyName,
-        service: firstQuestion.slice(0, 50),
-        date: preferredDate,
+        service: resolvedServiceLabel.slice(0, 50),
+        date: preferredDateOnly,
         time: preferredTime,
         address: address || tmpl.address,
         contactPhone: extractedPhone.replace(' (Тест)', '')
@@ -800,9 +959,9 @@ export function createCallLogFromDialogue(params: {
     callerFollowUpText,
     bookedSlot: isLeadCaptured
       ? {
-          date: preferredDate || 'Ближайшая дата',
+          date: preferredDateOnly || 'Ближайшая дата',
           time: preferredTime || '18:30',
-          service: firstQuestion.slice(0, 50),
+          service: resolvedServiceLabel.slice(0, 60),
           isRealtimeChecked: true,
         }
       : undefined,
@@ -816,7 +975,7 @@ export function createCallLogFromDialogue(params: {
     capturedData: {
       clientName: finalCallerName,
       phone: extractedPhone.replace(' (Тест)', ''),
-      service: firstQuestion.slice(0, 70),
+      service: resolvedServiceLabel.slice(0, 70),
       preferredDate,
       preferredTime,
       cityOrBranch: address || tmpl.address,

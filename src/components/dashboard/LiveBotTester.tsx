@@ -80,6 +80,7 @@ export const LiveBotTester: React.FC<LiveBotTesterProps> = ({ agent, onCallCompl
       address: liveAgent.address,
       phone: liveAgent.phone,
       transferPhone: liveAgent.phone,
+      pricingAndServices: liveAgent.pricingAndServices,
       durationSeconds: callDurationRef.current,
       messages: messagesRef.current,
       callerNotification: liveAgent.callerNotification,
