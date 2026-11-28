@@ -122,6 +122,15 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onExitToLanding }) => {
   const [clientTg, setClientTg] = useState<TelegramSettings>(DEFAULT_TELEGRAM_SETTINGS);
   const [clientWh, setClientWh] = useState<WebhookSettings>(DEFAULT_WEBHOOK_SETTINGS);
   const [clientCalls, setClientCalls] = useState<CallLog[]>([]);
+  const [actPreviewData, setActPreviewData] = useState<{
+    invoiceNumber: string;
+    clientName: string;
+    unp: string;
+    dateStr: string;
+    periodLabel: string;
+    minutes: number;
+    amountByn: number;
+  } | null>(null);
 
   const loadAdminData = React.useCallback(async () => {
     if (!adminToken) return;
@@ -299,13 +308,21 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onExitToLanding }) => {
     try {
       const bundle = await ispAdminGetClientWorkspace(adminToken, client.id);
       if (bundle) {
-        const loadedAgent = bundle.agent || {
+        const rawAgent = bundle.agent || {
           ...DEFAULT_AGENT_CONFIG,
           companyName: client.companyName,
           niche: client.niche,
           businessActivity: client.businessSphere || '',
           city: client.city || 'Минск',
           phone: client.phone || '',
+        };
+        const loadedAgent: AgentConfig = {
+          ...rawAgent,
+          businessActivity:
+            rawAgent.businessActivity?.trim() ||
+            bundle.user?.businessSphere ||
+            client.businessSphere ||
+            '',
         };
         if (!loadedAgent.systemPrompt?.trim()) {
           loadedAgent.systemPrompt = generateSystemPrompt(loadedAgent);
@@ -356,7 +373,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onExitToLanding }) => {
         userId: configuringClient.id,
       });
       if (res.success && res.assistantId) {
-        setClientAgent((prev) => ({ ...prev, vapiAssistantId: res.assistantId }));
+        const nextAgent: AgentConfig = { ...clientAgent, vapiAssistantId: res.assistantId };
+        setClientAgent(nextAgent);
+        setConfiguringClient((prev) =>
+          prev ? { ...prev, vapiAssistantId: res.assistantId } : null
+        );
+        await ispAdminSaveClientWorkspace(adminToken, configuringClient.id, { agent: nextAgent }).catch(() => {});
         await loadAdminData();
         showToast(res.message);
       } else {
@@ -421,7 +443,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onExitToLanding }) => {
     showToast('Счёт отмечен как оплаченный, линия клиента активна');
   };
 
-  const handleOpenCompletionAct = (tx: PlatformTransaction) => {
+  const buildAdminActHtml = (act: NonNullable<typeof actPreviewData>) => {
     const esc = (val: string) =>
       String(val || '')
         .replace(/&/g, '&amp;')
@@ -430,12 +452,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onExitToLanding }) => {
         .replace(/"/g, '&quot;')
         .replace(/'/g, '&#39;');
 
-    const safeClientName = esc(tx.clientName);
-    const safeUnp = esc(tx.unp);
-    const safeInvoice = esc(tx.invoiceNumber);
-    const safeDate = esc(tx.createdAt.split(',')[0] || new Date().toLocaleDateString('ru-RU'));
+    const safeClientName = esc(act.clientName);
+    const safeUnp = esc(act.unp);
+    const safeInvoice = esc(act.invoiceNumber);
+    const safeDate = esc(act.dateStr);
+    const safePeriod = esc(act.periodLabel);
 
-    const actHtml = `<!DOCTYPE html>
+    return `<!DOCTYPE html>
 <html lang="ru">
 <head>
 <meta charset="utf-8">
@@ -462,7 +485,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onExitToLanding }) => {
   <div class="meta">
     <p><strong>Исполнитель:</strong> Индивидуальный предприниматель Беляков Кирилл Олегович, УНП 193991846, 220045, Республика Беларусь, г. Минск, ул. Наполеона Орды, д. 11, кв. 58.</p>
     <p><strong>Заказчик:</strong> ${safeClientName}${safeUnp ? `, УНП ${safeUnp}` : ''}.</p>
-    <p><strong>Основание:</strong> Публичный договор (оферта) возмездного оказания услуг Voxi.by, счёт № ${safeInvoice}.</p>
+    <p><strong>Основание:</strong> Публичный договор (оферта) возмездного оказания услуг Voxi.by (${safePeriod}), счёт № ${safeInvoice}.</p>
   </div>
 
   <table class="act-table">
@@ -470,7 +493,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onExitToLanding }) => {
       <tr>
         <th style="width: 6%;">№</th>
         <th>Наименование оказанных услуг</th>
-        <th style="width: 10%;">Кол-во</th>
+        <th style="width: 12%;">Кол-во</th>
         <th style="width: 8%;">Ед.</th>
         <th style="width: 15%;">Цена (BYN)</th>
         <th style="width: 16%;">Сумма (BYN)</th>
@@ -479,44 +502,93 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onExitToLanding }) => {
     <tbody>
       <tr>
         <td class="text-center">1</td>
-        <td>Услуги доступа к облачному ИИ-перехватчику телефонных вызовов Voxi.by (${tx.minutesAdded} мин)</td>
-        <td class="text-center">${tx.minutesAdded}</td>
+        <td>Услуги доступа к облачному ИИ-перехватчику телефонных вызовов Voxi.by (${safePeriod})</td>
+        <td class="text-center">${act.minutes.toFixed(2)}</td>
         <td class="text-center">мин.</td>
         <td class="text-right">0.65</td>
-        <td class="text-right"><strong>${tx.amountByn.toFixed(2)}</strong></td>
+        <td class="text-right"><strong>${act.amountByn.toFixed(2)}</strong></td>
       </tr>
     </tbody>
   </table>
 
-  <p class="text-right"><strong>Итого оказано услуг на сумму: ${tx.amountByn.toFixed(2)} BYN (Без НДС в соответствии со ст. 113 НК РБ).</strong></p>
-  <p style="font-size: 9pt; color: #333;">Первичный учётный документ составлен единолично в соответствии с постановлением Министерства финансов Республики Беларусь № 13.</p>
+  <p class="text-right"><strong>Итого оказано услуг на сумму: ${act.amountByn.toFixed(2)} BYN (Без НДС согласно НК РБ).</strong></p>
+  <p style="font-size: 9pt; color: #333;">Первичный учётный документ составлен единолично в соответствии с постановлением Министерства финансов Республики Беларусь от 12.02.2018 № 13.</p>
 
   <table class="signs">
     <tr>
       <td>
         <strong>ИСПОЛНИТЕЛЬ:</strong><br>
         ИП Беляков Кирилл Олегович<br>
-        УНП 193991846<br><br>
-        _______________________ / К.О. Беляков /
+        УНП 193991846
       </td>
       <td>
         <strong>ЗАКАЗЧИК:</strong><br>
         ${safeClientName}<br>
-        ${safeUnp ? `УНП ${safeUnp}` : 'УНП: _______________'}<br><br>
-        _______________________ / ________________ /
+        ${safeUnp ? `УНП ${safeUnp}` : 'УНП: _______________'}
       </td>
     </tr>
   </table>
 </body>
 </html>`;
+  };
 
-    const printWin = window.open('', '_blank');
-    if (printWin) {
-      printWin.document.write(actHtml);
-      printWin.document.close();
-      printWin.focus();
+  const handleOpenCompletionAct = (tx: PlatformTransaction) => {
+    const mins = tx.minutesAdded > 0 ? tx.minutesAdded : +(tx.amountByn / 0.65).toFixed(2);
+    setActPreviewData({
+      invoiceNumber: tx.invoiceNumber,
+      clientName: tx.clientName,
+      unp: tx.unp || '',
+      dateStr: tx.createdAt.split(' ')[0] || new Date().toLocaleDateString('ru-RU'),
+      periodLabel: `по счёту ${tx.invoiceNumber}`,
+      minutes: mins,
+      amountByn: tx.amountByn,
+    });
+  };
+
+  const handleOpenInvoiceAct = (inv: PlatformMonthlyInvoice) => {
+    const matchedClient = clients.find((c) => c.id === inv.userId);
+    setActPreviewData({
+      invoiceNumber: inv.invoiceNumber,
+      clientName: inv.companyName,
+      unp: matchedClient?.unp || '',
+      dateStr: inv.paidAt?.split(' ')[0] || inv.issuedAt || new Date().toLocaleDateString('ru-RU'),
+      periodLabel: `за период ${inv.periodYm}`,
+      minutes: inv.billableMinutes,
+      amountByn: inv.totalAmountByn,
+    });
+  };
+
+  const handlePrintAdminAct = (act: NonNullable<typeof actPreviewData>) => {
+    const html = buildAdminActHtml(act);
+    const iframe = document.createElement('iframe');
+    iframe.style.position = 'fixed';
+    iframe.style.right = '0';
+    iframe.style.bottom = '0';
+    iframe.style.width = '0';
+    iframe.style.height = '0';
+    iframe.style.border = '0';
+    document.body.appendChild(iframe);
+    const doc = iframe.contentWindow?.document;
+    if (doc) {
+      doc.open();
+      doc.write(html);
+      doc.close();
+      iframe.contentWindow?.focus();
+      iframe.contentWindow?.print();
     }
-    showToast(`Акт выполненных работ ${tx.invoiceNumber} сформирован`);
+    window.setTimeout(() => iframe.remove(), 1500);
+  };
+
+  const handleDownloadAdminAct = (act: NonNullable<typeof actPreviewData>) => {
+    const blob = new Blob([buildAdminActHtml(act)], { type: 'text/html;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Act-${act.invoiceNumber}.html`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
   };
 
   const totalRevenueByn = transactions
@@ -1040,6 +1112,40 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onExitToLanding }) => {
               {/* TAB 2: CLIENTS */}
               {activeTab === 'clients' && (
                 <div className="space-y-5">
+                  {leadRequests.filter((lr) => lr.status !== 'converted').length > 0 && (
+                    <div className="p-4 rounded-2xl bg-slate-900 border border-emerald-500/30 shadow-xl space-y-2.5">
+                      <div className="text-xs font-bold text-emerald-300 uppercase tracking-wider">
+                        🔥 Входящие заявки с сайта ({leadRequests.filter((lr) => lr.status !== 'converted').length})
+                      </div>
+                      <div className="divide-y divide-slate-800">
+                        {leadRequests
+                          .filter((lr) => lr.status !== 'converted')
+                          .slice(0, 5)
+                          .map((lr) => (
+                            <div
+                              key={lr.id}
+                              className="py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
+                            >
+                              <div>
+                                <span className="font-semibold text-white">{lr.contactName}</span>{' '}
+                                <span className="text-emerald-300">• {lr.businessSphere}</span>
+                                <div className="text-slate-400 font-mono text-[11px]">
+                                  {lr.ownerPhone} {lr.unp ? `• УНП ${lr.unp}` : ''} • {lr.createdAt}
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => openCreateFromLead(lr)}
+                                className="px-3.5 py-1.5 rounded-full bg-emerald-400 hover:bg-emerald-300 text-black font-semibold text-xs cursor-pointer shrink-0 self-start sm:self-auto"
+                              >
+                                Создать аккаунт →
+                              </button>
+                            </div>
+                          ))}
+                      </div>
+                    </div>
+                  )}
+
                   <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
                     <div>
                       <h2 className="text-base font-bold text-white">Управление клиентами под ключ</h2>
@@ -1253,15 +1359,27 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onExitToLanding }) => {
                                   </span>
                                 </td>
                                 <td className="px-4 py-3.5 text-right">
-                                  {inv.status !== 'paid' && (
-                                    <button
-                                      type="button"
-                                      onClick={() => handleMarkInvoicePaid(inv.id)}
-                                      className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-medium transition-colors cursor-pointer"
-                                    >
-                                      Отметить оплаченным
-                                    </button>
-                                  )}
+                                  <div className="inline-flex items-center gap-1.5 justify-end">
+                                    {inv.totalAmountByn > 0 && (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleOpenInvoiceAct(inv)}
+                                        className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-blue-300 text-[11px] font-medium transition-colors cursor-pointer inline-flex items-center gap-1"
+                                      >
+                                        <DocumentTextIcon size={13} />
+                                        <span>Акт (PDF)</span>
+                                      </button>
+                                    )}
+                                    {inv.status !== 'paid' && (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleMarkInvoicePaid(inv.id)}
+                                        className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-medium transition-colors cursor-pointer"
+                                      >
+                                        Отметить оплаченным
+                                      </button>
+                                    )}
+                                  </div>
                                 </td>
                               </tr>
                             ))
@@ -1659,6 +1777,118 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onExitToLanding }) => {
                 </div>
               </form>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* Modal 3: In-Page Printable Completion Act Preview (no popup blockers) */}
+      {actPreviewData && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Акт сдачи-приёмки оказанных услуг"
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div className="bg-white text-black rounded-[22px] max-w-2xl w-full shadow-2xl overflow-hidden">
+            <div className="px-6 py-4 border-b border-black/[0.08] flex items-center justify-between gap-3">
+              <div>
+                <div className="font-mono text-[10px] uppercase tracking-wider text-zinc-500">
+                  ПЕРВИЧНЫЙ УЧЁТНЫЙ ДОКУМЕНТ · МИНФИН РБ № 13
+                </div>
+                <h3 className="font-bold text-black text-base mt-0.5">
+                  Акт сдачи-приёмки оказанных услуг № {actPreviewData.invoiceNumber}
+                </h3>
+              </div>
+              <button
+                type="button"
+                aria-label="Закрыть акт"
+                onClick={() => setActPreviewData(null)}
+                className="text-zinc-500 hover:text-black cursor-pointer p-1.5"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="p-6 space-y-4 text-xs text-zinc-900 leading-relaxed max-h-[65vh] overflow-y-auto">
+              <div className="text-center border-b border-zinc-200 pb-3">
+                <div className="font-bold uppercase text-sm">
+                  АКТ сдачи-приёмки оказанных услуг № {actPreviewData.invoiceNumber}
+                </div>
+                <div className="text-zinc-500 mt-0.5">
+                  г. Минск • Дата составления: {actPreviewData.dateStr} г.
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <p>
+                  <strong>Исполнитель:</strong> Индивидуальный предприниматель Беляков Кирилл Олегович, УНП 193991846, 220045, Республика Беларусь, г. Минск, ул. Наполеона Орды, д. 11, кв. 58.
+                </p>
+                <p>
+                  <strong>Заказчик:</strong> {actPreviewData.clientName}
+                  {actPreviewData.unp ? `, УНП ${actPreviewData.unp}` : ''}.
+                </p>
+                <p>
+                  <strong>Основание:</strong> Публичный договор (оферта) возмездного оказания услуг Voxi.by ({actPreviewData.periodLabel}).
+                </p>
+              </div>
+
+              <div className="rounded-xl border border-zinc-300 overflow-hidden">
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead className="bg-zinc-100 border-b border-zinc-300">
+                    <tr>
+                      <th className="p-2.5 font-semibold">Наименование услуги</th>
+                      <th className="p-2.5 text-right font-semibold">Минуты</th>
+                      <th className="p-2.5 text-right font-semibold">Тариф</th>
+                      <th className="p-2.5 text-right font-semibold">Сумма (BYN)</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td className="p-2.5">
+                        Услуги доступа к облачному ИИ-перехватчику телефонных вызовов Voxi.by ({actPreviewData.periodLabel})
+                      </td>
+                      <td className="p-2.5 text-right font-mono">{actPreviewData.minutes.toFixed(2)} мин</td>
+                      <td className="p-2.5 text-right font-mono">0.65</td>
+                      <td className="p-2.5 text-right font-mono font-bold">{actPreviewData.amountByn.toFixed(2)}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="text-right font-bold text-sm">
+                Итого оказано услуг: {actPreviewData.amountByn.toFixed(2)} BYN (Без НДС согласно НК РБ)
+              </div>
+
+              <p className="text-[11px] text-zinc-600 bg-zinc-100 p-3 rounded-xl">
+                Первичный учётный документ составлен единолично в соответствии с постановлением Министерства финансов Республики Беларусь от 12.02.2018 № 13.
+              </p>
+            </div>
+
+            <div className="px-6 py-4 border-t border-zinc-200 bg-zinc-50 flex flex-wrap items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => handleDownloadAdminAct(actPreviewData)}
+                className="px-4 py-2 rounded-full bg-white hover:bg-zinc-200 border border-zinc-300 text-black text-xs font-semibold cursor-pointer"
+              >
+                Скачать акт (.html)
+              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => handlePrintAdminAct(actPreviewData)}
+                  className="px-5 py-2 rounded-full bg-black hover:bg-zinc-800 text-white text-xs font-semibold cursor-pointer"
+                >
+                  Печать / Сохранить PDF
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActPreviewData(null)}
+                  className="px-4 py-2 rounded-full bg-white border border-zinc-300 text-zinc-600 hover:text-black text-xs font-medium cursor-pointer"
+                >
+                  Закрыть
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       )}

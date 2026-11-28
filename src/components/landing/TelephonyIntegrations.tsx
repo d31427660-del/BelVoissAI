@@ -43,7 +43,7 @@ export const TelephonyIntegrations: React.FC = () => {
               <span className="font-mono text-[10px] sm:text-[11px] font-normal uppercase tracking-[0.09em] leading-[1.35] text-black pb-2 sm:pb-3">
                 ВАШ СУЩЕСТВУЮЩИЙ НОМЕР
                 <br />
-                ПОДКЛЮЧЕНИЕ ОТ 0 BYN
+                ПОДКЛЮЧЕНИЕ ПОД КЛЮЧ — 0 BYN
               </span>
             </div>
           </ScrollReveal>
@@ -123,7 +123,7 @@ export const TelephonyIntegrations: React.FC = () => {
                 ВАРИАНТ 01 · ОБЫЧНАЯ SIM-КАРТА ИЛИ ГОРОДСКОЙ
               </span>{' '}
               <span className="font-mono text-[10.5px] font-semibold px-2.5 py-0.5 rounded-full bg-white border border-black/[0.1] text-black">
-                15 BYN / МЕС
+                0 BYN / МЕС
               </span>
             </div>
             <h3 className="font-display text-[20px] font-bold tracking-[-0.025em] text-black">

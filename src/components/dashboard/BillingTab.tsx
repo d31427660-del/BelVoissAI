@@ -1,10 +1,11 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   WalletMoneyIcon,
   Card2Icon as CreditCardIcon,
   ShieldCheckIcon,
   DocumentTextIcon,
   CheckCircleIcon,
+  CloseCircleIcon,
 } from '@solar-icons/react/bold-duotone';
 import { MonthlyInvoice, SipSettings, UserSession } from '../../types';
 
@@ -37,6 +38,18 @@ export const BillingTab: React.FC<BillingTabProps> = ({ user }) => {
   const [paymentMethod, setPaymentMethod] = useState<'card' | 'erip'>('card');
   const [isProcessing, setIsProcessing] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [selectedActInvoice, setSelectedActInvoice] = useState<MonthlyInvoice | null>(null);
+  const actDialogRef = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    const dialog = actDialogRef.current;
+    if (!dialog) return;
+    if (selectedActInvoice) {
+      if (!dialog.open) dialog.showModal();
+    } else if (dialog.open) {
+      dialog.close();
+    }
+  }, [selectedActInvoice]);
 
   const activeAmountByn = defaultTargetInvoice
     ? defaultTargetInvoice.remainingDueByn
@@ -88,7 +101,7 @@ export const BillingTab: React.FC<BillingTabProps> = ({ user }) => {
     }
   };
 
-  const handlePrintAct = (inv: MonthlyInvoice) => {
+  const buildActHtml = (inv: MonthlyInvoice): string => {
     const esc = (val: string) =>
       String(val || '')
         .replace(/&/g, '&amp;')
@@ -101,7 +114,7 @@ export const BillingTab: React.FC<BillingTabProps> = ({ user }) => {
     const invNum = esc(inv.invoiceNumber);
     const dateStr = esc(inv.paidAt?.split(' ')[0] || inv.issuedAt || new Date().toLocaleDateString('ru-RU'));
 
-    const actHtml = `<!DOCTYPE html>
+    return `<!DOCTYPE html>
 <html lang="ru">
 <head>
 <meta charset="utf-8">
@@ -157,13 +170,45 @@ export const BillingTab: React.FC<BillingTabProps> = ({ user }) => {
   </table>
 </body>
 </html>`;
+  };
 
-    const win = window.open('', '_blank');
-    if (win) {
-      win.document.write(actHtml);
-      win.document.close();
-      win.focus();
+  const handlePrintAct = (inv: MonthlyInvoice) => {
+    setSelectedActInvoice(inv);
+  };
+
+  const handlePrintActViaIframe = (inv: MonthlyInvoice) => {
+    const html = buildActHtml(inv);
+    const iframe = document.createElement('iframe');
+    iframe.style.position = 'fixed';
+    iframe.style.right = '0';
+    iframe.style.bottom = '0';
+    iframe.style.width = '0';
+    iframe.style.height = '0';
+    iframe.style.border = '0';
+    document.body.appendChild(iframe);
+    const doc = iframe.contentWindow?.document;
+    if (doc) {
+      doc.open();
+      doc.write(html);
+      doc.close();
+      iframe.contentWindow?.focus();
+      iframe.contentWindow?.print();
     }
+    window.setTimeout(() => {
+      iframe.remove();
+    }, 1500);
+  };
+
+  const handleDownloadActHtml = (inv: MonthlyInvoice) => {
+    const blob = new Blob([buildActHtml(inv)], { type: 'text/html;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Act-${inv.invoiceNumber}.html`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
   };
 
   return (
@@ -455,6 +500,126 @@ export const BillingTab: React.FC<BillingTabProps> = ({ user }) => {
           </div>
         </section>
       )}
+
+      {/* Native In-Page Printable Completion Act Modal (no popup blockers) */}
+      <dialog
+        ref={actDialogRef}
+        {...({ closedby: 'any' } as React.DialogHTMLAttributes<HTMLDialogElement>)}
+        aria-labelledby="client-act-modal-title"
+        onClose={() => setSelectedActInvoice(null)}
+        className="w-[calc(100%-1.5rem)] max-w-2xl rounded-[22px] bg-white border border-black/[0.12] shadow-2xl p-0 text-black backdrop:bg-black/65 backdrop:backdrop-blur-sm m-auto"
+      >
+        {selectedActInvoice && (
+          <div>
+            <div className="px-6 py-4 border-b border-black/[0.08] flex items-center justify-between gap-3">
+              <div>
+                <div className="font-mono text-[10.5px] uppercase tracking-wider text-[#737373]">
+                  ПЕРВИЧНЫЙ УЧЁТНЫЙ ДОКУМЕНТ · ПОСТАНОВЛЕНИЕ МИНФИНА РБ № 13
+                </div>
+                <h2 id="client-act-modal-title" className="font-display text-base sm:text-lg font-bold text-black">
+                  Акт сдачи-приёмки оказанных услуг № {selectedActInvoice.invoiceNumber}
+                </h2>
+              </div>
+              <button
+                type="button"
+                aria-label="Закрыть акт"
+                onClick={() => setSelectedActInvoice(null)}
+                className="w-9 h-9 rounded-full bg-[#F5F5F5] hover:bg-black hover:text-white text-[#525252] flex items-center justify-center cursor-pointer transition-colors"
+              >
+                <CloseCircleIcon size={18} />
+              </button>
+            </div>
+
+            <div className="p-6 space-y-4 text-[13px] text-[#171717] leading-relaxed max-h-[68vh] overflow-y-auto">
+              <div className="text-center border-b border-black/[0.08] pb-3">
+                <div className="font-bold uppercase text-sm">
+                  АКТ сдачи-приёмки оказанных услуг № {selectedActInvoice.invoiceNumber}
+                </div>
+                <div className="text-[12px] text-[#525252] mt-0.5">
+                  г. Минск • Дата составления:{' '}
+                  {selectedActInvoice.paidAt?.split(' ')[0] ||
+                    selectedActInvoice.issuedAt ||
+                    new Date().toLocaleDateString('ru-RU')}{' '}
+                  г.
+                </div>
+              </div>
+
+              <div className="space-y-1.5 text-[12.5px]">
+                <p>
+                  <strong>Исполнитель:</strong> Индивидуальный предприниматель Беляков Кирилл Олегович, УНП 193991846, Республика Беларусь, 220045, г. Минск, ул. Наполеона Орды, д. 11, кв. 58.
+                </p>
+                <p>
+                  <strong>Заказчик:</strong> {user.companyName || 'Заказчик'}
+                  {user.unp ? `, УНП ${user.unp}` : ''}.
+                </p>
+                <p>
+                  <strong>Основание:</strong> Публичный договор (оферта) возмездного оказания услуг Voxi.by за период{' '}
+                  {selectedActInvoice.periodYm}.
+                </p>
+              </div>
+
+              <div className="overflow-x-auto rounded-[12px] border border-black/15">
+                <table className="w-full text-left text-[12px] border-collapse">
+                  <thead className="bg-[#F5F5F5] border-b border-black/15">
+                    <tr>
+                      <th className="p-2.5 font-semibold">Наименование услуги</th>
+                      <th className="p-2.5 text-right font-semibold">Минуты</th>
+                      <th className="p-2.5 text-right font-semibold">Тариф</th>
+                      <th className="p-2.5 text-right font-semibold">Сумма (BYN)</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td className="p-2.5">
+                        Услуги доступа к облачному ИИ-перехватчику телефонных вызовов Voxi.by ({selectedActInvoice.periodYm})
+                      </td>
+                      <td className="p-2.5 text-right font-mono">{selectedActInvoice.billableMinutes.toFixed(2)} мин</td>
+                      <td className="p-2.5 text-right font-mono">{FIXED_RATE_BYN.toFixed(2)}</td>
+                      <td className="p-2.5 text-right font-mono font-bold">
+                        {selectedActInvoice.totalAmountByn.toFixed(2)}
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="text-right font-bold text-[13.5px]">
+                Итого оказано услуг: {selectedActInvoice.totalAmountByn.toFixed(2)} BYN (Без НДС согласно НК РБ)
+              </div>
+
+              <p className="text-[11.5px] text-[#525252] bg-[#F5F5F5] p-3 rounded-[12px]">
+                Первичный учётный документ составлен единолично в соответствии с постановлением Министерства финансов Республики Беларусь от 12.02.2018 № 13.
+              </p>
+            </div>
+
+            <div className="px-6 py-4 border-t border-black/[0.08] bg-[#F5F5F5] flex flex-wrap items-center justify-between gap-2.5">
+              <button
+                type="button"
+                onClick={() => handleDownloadActHtml(selectedActInvoice)}
+                className="min-h-[40px] px-4 rounded-full bg-white hover:bg-[#EBEBEB] border border-black/[0.12] text-black text-xs font-semibold cursor-pointer"
+              >
+                Скачать акт (.html)
+              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => handlePrintActViaIframe(selectedActInvoice)}
+                  className="min-h-[40px] px-5 rounded-full bg-black hover:bg-[#222222] text-white text-xs font-semibold cursor-pointer"
+                >
+                  Печать / Сохранить PDF
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedActInvoice(null)}
+                  className="min-h-[40px] px-4 rounded-full bg-white border border-black/[0.1] text-[#525252] hover:text-black text-xs font-medium cursor-pointer"
+                >
+                  Закрыть
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </dialog>
     </div>
   );
 };

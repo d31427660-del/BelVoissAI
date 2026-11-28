@@ -34,9 +34,13 @@ const WHITE_INPUT_CLASS =
 const nativeSwitchAttr = { switch: '' } as React.InputHTMLAttributes<HTMLInputElement>;
 
 function buildBaselineSip(sipSettings: SipSettings, agent: AgentConfig, resolvedOwnSip: boolean): SipSettings {
+  const fallbackAssigned =
+    sipSettings.assignedDid ||
+    (sipSettings as SipSettings & { assignedPlatformNumber?: string }).assignedPlatformNumber ||
+    '';
   return {
     ...sipSettings,
-    assignedDid: sipSettings.assignedDid || '',
+    assignedDid: fallbackAssigned,
     byoSipMode: resolvedOwnSip,
     fallbackEnabled: sipSettings.fallbackEnabled ?? true,
     fallbackPhone: sipSettings.fallbackPhone || agent.phone || '',
@@ -197,7 +201,7 @@ export const PhoneTab: React.FC<PhoneTabProps> = ({
                 localSip.byoSipMode ? 'bg-[#6BFF91] text-black' : 'bg-[#D8E738] text-black'
               }`}
             >
-              {localSip.byoSipMode ? 'Свой SIP · 0 BYN/мес' : 'А1 ВАТС · 15 BYN/мес'}
+              {localSip.byoSipMode ? 'Свой SIP · 0 BYN/мес' : 'Переадресация А1 ВАТС · 0 BYN/мес'}
             </span>
           </div>
           <p className="text-[13px] text-[#525252] mt-1">
@@ -272,13 +276,13 @@ export const PhoneTab: React.FC<PhoneTabProps> = ({
               className="visually-hidden"
             />
             <div className="flex items-center justify-between mb-1.5 gap-2">
-              <span className="font-display text-[14.5px] font-bold">Аренда номера Voxi (А1 ВАТС)</span>
+              <span className="font-display text-[14.5px] font-bold">Переадресация на шлюз Voxi (А1 ВАТС)</span>
               <span
                 className={`text-[10.5px] px-2.5 py-0.5 rounded-full font-mono font-bold whitespace-nowrap shrink-0 ${
                   !localSip.byoSipMode ? 'bg-[#D8E738] text-black' : 'bg-white text-black border border-black/[0.08]'
                 }`}
               >
-                15 BYN/мес
+                0 BYN/мес
               </span>
             </div>
             <p className={`text-[12px] leading-relaxed ${!localSip.byoSipMode ? 'text-white/70' : 'text-[#525252]'}`}>

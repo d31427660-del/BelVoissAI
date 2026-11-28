@@ -90,6 +90,9 @@ export const Footer: React.FC<FooterProps> = ({
     if (activeDocModal) {
       if (!dialog.open) {
         dialog.showModal();
+      } else if (!dialog.matches(':modal')) {
+        dialog.close();
+        dialog.showModal();
       }
     } else if (dialog.open) {
       dialog.close();
@@ -107,12 +110,14 @@ export const Footer: React.FC<FooterProps> = ({
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDialogElement>) => {
+    if ('closedBy' in HTMLDialogElement.prototype) return;
     const dialog = dialogRef.current;
     if (!dialog) return;
     pressedOutsideRef.current = isPointerOutside(e, dialog);
   };
 
   const handlePointerUp = (e: React.PointerEvent<HTMLDialogElement>) => {
+    if ('closedBy' in HTMLDialogElement.prototype) return;
     const dialog = dialogRef.current;
     if (!dialog) return;
     if (pressedOutsideRef.current && isPointerOutside(e, dialog)) {
@@ -217,6 +222,7 @@ export const Footer: React.FC<FooterProps> = ({
       {/* Native Accessible Legal / SLA Modal Dialog */}
       <dialog
         ref={dialogRef}
+        {...({ closedby: 'any' } as React.DialogHTMLAttributes<HTMLDialogElement>)}
         aria-labelledby="legal-modal-title"
         onCancel={handleCancel}
         onClose={closeDocModal}

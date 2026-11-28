@@ -34,7 +34,7 @@ function parsePricing(raw: string): ServiceItem[] {
   return lines.map((line, idx) => {
     const cleaned = line.replace(/^\d+[\.\)]\s*/, '').trim();
     const match = cleaned.match(
-      /^(.*\S)\s*(?::|—|–|\s-\s)\s*(\d+(?:[.,]\d+)?)\s*(?:BYN|бел\.?\s*руб[а-я.]*|руб[а-я.]*|р\.?)?\s*\.?\s*$/i
+      /^(.*\S)\s*(?::|—|–|\s-\s)\s*(?:от\s+)?(\d+(?:[.,]\d+)?)\s*(?:BYN|бел\.?\s*руб[а-я.]*|руб[а-я.]*|р\.?)?\s*\.?\s*$/i
     );
     if (match) {
       return {

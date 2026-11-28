@@ -395,7 +395,7 @@ export const SimpleOverviewTab: React.FC<SimpleOverviewTabProps> = ({
                     </span>
                   )}
                   <span className="font-mono text-[11px] text-[#737373] tabular-nums">
-                    {call.timestamp.split(' ')[1] || call.timestamp}
+                    {/^\d{4}-\d{2}-\d{2}\s+(.+)$/.exec(call.timestamp)?.[1] || call.timestamp}
                   </span>
                 </div>
               </div>

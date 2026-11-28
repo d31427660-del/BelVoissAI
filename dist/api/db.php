@@ -24,6 +24,7 @@ function voxi_load_workspace_bundle(PDO $pdo, array $userRow): array
             'id' => (string)$agentRow['id'],
             'name' => (string)$agentRow['name'],
             'niche' => (string)$agentRow['niche'],
+            'businessActivity' => (string)($extra['businessActivity'] ?? ($userRow['business_sphere'] ?? '')),
             'voice' => (string)$agentRow['voice'],
             'speechRate' => (float)$agentRow['speech_rate'],
             'formality' => (string)$agentRow['formality'],
@@ -760,10 +761,10 @@ if ($action === 'admin_update_client_billing') {
         voxi_json(['ok' => false, 'error' => 'Не указан ID клиента'], 400);
     }
 
-    $creditLimit = max(10.0, round((float)($body['creditLimitByn'] ?? 100.0), 2));
-    $ratePerMinute = max(0.10, round((float)($body['ratePerMinute'] ?? 0.45), 2));
-    $rentalMode = ((string)($body['numberRentalMode'] ?? 'rental')) === 'own_sip' ? 'own_sip' : 'rental';
-    $subFee = $rentalMode === 'own_sip' ? 0.00 : 15.00;
+    $creditLimit = VOXI_FIXED_CREDIT_LIMIT_BYN;
+    $ratePerMinute = VOXI_FIXED_RATE_PER_MINUTE;
+    $rentalMode = ((string)($body['numberRentalMode'] ?? 'own_sip')) === 'own_sip' ? 'own_sip' : 'rental';
+    $subFee = VOXI_FIXED_SUBSCRIPTION_BYN;
     $billingStatus = in_array(($body['billingStatus'] ?? 'active'), ['active', 'grace', 'suspended'], true)
         ? (string)$body['billingStatus']
         : 'active';
@@ -987,6 +988,7 @@ if ($action === 'admin_create_client') {
         ]);
 
         $defaultSip = [
+            'assignedDid' => '',
             'provider' => 'mts',
             'sipServer' => 'sip.mts.by:5060',
             'sipLogin' => '',
