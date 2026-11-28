@@ -373,7 +373,10 @@ try {
         // 1. Уведомление в Telegram клиента
         $tgBotToken = trim((string)($tgConfig['botToken'] ?? ($VOXI_CONFIG['telegram_bot_token'] ?? '')));
         $tgChatId = trim((string)($tgConfig['chatId'] ?? ''));
-        if (!empty($tgConfig['isEnabled']) && $tgBotToken !== '' && $tgChatId !== '') {
+        $tgAllowedByKind = ($status === 'lead_captured')
+            ? (($tgConfig['notifyOnLead'] ?? true) !== false)
+            : (($tgConfig['notifyOnMissed'] ?? true) !== false);
+        if (!empty($tgConfig['isEnabled']) && $tgAllowedByKind && $tgBotToken !== '' && $tgChatId !== '') {
             $whenStr = trim("{$preferredDate} {$preferredTime}") ?: 'Уточняется';
             $tgText = "📞 <b>Перехвачен звонок — " . htmlspecialchars($companyName, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . "</b>\n"
                     . "👤 Клиент: <b>" . htmlspecialchars($callerName, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . "</b>\n"
