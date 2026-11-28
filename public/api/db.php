@@ -341,21 +341,23 @@ if ($action === 'admin_data') {
             'name' => (string)$u['email'],
             'companyName' => (string)($u['company_name'] ?: 'Компания РБ'),
             'unp' => trim((string)($u['unp'] ?? '')),
-            'phone' => (string)($u['agent_phone'] ?: ($u['sip_caller_id'] ?: '+375 (29) 000-00-00')),
+            'ownerPhone' => trim((string)($u['owner_phone'] ?? '')),
+            'businessSphere' => trim((string)($u['business_sphere'] ?? '')),
+            'phone' => (string)($u['owner_phone'] ?: ($u['agent_phone'] ?: ($u['sip_caller_id'] ?: '+375 (29) 000-00-00'))),
             'email' => (string)$u['email'],
-            'niche' => (string)($u['niche'] ?: 'driving_school'),
+            'niche' => (string)($u['niche'] ?: 'auto_service'),
             'city' => (string)($u['agent_city'] ?: 'Минск'),
             'balanceMinutes' => round((float)($u['balance_minutes'] ?? 0), 2),
             'spentMinutesTotal' => round((float)($u['spent_minutes'] ?? 0), 2),
             'spentBynTotal' => round((float)($u['spent_total_byn'] ?? 0), 2),
-            'ratePerMinute' => round((float)($u['rate_per_minute'] ?? 0.45), 2),
-            'numberRentalMode' => ((string)($u['number_rental_mode'] ?? 'rental')) === 'own_sip' ? 'own_sip' : 'rental',
-            'monthlySubscriptionByn' => voxi_user_subscription_fee($u),
-            'creditLimitByn' => round((float)($u['credit_limit_byn'] ?? 100.00), 2),
+            'ratePerMinute' => VOXI_FIXED_RATE_PER_MINUTE,
+            'numberRentalMode' => 'own_sip',
+            'monthlySubscriptionByn' => 0.00,
+            'creditLimitByn' => VOXI_FIXED_CREDIT_LIMIT_BYN,
             'billingStatus' => (string)($u['billing_status'] ?? 'active'),
             'unpaidDebtByn' => $debtByUser[$uid] ?? 0.0,
             'currentMonthMinutes' => is_array($curInv) ? round((float)$curInv['billable_minutes'], 2) : 0.0,
-            'currentMonthAmountByn' => is_array($curInv) ? round((float)$curInv['total_amount_byn'], 2) : voxi_user_subscription_fee($u),
+            'currentMonthAmountByn' => is_array($curInv) ? round((float)$curInv['total_amount_byn'], 2) : 0.0,
             'sipProvider' => in_array(($u['sip_provider'] ?? ''), ['mts', 'a1', 'beltelecom', 'life'], true)
                 ? (string)$u['sip_provider']
                 : 'a1',
@@ -372,9 +374,9 @@ if ($action === 'admin_data') {
         ];
     }
 
-    // 2. Реальные платежи (исключая бесплатные стартовые бонусы 0 BYN, но включая абонплату 15 BYN за номер)
+    // 2. Реальные платежи с УНП компаний
     $stmtTx = $pdo->query(
-        "SELECT t.*, u.company_name, u.email
+        "SELECT t.*, u.company_name, u.email, u.unp
          FROM minute_transactions t
          INNER JOIN users u ON u.id = t.user_id
          WHERE t.type IN ('topup', 'invoice_payment', 'early_payment', 'admin_refill')
@@ -402,7 +404,7 @@ if ($action === 'admin_data') {
             'id' => (string)$tx['id'],
             'clientId' => $txUid,
             'clientName' => (string)($tx['company_name'] ?: $tx['email']),
-            'unp' => '',
+            'unp' => trim((string)($tx['unp'] ?? '')),
             'amountByn' => round((float)($tx['amount_byn'] ?? 0), 2),
             'minutesAdded' => round((float)($tx['minutes'] ?? 0), 1),
             'paymentMethod' => $mappedMethod,
@@ -482,6 +484,27 @@ if ($action === 'admin_data') {
         ];
     }
 
+    // 5. Заявки на подключение под ключ с лендинга
+    $leadRequests = [];
+    try {
+        $stmtLeads = $pdo->query('SELECT * FROM lead_requests ORDER BY created_at DESC LIMIT 50');
+        $leadRows = $stmtLeads ? $stmtLeads->fetchAll() : [];
+        foreach ($leadRows as $lr) {
+            $leadRequests[] = [
+                'id' => (string)$lr['id'],
+                'contactName' => (string)$lr['contact_name'],
+                'companyName' => (string)($lr['company_name'] ?? ''),
+                'ownerPhone' => (string)$lr['owner_phone'],
+                'businessSphere' => (string)$lr['business_sphere'],
+                'unp' => (string)($lr['unp'] ?? ''),
+                'status' => (string)($lr['status'] ?? 'new'),
+                'createdAt' => !empty($lr['created_at']) ? date('d.m.Y H:i', strtotime((string)$lr['created_at'])) : date('d.m.Y H:i'),
+            ];
+        }
+    } catch (Throwable) {
+        // ignore if table not yet migrated
+    }
+
     voxi_json([
         'ok' => true,
         'dbConnected' => true,
@@ -489,6 +512,7 @@ if ($action === 'admin_data') {
         'transactions' => $transactions,
         'telephonyLogs' => $telephonyLogs,
         'monthlyInvoices' => $monthlyInvoices,
+        'leadRequests' => $leadRequests,
     ]);
 }
 
@@ -776,106 +800,419 @@ if ($action === 'admin_update_client_billing') {
     voxi_json(['ok' => true]);
 }
 
-// --- POST ?action=signup ---
-if ($action === 'signup') {
-    voxi_enforce_rate_limit('signup', 8, 60);
-    $email = mb_strtolower(trim((string)($body['email'] ?? '')));
-    $password = (string)($body['password'] ?? '');
-    $companyName = trim((string)($body['companyName'] ?? ''));
-    if ($companyName === '') {
-        $companyName = 'Моя компания РБ';
-    }
-    $companyName = mb_substr($companyName, 0, 200);
+// --- POST ?action=submit_lead (Публичная заявка на подключение под ключ с лендинга) ---
+if ($action === 'submit_lead') {
+    voxi_enforce_rate_limit('submit_lead', 6, 60);
+    $contactName = mb_substr(trim((string)($body['contactName'] ?? '')), 0, 190);
+    $companyName = mb_substr(trim((string)($body['companyName'] ?? '')), 0, 220);
+    $phoneRaw = mb_substr(trim((string)($body['ownerPhone'] ?? '')), 0, 60);
+    $sphere = mb_substr(trim((string)($body['businessSphere'] ?? '')), 0, 190);
+    $unpRaw = trim((string)($body['unp'] ?? ''));
+    $unpDigits = preg_replace('/\D+/', '', $unpRaw) ?? '';
 
-    if ($email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
-        voxi_json(['ok' => false, 'error' => 'Пожалуйста, введите корректный адрес электронной почты'], 400);
+    if ($contactName === '') {
+        voxi_json(['ok' => false, 'error' => 'Пожалуйста, укажите имя и название компании'], 400);
     }
-    if (mb_strlen($password) < 6) {
-        voxi_json(['ok' => false, 'error' => 'Пароль должен содержать не менее 6 символов'], 400);
+    $phoneDigits = preg_replace('/\D+/', '', $phoneRaw) ?? '';
+    if (!preg_match('/^375(29|33|44|25|17|15|16|21|22|23)\d{7}$/', $phoneDigits)) {
+        voxi_json(['ok' => false, 'error' => 'Укажите корректный белорусский номер (+375 XX XXX-XX-XX)'], 400);
+    }
+    if ($sphere === '') {
+        voxi_json(['ok' => false, 'error' => 'Пожалуйста, выберите или укажите сферу бизнеса'], 400);
+    }
+    if ($unpDigits !== '' && strlen($unpDigits) !== 9) {
+        voxi_json(['ok' => false, 'error' => 'УНП в Республике Беларусь должен содержать ровно 9 цифр'], 400);
+    }
+
+    $leadId = voxi_uuid();
+    $formattedPhone = '+' . $phoneDigits;
+    try {
+        $pdo->prepare(
+            'INSERT INTO lead_requests (id, contact_name, company_name, owner_phone, business_sphere, unp, status, ip_address)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+        )->execute([
+            $leadId,
+            $contactName,
+            $companyName !== '' ? $companyName : $contactName,
+            $formattedPhone,
+            $sphere,
+            $unpDigits !== '' ? $unpDigits : null,
+            'new',
+            voxi_client_ip(),
+        ]);
+    } catch (Throwable $le) {
+        error_log('[voxi][submit_lead] DB save error: ' . $le->getMessage());
+    }
+
+    $safeName = htmlspecialchars($contactName, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+    $safeSphere = htmlspecialchars($sphere, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+    $safePhone = htmlspecialchars($formattedPhone, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+    $unpLine = $unpDigits !== '' ? "\n🧾 УНП: <code>{$unpDigits}</code>" : "\n🧾 УНП: <i>уточнить при подключении</i>";
+    $siteUrl = voxi_public_site_base_url();
+
+    @voxi_notify_admin_telegram(
+        "🔥 <b>Заявка на подключение под ключ (Voxi.by)</b>\n\n"
+        . "👤 Имя / Компания: <b>{$safeName}</b>\n"
+        . "📱 Телефон: <code>{$safePhone}</code>\n"
+        . "🏷 Сфера бизнеса: <b>{$safeSphere}</b>"
+        . $unpLine . "\n"
+        . "🕒 Время: <b>" . date('d.m.Y H:i') . "</b>\n\n"
+        . "👉 <a href=\"{$siteUrl}/#admin\">Создать клиента в #admin</a>"
+    );
+
+    voxi_json([
+        'ok' => true,
+        'leadId' => $leadId,
+        'message' => 'Заявка принята! Мы свяжемся с вами в ближайшее время и бесплатно настроим ИИ-перехватчик под ключ.',
+    ]);
+}
+
+// --- POST ?action=admin_create_client (Создание клиента под ключ в #admin) ---
+if ($action === 'admin_create_client') {
+    if (!voxi_verify_admin_request($VOXI_CONFIG, $body)) {
+        voxi_json(['ok' => false, 'error' => 'Требуется авторизация администратора'], 401);
+    }
+
+    $companyName = mb_substr(trim((string)($body['companyName'] ?? '')), 0, 200);
+    $unpDigits = preg_replace('/\D+/', '', (string)($body['unp'] ?? '')) ?? '';
+    $ownerPhoneRaw = trim((string)($body['ownerPhone'] ?? ''));
+    $ownerPhoneDigits = preg_replace('/\D+/', '', $ownerPhoneRaw) ?? '';
+    $businessSphere = mb_substr(trim((string)($body['businessSphere'] ?? 'СТО и автосервис')), 0, 190);
+    $niche = in_array(($body['niche'] ?? 'custom'), ['driving_school', 'auto_service', 'medical_clinic', 'beauty_salon', 'custom'], true)
+        ? (string)$body['niche']
+        : 'custom';
+    $city = mb_substr(trim((string)($body['city'] ?? 'Минск')), 0, 120) ?: 'Минск';
+    $email = mb_strtolower(trim((string)($body['email'] ?? '')));
+    $rawPassword = trim((string)($body['password'] ?? ''));
+    if ($rawPassword === '' || mb_strlen($rawPassword) < 6) {
+        $alphabet = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ23456789';
+        $rawPassword = '';
+        for ($i = 0; $i < 10; $i++) {
+            $rawPassword .= $alphabet[random_int(0, strlen($alphabet) - 1)];
+        }
+    }
+
+    if ($companyName === '') {
+        voxi_json(['ok' => false, 'error' => 'Укажите название организации или ИП'], 400);
+    }
+    if (strlen($unpDigits) !== 9) {
+        voxi_json(['ok' => false, 'error' => 'Укажите корректный 9-значный УНП организации или ИП РБ'], 400);
+    }
+    if (!preg_match('/^375(29|33|44|25|17|15|16|21|22|23)\d{7}$/', $ownerPhoneDigits)) {
+        voxi_json(['ok' => false, 'error' => 'Укажите корректный белорусский телефон руководителя (+375...) для SMS-уведомлений'], 400);
+    }
+    if ($email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        voxi_json(['ok' => false, 'error' => 'Укажите корректный Email клиента для входа в кабинет'], 400);
     }
 
     $chk = $pdo->prepare('SELECT id FROM users WHERE email = ? LIMIT 1');
     $chk->execute([$email]);
     if ($chk->fetch()) {
-        voxi_json([
-            'ok' => false,
-            'error' => 'Пользователь с таким email уже зарегистрирован. Пожалуйста, выполните вход',
-        ], 409);
+        voxi_json(['ok' => false, 'error' => 'Клиент с таким Email уже существует в базе'], 409);
     }
 
-    $userId = voxi_uuid();
-    $passwordHash = password_hash($password, PASSWORD_BCRYPT);
+    $newUserId = voxi_uuid();
+    $agentId = voxi_uuid();
+    $ownerPhoneE164 = '+' . $ownerPhoneDigits;
+    $passwordHash = password_hash($rawPassword, PASSWORD_BCRYPT);
+    $voice = ($niche === 'auto_service') ? 'maxim' : 'anna';
+    $voiceLabel = $voice === 'maxim' ? 'Максим' : 'Анна';
+    $firstMsg = "Здравствуйте! Вас приветствует компания «{$companyName}», голосовой ИИ-ассистент {$voiceLabel}. Разговор записывается в целях контроля качества. Чтобы переключиться на менеджера, скажите «соедините с менеджером». Чем могу вам помочь?";
+
+    $agentConfig = [
+        'id' => $agentId,
+        'name' => "{$voiceLabel} — {$companyName}",
+        'niche' => $niche,
+        'businessActivity' => $businessSphere,
+        'voice' => $voice,
+        'speechRate' => 1.0,
+        'formality' => 'friendly',
+        'companyName' => $companyName,
+        'city' => $city,
+        'address' => '',
+        'phone' => $ownerPhoneE164,
+        'workingHours' => 'Пн-Вс с 09:00 до 21:00',
+        'pricingAndServices' => '',
+        'knowledgeBase' => '',
+        'firstMessage' => $firstMsg,
+        'systemPrompt' => '',
+        'isActive' => true,
+    ];
 
     $pdo->beginTransaction();
     try {
-        $insUser = $pdo->prepare(
-            "INSERT INTO users (id, email, password_hash, company_name, niche, balance_minutes, rate_per_minute, spent_minutes, spent_total_byn, number_rental_mode, monthly_subscription_byn, consent_99z_accepted_at)
-             VALUES (?, ?, ?, ?, ?, 15.00, 0.45, 0.00, 0.00, 'own_sip', 0.00, NOW())"
-        );
-        $insUser->execute([$userId, $email, $passwordHash, $companyName, 'custom']);
-
-        $insTx = $pdo->prepare(
-            'INSERT INTO minute_transactions (id, user_id, type, minutes, amount_byn, payment_method, description)
-             VALUES (?, ?, ?, 15.00, 0.00, ?, ?)'
-        );
-        $insTx->execute([
-            voxi_uuid(),
-            $userId,
-            'gift',
-            'signup_bonus',
-            'Приветственные 15 минут при регистрации в Voxi.by',
+        $pdo->prepare(
+            "INSERT INTO users (
+               id, email, password_hash, company_name, unp, owner_phone, business_sphere, niche,
+               balance_minutes, rate_per_minute, spent_minutes, spent_total_byn,
+               number_rental_mode, monthly_subscription_byn, credit_limit_byn, billing_status, consent_99z_accepted_at
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0.00, ?, 0.00, 0.00, 'own_sip', 0.00, ?, 'active', NOW())"
+        )->execute([
+            $newUserId,
+            $email,
+            $passwordHash,
+            $companyName,
+            $unpDigits,
+            $ownerPhoneE164,
+            $businessSphere,
+            $niche,
+            VOXI_FIXED_RATE_PER_MINUTE,
+            VOXI_FIXED_CREDIT_LIMIT_BYN,
         ]);
 
+        $pdo->prepare(
+            'INSERT INTO assistants (
+               id, user_id, name, niche, voice, speech_rate, formality,
+               company_name, city, address, phone, working_hours,
+               pricing_and_services, knowledge_base, first_message, system_prompt,
+               config_json, is_active
+             ) VALUES (?, ?, ?, ?, ?, 1.00, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)'
+        )->execute([
+            $agentId,
+            $newUserId,
+            $agentConfig['name'],
+            $niche,
+            $voice,
+            'friendly',
+            $companyName,
+            $city,
+            '',
+            $ownerPhoneE164,
+            $agentConfig['workingHours'],
+            '',
+            '',
+            $firstMsg,
+            '',
+            json_encode($agentConfig, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+        ]);
+
+        $defaultSip = [
+            'provider' => 'mts',
+            'sipServer' => 'sip.mts.by:5060',
+            'sipLogin' => '',
+            'callerId' => $ownerPhoneE164,
+            'status' => 'disconnected',
+            'byoSipMode' => true,
+            'fallbackEnabled' => true,
+            'fallbackPhone' => $ownerPhoneE164,
+            'fallbackTrigger' => 'human_request',
+            'warmTransferEnabled' => true,
+            'transferPhone' => $ownerPhoneE164,
+            'transferTriggers' => ['human_request', 'conflict_or_complaint'],
+            'whisperMessage' => 'Перевод звонка от ИИ-администратора Voxi.by',
+            'sendTelegramSummaryOnTransfer' => true,
+            'piiMaskingEnabled' => true,
+            'recordingDisclaimerEnabled' => true,
+            'disclaimerText' => 'Разговор записывается в целях контроля качества.',
+        ];
+        $pdo->prepare(
+            'INSERT INTO integrations (id, user_id, sip_provider, sip_server, sip_caller_id, sip_status, sip_json)
+             VALUES (?, ?, ?, ?, ?, ?, ?)'
+        )->execute([
+            voxi_uuid(),
+            $newUserId,
+            'mts',
+            'sip.mts.by:5060',
+            $ownerPhoneE164,
+            'disconnected',
+            json_encode($defaultSip, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+        ]);
+
+        $stmtCreatedU = $pdo->prepare('SELECT * FROM users WHERE id = ? LIMIT 1');
+        $stmtCreatedU->execute([$newUserId]);
+        $uRow = $stmtCreatedU->fetch();
+        if (is_array($uRow)) {
+            voxi_get_or_create_open_invoice($pdo, $uRow);
+        }
+
         $pdo->commit();
-    } catch (Throwable $txErr) {
+    } catch (Throwable $ce) {
         if ($pdo->inTransaction()) {
             $pdo->rollBack();
         }
-        error_log('[voxi][db][signup] transaction failed: ' . $txErr->getMessage());
-        voxi_json([
-            'ok' => false,
-            'error' => 'Не удалось завершить регистрацию аккаунта. Пожалуйста, повторите попытку через пару секунд.',
-        ], 500);
+        error_log('[voxi][admin_create_client] ' . $ce->getMessage());
+        voxi_json(['ok' => false, 'error' => 'Ошибка создания клиента в БД'], 500);
     }
-
-    try {
-        voxi_issue_session($pdo, $userId);
-        $stmtUser = $pdo->prepare('SELECT * FROM users WHERE id = ? LIMIT 1');
-        $stmtUser->execute([$userId]);
-        $createdUser = $stmtUser->fetch();
-
-        $formattedCreatedUser = voxi_format_user_session($createdUser);
-        $formattedCreatedUser['billing'] = voxi_build_billing_summary($pdo, $createdUser);
-    } catch (Throwable $postErr) {
-        error_log('[voxi][db][signup] post-signup session/billing error: ' . $postErr->getMessage());
-        voxi_json([
-            'ok' => false,
-            'error' => 'Аккаунт создан, но возникла ошибка при открытии сессии. Пожалуйста, войдите по email и паролю.',
-        ], 500);
-    }
-
-    // Мгновенное уведомление создателю платформы в Telegram о новом клиенте
-    $safeEmail = htmlspecialchars($email, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
-    $safeCompany = htmlspecialchars($companyName, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
-    $nowStr = date('d.m.Y H:i:s');
-    $msgText = "🎉 <b>Новый пользователь на сайте Voxi.by!</b>\n\n"
-             . "🏢 Компания: <b>{$safeCompany}</b>\n"
-             . "📧 Email: <code>{$safeEmail}</code>\n"
-             . "🕒 Время: <b>{$nowStr}</b>\n"
-             . "🎁 Стартовый бонус: <b>15 минут</b> начислен\n"
-             . "🆔 ID: <code>{$userId}</code>\n\n"
-             . "👉 <a href=\"https://voxi.by/#admin\">Открыть панель администратора</a>";
-    @voxi_notify_admin_telegram($msgText);
 
     voxi_json([
         'ok' => true,
-        'user' => $formattedCreatedUser,
-        'agent' => null,
-        'sipSettings' => null,
-        'telegramSettings' => null,
-        'webhookSettings' => null,
-        'callLogs' => [],
+        'clientId' => $newUserId,
+        'email' => $email,
+        'password' => $rawPassword,
+        'companyName' => $companyName,
+        'unp' => $unpDigits,
+        'ownerPhone' => $ownerPhoneE164,
+        'businessSphere' => $businessSphere,
     ]);
+}
+
+// --- POST ?action=admin_get_client_workspace (Загрузка настроек бота клиента для #admin) ---
+if ($action === 'admin_get_client_workspace') {
+    if (!voxi_verify_admin_request($VOXI_CONFIG, $body)) {
+        voxi_json(['ok' => false, 'error' => 'Требуется авторизация администратора'], 401);
+    }
+    $targetClientId = trim((string)($body['clientId'] ?? ''));
+    if ($targetClientId === '') {
+        voxi_json(['ok' => false, 'error' => 'Не указан ID клиента'], 400);
+    }
+    $stmtU = $pdo->prepare('SELECT * FROM users WHERE id = ? LIMIT 1');
+    $stmtU->execute([$targetClientId]);
+    $targetUser = $stmtU->fetch();
+    if (!is_array($targetUser)) {
+        voxi_json(['ok' => false, 'error' => 'Клиент не найден'], 404);
+    }
+    $bundle = voxi_load_workspace_bundle($pdo, $targetUser);
+    voxi_json(array_merge(['ok' => true], $bundle));
+}
+
+// --- POST ?action=admin_save_client_workspace (Сохранение бота и интеграций клиента из #admin) ---
+if ($action === 'admin_save_client_workspace') {
+    if (!voxi_verify_admin_request($VOXI_CONFIG, $body)) {
+        voxi_json(['ok' => false, 'error' => 'Требуется авторизация администратора'], 401);
+    }
+    $targetClientId = trim((string)($body['clientId'] ?? ''));
+    if ($targetClientId === '') {
+        voxi_json(['ok' => false, 'error' => 'Не указан ID клиента'], 400);
+    }
+    $stmtU = $pdo->prepare('SELECT * FROM users WHERE id = ? LIMIT 1');
+    $stmtU->execute([$targetClientId]);
+    $targetUser = $stmtU->fetch();
+    if (!is_array($targetUser)) {
+        voxi_json(['ok' => false, 'error' => 'Клиент не найден'], 404);
+    }
+
+    if (isset($body['agent']) && is_array($body['agent'])) {
+        $agent = $body['agent'];
+        $stmtExisting = $pdo->prepare('SELECT id FROM assistants WHERE user_id = ? LIMIT 1');
+        $stmtExisting->execute([$targetClientId]);
+        $existingRow = $stmtExisting->fetch();
+        $agentId = (is_array($existingRow) && !empty($existingRow['id'])) ? (string)$existingRow['id'] : voxi_uuid();
+
+        $name = mb_substr(trim((string)($agent['name'] ?? 'Голосовой ассистент')), 0, 200);
+        $niche = mb_substr(trim((string)($agent['niche'] ?? 'auto_service')), 0, 64);
+        $businessActivity = mb_substr(trim((string)($agent['businessActivity'] ?? ($targetUser['business_sphere'] ?? ''))), 0, 190);
+        $voice = mb_substr(trim((string)($agent['voice'] ?? 'anna')), 0, 32);
+        $speechRate = max(0.7, min(1.3, (float)($agent['speechRate'] ?? 1.0)));
+        $formality = in_array(($agent['formality'] ?? ''), ['formal', 'friendly'], true) ? (string)$agent['formality'] : 'friendly';
+        $companyName = mb_substr(trim((string)($agent['companyName'] ?? $targetUser['company_name'])), 0, 200);
+        $city = mb_substr(trim((string)($agent['city'] ?? 'Минск')), 0, 120);
+        $address = mb_substr(trim((string)($agent['address'] ?? '')), 0, 250);
+        $phone = mb_substr(trim((string)($agent['phone'] ?? '')), 0, 64);
+        $workingHours = mb_substr(trim((string)($agent['workingHours'] ?? '')), 0, 250);
+        $pricing = (string)($agent['pricingAndServices'] ?? '');
+        $kb = (string)($agent['knowledgeBase'] ?? '');
+        $firstMsg = (string)($agent['firstMessage'] ?? '');
+        $sysPrompt = (string)($agent['systemPrompt'] ?? '');
+        $vapiId = !empty($agent['vapiAssistantId']) ? mb_substr((string)$agent['vapiAssistantId'], 0, 128) : null;
+        $isSuspended = ((string)($targetUser['billing_status'] ?? 'active')) === 'suspended';
+        $isActive = $isSuspended ? 0 : (!isset($agent['isActive']) || (bool)$agent['isActive'] ? 1 : 0);
+        $agent['id'] = $agentId;
+        $configJson = json_encode($agent, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+
+        if (is_array($existingRow)) {
+            $pdo->prepare(
+                'UPDATE assistants SET
+                   name = ?, niche = ?, voice = ?, speech_rate = ?, formality = ?,
+                   company_name = ?, city = ?, address = ?, phone = ?, working_hours = ?,
+                   pricing_and_services = ?, knowledge_base = ?, first_message = ?, system_prompt = ?,
+                   config_json = ?, vapi_assistant_id = ?, is_active = ?, updated_at = NOW()
+                 WHERE user_id = ?'
+            )->execute([
+                $name, $niche, $voice, $speechRate, $formality,
+                $companyName, $city, $address, $phone, $workingHours,
+                $pricing, $kb, $firstMsg, $sysPrompt,
+                $configJson, $vapiId, $isActive, $targetClientId,
+            ]);
+        } else {
+            $pdo->prepare(
+                'INSERT INTO assistants (
+                   id, user_id, name, niche, voice, speech_rate, formality,
+                   company_name, city, address, phone, working_hours,
+                   pricing_and_services, knowledge_base, first_message, system_prompt,
+                   config_json, vapi_assistant_id, is_active
+                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+            )->execute([
+                $agentId, $targetClientId, $name, $niche, $voice, $speechRate, $formality,
+                $companyName, $city, $address, $phone, $workingHours,
+                $pricing, $kb, $firstMsg, $sysPrompt,
+                $configJson, $vapiId, $isActive,
+            ]);
+        }
+
+        $pdo->prepare('UPDATE users SET company_name = ?, niche = ?, business_sphere = COALESCE(NULLIF(?, \'\'), business_sphere), updated_at = NOW() WHERE id = ?')
+            ->execute([$companyName, $niche, $businessActivity, $targetClientId]);
+    }
+
+    if (isset($body['sipSettings']) || isset($body['telegramSettings']) || isset($body['webhookSettings'])) {
+        $stmtCur = $pdo->prepare('SELECT * FROM integrations WHERE user_id = ? LIMIT 1');
+        $stmtCur->execute([$targetClientId]);
+        $existing = $stmtCur->fetch();
+
+        $sip = isset($body['sipSettings']) && is_array($body['sipSettings'])
+            ? $body['sipSettings']
+            : (is_array($existing) && !empty($existing['sip_json']) ? json_decode((string)$existing['sip_json'], true) : []);
+        $tg = isset($body['telegramSettings']) && is_array($body['telegramSettings'])
+            ? $body['telegramSettings']
+            : (is_array($existing) && !empty($existing['telegram_json']) ? json_decode((string)$existing['telegram_json'], true) : []);
+        $wh = isset($body['webhookSettings']) && is_array($body['webhookSettings'])
+            ? $body['webhookSettings']
+            : (is_array($existing) && !empty($existing['webhook_json']) ? json_decode((string)$existing['webhook_json'], true) : []);
+
+        $whUrl = trim(mb_substr((string)($wh['webhookUrl'] ?? ''), 0, 512));
+        if ($whUrl !== '') {
+            $ssrfErr = voxi_validate_webhook_safety($whUrl);
+            if ($ssrfErr !== null) {
+                voxi_json(['ok' => false, 'error' => $ssrfErr], 400);
+            }
+        }
+
+        $pdo->prepare(
+            'INSERT INTO integrations (
+               id, user_id, sip_provider, sip_server, sip_login, sip_caller_id, sip_status, sip_json,
+               telegram_chat_id, telegram_enabled, telegram_json,
+               webhook_url, webhook_enabled, webhook_json
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             ON DUPLICATE KEY UPDATE
+               sip_provider = VALUES(sip_provider),
+               sip_server = VALUES(sip_server),
+               sip_login = VALUES(sip_login),
+               sip_caller_id = VALUES(sip_caller_id),
+               sip_status = VALUES(sip_status),
+               sip_json = VALUES(sip_json),
+               telegram_chat_id = VALUES(telegram_chat_id),
+               telegram_enabled = VALUES(telegram_enabled),
+               telegram_json = VALUES(telegram_json),
+               webhook_url = VALUES(webhook_url),
+               webhook_enabled = VALUES(webhook_enabled),
+               webhook_json = VALUES(webhook_json),
+               updated_at = NOW()'
+        )->execute([
+            voxi_uuid(),
+            $targetClientId,
+            mb_substr((string)($sip['provider'] ?? 'mts'), 0, 64),
+            mb_substr((string)($sip['sipServer'] ?? 'sip.mts.by:5060'), 0, 191),
+            mb_substr((string)($sip['sipLogin'] ?? ''), 0, 191),
+            mb_substr((string)($sip['callerId'] ?? ''), 0, 64),
+            mb_substr((string)($sip['status'] ?? 'disconnected'), 0, 32),
+            json_encode($sip, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+            mb_substr((string)($tg['chatId'] ?? ''), 0, 128),
+            !empty($tg['isEnabled']) ? 1 : 0,
+            json_encode($tg, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+            $whUrl,
+            !empty($wh['isEnabled']) ? 1 : 0,
+            json_encode($wh, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+        ]);
+    }
+
+    voxi_json(['ok' => true, 'clientId' => $targetClientId]);
+}
+
+// --- POST ?action=signup (Публичная саморегистрация закрыта — подключение только под ключ) ---
+if ($action === 'signup') {
+    voxi_json([
+        'ok' => false,
+        'error' => 'Самостоятельная регистрация закрыта. Оставьте заявку на бесплатное подключение под ключ на главной странице Voxi.by — мы сами настроим ИИ-перехватчик и выдадим готовый доступ.',
+    ], 403);
 }
 
 // --- POST ?action=signin ---
@@ -992,8 +1329,23 @@ if (!$authUser) {
 }
 $userId = (string)$authUser['id'];
 
-// --- POST ?action=save_agent ---
+// --- POST ?action=toggle_my_bot (Единственный переключатель, доступный самому клиенту: пауза / запуск линии) ---
+if ($action === 'toggle_my_bot') {
+    $isSuspended = ((string)($authUser['billing_status'] ?? 'active')) === 'suspended';
+    if ($isSuspended) {
+        voxi_json(['ok' => false, 'error' => 'Линия приостановлена из-за достижения порога постоплаты 100 BYN. Пожалуйста, оплатите текущий счёт.'], 403);
+    }
+    $nextActive = !empty($body['isActive']) ? 1 : 0;
+    $pdo->prepare('UPDATE assistants SET is_active = ?, updated_at = NOW() WHERE user_id = ?')
+        ->execute([$nextActive, $userId]);
+    voxi_json(['ok' => true, 'isActive' => (bool)$nextActive]);
+}
+
+// --- POST ?action=save_agent (Доступно только мастер-администратору — защита от поломки промпта клиентом) ---
 if ($action === 'save_agent') {
+    if (!voxi_verify_admin_request($VOXI_CONFIG, $body)) {
+        voxi_json(['ok' => false, 'error' => 'Настройка промпта и сценария выполняется персональным инженером Voxi.by'], 403);
+    }
     $agent = isset($body['agent']) && is_array($body['agent']) ? $body['agent'] : [];
     if (empty($agent)) {
         voxi_json(['ok' => false, 'error' => 'Не переданы настройки ассистента'], 400);
@@ -1086,8 +1438,11 @@ if ($action === 'save_agent') {
     voxi_json(['ok' => true, 'agentId' => $agentId]);
 }
 
-// --- POST ?action=save_integrations ---
+// --- POST ?action=save_integrations (Доступно только мастер-администратору) ---
 if ($action === 'save_integrations') {
+    if (!voxi_verify_admin_request($VOXI_CONFIG, $body)) {
+        voxi_json(['ok' => false, 'error' => 'Настройка телефонии и интеграций выполняется администратором платформы'], 403);
+    }
     $stmtCur = $pdo->prepare('SELECT * FROM integrations WHERE user_id = ? LIMIT 1');
     $stmtCur->execute([$userId]);
     $existing = $stmtCur->fetch();

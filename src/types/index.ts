@@ -199,6 +199,7 @@ export interface MonthlyInvoice {
   totalAmountByn: number;
   remainingDueByn: number;
   status: 'open' | 'issued' | 'paid' | 'overdue';
+  payUrl?: string | null;
   issuedAt: string | null;
   dueDate: string | null;
   paidAt: string | null;
@@ -222,6 +223,9 @@ export interface UserSession {
   id: string;
   email: string;
   companyName: string;
+  unp?: string;
+  ownerPhone?: string;
+  businessSphere?: string;
   balanceMinutes: number;
   ratePerMinute: number;
   spentMinutes: number;

@@ -3,6 +3,8 @@ export interface PlatformClient {
   name: string;
   companyName: string;
   unp: string;
+  ownerPhone?: string;
+  businessSphere?: string;
   niche: 'driving_school' | 'auto_service' | 'medical_clinic' | 'beauty_salon' | 'custom';
   city: string;
   phone: string;
@@ -77,4 +79,15 @@ export interface PlatformMonthlyInvoice {
   issuedAt: string | null;
   dueDate: string | null;
   paidAt: string | null;
+}
+
+export interface LeadRequestItem {
+  id: string;
+  contactName: string;
+  companyName: string;
+  ownerPhone: string;
+  businessSphere: string;
+  unp: string;
+  status: string;
+  createdAt: string;
 }

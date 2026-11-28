@@ -11,16 +11,18 @@
 SET NAMES utf8mb4;
 SET time_zone = '+03:00';
 
--- 1. Пользователи и баланс минут
+-- 1. Пользователи и постоплатный биллинг (0 BYN/мес, 0.65 BYN/мин, порог 100 BYN)
 CREATE TABLE IF NOT EXISTS `users` (
   `id` CHAR(36) NOT NULL,
   `email` VARCHAR(191) NOT NULL,
   `password_hash` VARCHAR(255) NOT NULL,
   `company_name` VARCHAR(255) NOT NULL DEFAULT 'Моя компания РБ',
   `unp` VARCHAR(32) DEFAULT NULL,
-  `niche` VARCHAR(64) NOT NULL DEFAULT 'driving_school',
-  `balance_minutes` DECIMAL(10, 2) NOT NULL DEFAULT 15.00,
-  `rate_per_minute` DECIMAL(6, 2) NOT NULL DEFAULT 0.45,
+  `owner_phone` VARCHAR(64) DEFAULT NULL,
+  `business_sphere` VARCHAR(191) DEFAULT NULL,
+  `niche` VARCHAR(64) NOT NULL DEFAULT 'auto_service',
+  `balance_minutes` DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
+  `rate_per_minute` DECIMAL(6, 2) NOT NULL DEFAULT 0.65,
   `spent_minutes` DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
   `spent_total_byn` DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
   `number_rental_mode` VARCHAR(16) NOT NULL DEFAULT 'own_sip',
@@ -168,11 +170,11 @@ CREATE TABLE IF NOT EXISTS `monthly_invoices` (
   `invoice_number` VARCHAR(64) NOT NULL,
   `billable_minutes` DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
   `free_minutes_used` DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
-  `rate_per_minute` DECIMAL(6, 2) NOT NULL DEFAULT 0.45,
+  `rate_per_minute` DECIMAL(6, 2) NOT NULL DEFAULT 0.65,
   `minutes_amount_byn` DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
-  `subscription_fee_byn` DECIMAL(10, 2) NOT NULL DEFAULT 15.00,
+  `subscription_fee_byn` DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
   `paid_early_byn` DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
-  `total_amount_byn` DECIMAL(10, 2) NOT NULL DEFAULT 15.00,
+  `total_amount_byn` DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
   `status` VARCHAR(16) NOT NULL DEFAULT 'open',
   `issued_at` DATETIME DEFAULT NULL,
   `due_date` DATETIME DEFAULT NULL,
@@ -184,4 +186,19 @@ CREATE TABLE IF NOT EXISTS `monthly_invoices` (
   KEY `monthly_invoices_user_id_idx` (`user_id`),
   KEY `monthly_invoices_status_due_idx` (`status`, `due_date`),
   CONSTRAINT `fk_monthly_invoices_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 9. Заявки на подключение под ключ с лендинга
+CREATE TABLE IF NOT EXISTS `lead_requests` (
+  `id` CHAR(36) NOT NULL,
+  `contact_name` VARCHAR(191) NOT NULL,
+  `company_name` VARCHAR(255) DEFAULT NULL,
+  `owner_phone` VARCHAR(64) NOT NULL,
+  `business_sphere` VARCHAR(191) NOT NULL,
+  `unp` VARCHAR(32) DEFAULT NULL,
+  `status` VARCHAR(24) NOT NULL DEFAULT 'new',
+  `ip_address` VARCHAR(64) DEFAULT NULL,
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `lead_requests_created_idx` (`created_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

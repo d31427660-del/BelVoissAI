@@ -70,17 +70,25 @@ export const VOICE_PROFILES: Record<VoiceId, { name: string; gender: 'female' | 
 export async function syncWithVapiApi(
   apiKey: string,
   config: AgentConfig,
-  sipSettings?: Partial<SipSettings>
+  sipSettings?: Partial<SipSettings>,
+  options?: { adminToken?: string; userId?: string }
 ): Promise<{ success: boolean; assistantId?: string; webhookUrl?: string; message: string; payload?: unknown }> {
   try {
+    const adminToken = options?.adminToken || (typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('voxi_admin_token') || '' : '');
     const res = await fetch('/api/telephony', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+        ...(adminToken ? { 'X-Admin-Token': adminToken } : {}),
+      },
       body: JSON.stringify({
         action: 'sync_assistant',
         apiKey: apiKey?.trim() || '',
         config,
         sipSettings: sipSettings || {},
+        ...(adminToken ? { adminToken } : {}),
+        ...(options?.userId ? { userId: options.userId } : {}),
       }),
     });
     const data = await res.json().catch(() => null);
@@ -110,12 +118,18 @@ export async function testSipNode(params: {
   callerId: string;
 }): Promise<{ ok: boolean; message: string; latencyMs?: number }> {
   try {
+    const adminToken = typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('voxi_admin_token') || '' : '';
     const res = await fetch('/api/telephony', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+        ...(adminToken ? { 'X-Admin-Token': adminToken } : {}),
+      },
       body: JSON.stringify({
         action: 'test_sip',
         ...params,
+        ...(adminToken ? { adminToken } : {}),
       }),
     });
     const data = await res.json().catch(() => null);
@@ -134,12 +148,18 @@ export async function testFallbackPhone(params: {
   vapiApiKey?: string;
 }): Promise<{ ok: boolean; message: string }> {
   try {
+    const adminToken = typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('voxi_admin_token') || '' : '';
     const res = await fetch('/api/telephony', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+        ...(adminToken ? { 'X-Admin-Token': adminToken } : {}),
+      },
       body: JSON.stringify({
         action: 'test_fallback',
         ...params,
+        ...(adminToken ? { adminToken } : {}),
       }),
     });
     const data = await res.json().catch(() => null);
@@ -158,12 +178,18 @@ export async function sendTestTelegramCard(params: {
   companyName?: string;
 }): Promise<{ ok: boolean; message: string }> {
   try {
+    const adminToken = typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('voxi_admin_token') || '' : '';
     const res = await fetch('/api/telephony', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+        ...(adminToken ? { 'X-Admin-Token': adminToken } : {}),
+      },
       body: JSON.stringify({
         action: 'test_telegram',
         ...params,
+        ...(adminToken ? { adminToken } : {}),
       }),
     });
     const data = await res.json().catch(() => null);

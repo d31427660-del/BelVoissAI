@@ -9,23 +9,41 @@ if (strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET')) !== 'POST') {
     voxi_json(['error' => 'Method Not Allowed'], 405);
 }
 
-if (!voxi_is_db_configured($VOXI_CONFIG)) {
-    voxi_json(['ok' => false, 'error' => 'Сервис временно недоступен'], 503);
-}
-try {
-    $pdo = voxi_get_pdo($VOXI_CONFIG);
-    $authUser = voxi_find_authenticated_user($pdo);
-} catch (Throwable) {
-    voxi_json(['ok' => false, 'error' => 'Сервис временно недоступен'], 503);
-}
-if (!$authUser) {
-    voxi_json(['ok' => false, 'error' => 'Требуется авторизация в личном кабинете'], 401);
+$body = voxi_read_json_body();
+
+// Проверяем авторизацию: мастер-админ (#admin) ИЛИ авторизованная сессия клиента
+$isAdmin = false;
+$pin = trim((string)($VOXI_CONFIG['admin_master_pin'] ?? ''));
+$adminHeader = trim((string)($_SERVER['HTTP_X_ADMIN_TOKEN'] ?? ($body['adminToken'] ?? '')));
+if ($pin !== '' && $adminHeader !== '' && str_contains($adminHeader, '.')) {
+    [$expStr, $sig] = explode('.', $adminHeader, 2);
+    if (ctype_digit($expStr) && (int)$expStr >= time()) {
+        $secret = $pin . '|' . (string)($VOXI_CONFIG['db_pass'] ?? '') . '|voxi_master_admin_salt';
+        $expectedSig = hash_hmac('sha256', "voxi_admin_panel_session_v2|{$expStr}", $secret);
+        $isAdmin = hash_equals($expectedSig, $sig);
+    }
 }
 
-$body = voxi_read_json_body();
+$pdo = null;
+$authUser = null;
+if (voxi_is_db_configured($VOXI_CONFIG)) {
+    try {
+        $pdo = voxi_get_pdo($VOXI_CONFIG);
+        $authUser = voxi_find_authenticated_user($pdo);
+    } catch (Throwable) {
+        if (!$isAdmin) {
+            voxi_json(['ok' => false, 'error' => 'Сервис временно недоступен'], 503);
+        }
+    }
+}
+
+if (!$isAdmin && !$authUser) {
+    voxi_json(['ok' => false, 'error' => 'Требуется авторизация администратора или вход в кабинет'], 401);
+}
+
 $action = trim((string)($body['action'] ?? ''));
 
-// --- 1. Реальная отправка тестового сообщения в Telegram клиенту ---
+// --- 1. Отправка тестовой карточки в Telegram клиента ---
 if ($action === 'test_telegram') {
     voxi_enforce_rate_limit('test_telegram', 5, 60);
     $botToken = trim((string)($body['botToken'] ?? ''));
@@ -38,18 +56,18 @@ if ($action === 'test_telegram') {
     if ($botToken === '' || $chatId === '') {
         voxi_json([
             'ok' => false,
-            'error' => 'Укажите токен Telegram-бота (Bot Token) и ваш Chat ID для отправки тестовой карточки.',
+            'error' => 'Укажите токен Telegram-бота (Bot Token) и Chat ID для отправки тестовой карточки.',
         ], 400);
     }
 
-    $text = "🔔 <b>Тестовая карточка лида Voxi.by</b>\n"
+    $text = "🔔 <b>Тестовая карточка перехвата Voxi.by</b>\n"
           . "🏢 Компания: <b>" . htmlspecialchars($companyName, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . "</b>\n"
           . "👤 Клиент: Алексей (Тестовый вызов)\n"
           . "📞 Телефон: <code>+375 (29) 682-14-99</code>\n"
           . "🛠 Услуга: Консультация и запись\n"
           . "🕒 Желаемое время: Завтра в 18:30\n"
           . "💰 Оценка сделки: <b>120 BYN</b>\n\n"
-          . "✅ <i>Связь с вашим Telegram настроена! Сюда будут мгновенно приходить реальные заявки со звонков.</i>";
+          . "✅ <i>Связь с вашим Telegram настроена! Сюда будут за 1 секунду приходить спасённые заявки.</i>";
 
     $ch = curl_init("https://api.telegram.org/bot{$botToken}/sendMessage");
     curl_setopt_array($ch, [
@@ -87,11 +105,11 @@ if ($action === 'test_telegram') {
     $tgDesc = (string)($decoded['description'] ?? "HTTP {$httpCode}");
     voxi_json([
         'ok' => false,
-        'error' => "Ошибка Telegram API: {$tgDesc}. Проверьте правильность Bot Token, Chat ID и убедитесь, что вы нажали /start в боте.",
+        'error' => "Ошибка Telegram API: {$tgDesc}. Проверьте правильность Bot Token, Chat ID и убедитесь, что бот добавлен в чат.",
     ], 400);
 }
 
-// --- 2. Реальная сетевая и протокольная проверка SIP-узла ---
+// --- 2. Проверка доступности SIP-узла ---
 if ($action === 'test_sip') {
     voxi_enforce_rate_limit('test_sip', 5, 60);
     $sipServerRaw = trim((string)($body['sipServer'] ?? ''));
@@ -105,7 +123,6 @@ if ($action === 'test_sip') {
         ], 400);
     }
 
-    // Parse host:port — разрешаем только стандартные SIP-порты для защиты от порт-сканирования
     $host = $sipServerRaw;
     $port = 5060;
     if (str_contains($sipServerRaw, ':')) {
@@ -178,7 +195,6 @@ if ($action === 'test_sip') {
     }
     $resolvedIp = $ipv4Target ?? $resolvedIps[0];
 
-    // Probe TCP 5060/5061 or UDP 5060 reachability
     $errno = 0;
     $errstr = '';
     $sock = @fsockopen($resolvedIp, $port, $errno, $errstr, 2.5);
@@ -186,7 +202,6 @@ if ($action === 'test_sip') {
     if (is_resource($sock)) {
         fclose($sock);
     } else {
-        // Many SIP servers listen on UDP 5060 only; verify UDP socket + DNS RTT
         $udpSock = @fsockopen("udp://{$resolvedIp}", $port, $errno, $errstr, 2.0);
         $transport = 'UDP';
         if (is_resource($udpSock)) {
@@ -206,7 +221,7 @@ if ($action === 'test_sip') {
     ]);
 }
 
-// --- 3. Реальная проверка номера переадресации и синхронизация с Vapi ---
+// --- 3. Проверка резервного номера перевода звонка ---
 if ($action === 'test_fallback') {
     $fallbackPhoneRaw = trim((string)($body['fallbackPhone'] ?? ''));
     $digits = preg_replace('/\D+/', '', $fallbackPhoneRaw) ?? '';
@@ -253,8 +268,12 @@ if ($action === 'test_fallback') {
     ]);
 }
 
-// --- 4. Реальная серверная синхронизация ИИ-ассистента с Vapi.ai ---
+// --- 4. Промышленная синхронизация ИИ-ассистента и BYO-SIP транка с Vapi.ai ---
 if ($action === 'sync_assistant') {
+    if (!$isAdmin) {
+        voxi_json(['ok' => false, 'error' => 'Публикация конфигурации на линию доступна только администратору платформы'], 403);
+    }
+
     $vapiKey = trim((string)($body['apiKey'] ?? ''));
     if ($vapiKey === '') {
         $vapiKey = trim((string)($VOXI_CONFIG['vapi_api_key'] ?? ''));
@@ -271,50 +290,134 @@ if ($action === 'sync_assistant') {
         voxi_json([
             'ok' => false,
             'configured' => false,
-            'error' => 'На сервере не задан VAPI_API_KEY (в .env или настройках). Добавьте ключ Vapi.ai для публикации голосового ассистента на телефонную линию.',
+            'error' => 'На сервере не задан VAPI_API_KEY (в .env). Добавьте ключ Vapi.ai для публикации голосового ассистента на телефонную линию.',
         ], 400);
     }
 
     $voice = strtolower((string)($config['voice'] ?? 'anna'));
+    // Многоязычные быстрые голоса ElevenLabs Flash v2.5 (русская речь без акцента, ~75 мс синтез)
     $voiceId = in_array($voice, ['maxim', 'dmitry'], true)
-        ? 'ErXwobaYiN019PkySvjV'
-        : '21m00Tcm4TlvDq8ikWAM';
+        ? 'onwK4e9ZLuTAKqWW03F9' // Daniel (глубокий естественный мужской голос на Flash v2.5 RU)
+        : 'Xb7hH8MSUJpSbSDYk0k2'; // Alice (тёплый чёткий женский голос администратора на Flash v2.5 RU)
 
-    $rawHost = trim((string)($_SERVER['HTTP_HOST'] ?? 'voxi.by'));
-    $siteUrl = rtrim((string)($VOXI_CONFIG['public_site_url'] ?: "https://{$rawHost}"), '/');
+    $siteUrl = voxi_public_site_base_url();
     $webhookUrl = "{$siteUrl}/api/vapi-webhook";
+    $webhookSecret = trim((string)($VOXI_CONFIG['vapi_webhook_secret'] ?? ''));
 
-    $fallbackDigits = preg_replace('/\D+/', '', (string)($sip['fallbackPhone'] ?? $config['phone'] ?? '')) ?? '';
+    $targetPhoneRaw = (string)($sip['transferPhone'] ?? $sip['fallbackPhone'] ?? $config['phone'] ?? '');
+    $fallbackDigits = preg_replace('/\D+/', '', $targetPhoneRaw) ?? '';
     $forwardingNumber = (strlen($fallbackDigits) === 12 && str_starts_with($fallbackDigits, '375'))
         ? '+' . $fallbackDigits
         : null;
 
-    // Identify authenticated user if DB is configured
-    $userId = trim((string)($body['userId'] ?? ''));
-    if (voxi_is_db_configured($VOXI_CONFIG)) {
-        try {
-            $pdo = voxi_get_pdo($VOXI_CONFIG);
-            $authUser = voxi_find_authenticated_user($pdo);
-            if (is_array($authUser) && !empty($authUser['id'])) {
-                $userId = (string)$authUser['id'];
-            }
-        } catch (Throwable $e) {
-            // ignore DB lookup failure during Vapi sync
-        }
+    $userId = trim((string)($body['userId'] ?? ($authUser['id'] ?? '')));
+
+    // Инструменты реального времени во время телефонного разговора (YCLIENTS / Google Calendar + перевод вызова)
+    $serverInfo = ['url' => $webhookUrl];
+    if ($webhookSecret !== '') {
+        $serverInfo['secret'] = $webhookSecret;
+    }
+
+    $tools = [
+        [
+            'type' => 'function',
+            'async' => false,
+            'server' => $serverInfo,
+            'messages' => [
+                [
+                    'type' => 'request-start',
+                    'content' => 'Секунду, проверю свободные окошки в расписании...',
+                ],
+            ],
+            'function' => [
+                'name' => 'check_available_slots',
+                'description' => 'Проверяет реальные свободные окна для записи клиента на выбранную дату (например, сегодня, завтра, послезавтра или YYYY-MM-DD). Всегда вызывай перед подтверждением времени.',
+                'parameters' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'date' => [
+                            'type' => 'string',
+                            'description' => 'Желаемая дата в формате YYYY-MM-DD либо слово "сегодня" / "завтра"',
+                        ],
+                        'service' => [
+                            'type' => 'string',
+                            'description' => 'Название услуги, которая интересует клиента',
+                        ],
+                    ],
+                    'required' => ['date'],
+                ],
+            ],
+        ],
+        [
+            'type' => 'function',
+            'async' => false,
+            'server' => $serverInfo,
+            'messages' => [
+                [
+                    'type' => 'request-start',
+                    'content' => 'Записываю вас в расписание, буквально секунду...',
+                ],
+            ],
+            'function' => [
+                'name' => 'book_appointment',
+                'description' => 'Создаёт реальную запись клиента в расписании (YCLIENTS / Google Calendar) после того, как клиент подтвердил дату, время и назвал своё имя.',
+                'parameters' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'date' => ['type' => 'string', 'description' => 'Дата записи YYYY-MM-DD или "завтра"'],
+                        'time' => ['type' => 'string', 'description' => 'Выбранное время ЧЧ:ММ, например 15:00'],
+                        'clientName' => ['type' => 'string', 'description' => 'Имя звонящего клиента'],
+                        'clientPhone' => ['type' => 'string', 'description' => 'Контактный телефон клиента (+375...)'],
+                        'service' => ['type' => 'string', 'description' => 'Выбранная услуга из прайса'],
+                    ],
+                    'required' => ['date', 'time', 'clientName'],
+                ],
+            ],
+        ],
+    ];
+
+    if ($forwardingNumber !== null) {
+        $tools[] = [
+            'type' => 'transferCall',
+            'destinations' => [
+                [
+                    'type' => 'number',
+                    'number' => $forwardingNumber,
+                    'message' => 'Соединяю вас со специалистом компании, пожалуйста, оставайтесь на линии.',
+                ],
+            ],
+        ];
     }
 
     $vapiPayload = [
         'name' => mb_substr((string)($config['name'] ?? 'Voxi AI Assistant'), 0, 40),
         'firstMessage' => (string)($config['firstMessage'] ?? 'Здравствуйте! Чем могу вам помочь?'),
+        'maxDurationSeconds' => 210, // Жёсткий потолок 3.5 минуты на разговор (защита от зависших линий)
+        'silenceTimeoutSeconds' => 20,
+        'backgroundSound' => 'office',
+        'backchannelingEnabled' => true,
+        'backgroundDenoisingEnabled' => true,
+        'startSpeakingPlan' => [
+            'waitSeconds' => 0.4,
+            'smartEndpointingEnabled' => true,
+        ],
+        'stopSpeakingPlan' => [
+            'numWords' => 2,
+            'voiceSeconds' => 0.2,
+            'backoffSeconds' => 1.0,
+        ],
         'transcriber' => [
             'provider' => 'deepgram',
             'model' => 'nova-2',
             'language' => 'ru',
+            'smartFormat' => true,
         ],
         'model' => [
             'provider' => 'openai',
             'model' => 'gpt-4o-mini',
-            'temperature' => 0.35,
+            'temperature' => 0.3,
+            'fallbackModels' => ['gpt-4o'],
+            'tools' => $tools,
             'messages' => [
                 [
                     'role' => 'system',
@@ -325,15 +428,31 @@ if ($action === 'sync_assistant') {
         'voice' => [
             'provider' => '11labs',
             'voiceId' => $voiceId,
+            'model' => 'eleven_flash_v2_5',
+            'language' => 'ru',
+            'stability' => 0.55,
+            'similarityBoost' => 0.78,
+            'fallbackPlan' => [
+                'voices' => [
+                    [
+                        'provider' => 'cartesia',
+                        'voiceId' => '79a125e8-cd45-4c13-8a67-188112f4dd22',
+                    ],
+                ],
+            ],
         ],
         'serverUrl' => $webhookUrl,
+        'serverMessages' => ['status-update', 'tool-calls', 'end-of-call-report'],
         'metadata' => [
             'userId' => $userId,
             'companyName' => (string)($config['companyName'] ?? ''),
-            'niche' => (string)($config['niche'] ?? 'driving_school'),
+            'niche' => (string)($config['niche'] ?? 'auto_service'),
         ],
     ];
 
+    if ($webhookSecret !== '') {
+        $vapiPayload['serverUrlSecret'] = $webhookSecret;
+    }
     if ($forwardingNumber !== null) {
         $vapiPayload['forwardingPhoneNumber'] = $forwardingNumber;
     }
@@ -371,20 +490,62 @@ if ($action === 'sync_assistant') {
     $decoded = json_decode((string)$raw, true);
     if ($httpCode >= 200 && $httpCode < 300 && !empty($decoded['id'])) {
         $newAssistantId = (string)$decoded['id'];
-        if (isset($pdo) && $userId !== '') {
+        if ($pdo instanceof PDO && $userId !== '') {
             try {
                 $stmt = $pdo->prepare('UPDATE assistants SET vapi_assistant_id = ?, updated_at = NOW() WHERE user_id = ?');
                 $stmt->execute([$newAssistantId, $userId]);
-            } catch (Throwable $e) {
+            } catch (Throwable) {
                 // ignore
             }
         }
+
+        // Если переданы реквизиты исходящего BYO-SIP транка — регистрируем credential в Vapi
+        $sipTrunkSynced = false;
+        $sipHostRaw = trim((string)($sip['sipServer'] ?? ''));
+        $sipLogin = trim((string)($sip['sipLogin'] ?? ''));
+        $sipPassword = trim((string)($sip['sipPassword'] ?? ''));
+        if ($sipHostRaw !== '' && $sipLogin !== '' && $sipPassword !== '') {
+            $gwHost = explode(':', preg_replace('/^sips?:\/\//i', '', $sipHostRaw) ?? $sipHostRaw)[0];
+            $credPayload = [
+                'provider' => 'byo-sip-trunk',
+                'name' => mb_substr('Voxi-' . ($config['companyName'] ?? $userId), 0, 38),
+                'gateways' => [
+                    [
+                        'ip' => $gwHost,
+                        'inboundEnabled' => false,
+                        'outboundEnabled' => true,
+                    ],
+                ],
+                'outboundLeadingPlusEnabled' => true,
+                'outboundAuthenticationPlan' => [
+                    'authUsername' => $sipLogin,
+                    'authPassword' => $sipPassword,
+                ],
+            ];
+            $chCred = curl_init('https://api.vapi.ai/credential');
+            curl_setopt_array($chCred, [
+                CURLOPT_POST => true,
+                CURLOPT_RETURNTRANSFER => true,
+                CURLOPT_TIMEOUT => 7,
+                CURLOPT_HTTPHEADER => [
+                    "Authorization: Bearer {$vapiKey}",
+                    'Content-Type: application/json',
+                ],
+                CURLOPT_POSTFIELDS => json_encode($credPayload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+            ]);
+            $credRaw = @curl_exec($chCred);
+            $credCode = (int)curl_getinfo($chCred, CURLINFO_HTTP_CODE);
+            unset($chCred);
+            $sipTrunkSynced = ($credRaw !== false && $credCode >= 200 && $credCode < 300);
+        }
+
         voxi_json([
             'ok' => true,
             'success' => true,
             'assistantId' => $newAssistantId,
+            'sipTrunkSynced' => $sipTrunkSynced,
             'webhookUrl' => $webhookUrl,
-            'message' => "✓ Ассистент синхронизирован с Vapi.ai (ID: {$newAssistantId}). Webhook завершения звонков активен.",
+            'message' => "✓ Ассистент опубликован в Vapi.ai (ID: {$newAssistantId}, голос ElevenLabs Flash v2.5 RU, лимит 3.5 мин, живая запись в календарь активна).",
         ]);
     }
 

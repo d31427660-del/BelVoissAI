@@ -2,23 +2,18 @@
 declare(strict_types=1);
 
 /**
- * Постоплатный биллинг Voxi.by:
- * - 15 бесплатных минут при регистрации (не идут в счёт месяца)
- * - Абонплата 15.00 BYN/мес за выделенный номер А1 ВАТС (или 0.00 BYN при своей SIP-линии)
- * - Тариф за минуту (по умолчанию 0.45 BYN/мин)
- * - Досрочное погашение в течение месяца
+ * Единый защищённый постоплатный биллинг Voxi.by:
+ * - Настройка под ключ: 0.00 BYN
+ * - Ежемесячная абонплата: 0.00 BYN/мес (VOXI_FIXED_SUBSCRIPTION_BYN)
+ * - Единая ставка перехвата: 0.65 BYN/мин (VOXI_FIXED_RATE_PER_MINUTE, посекундная тарификация)
+ * - Единый защитный порог постоплаты (кредитный лимит): 100.00 BYN (VOXI_FIXED_CREDIT_LIMIT_BYN)
+ * - При достижении 100.00 BYN: авто-пауза + SMS руководителю со ссылкой оплаты в 1 клик (ЕРИП / карта)
  * - Закрытие месяца 1-го числа в 00:05 + 7 календарных дней на оплату без блокировки
- * - Кредитный лимит (по умолчанию 100 BYN)
  */
 
 function voxi_user_subscription_fee(array $userRow): float
 {
-    $mode = (string)($userRow['number_rental_mode'] ?? 'rental');
-    if ($mode === 'own_sip') {
-        return 0.00;
-    }
-    $fee = (float)($userRow['monthly_subscription_byn'] ?? 15.00);
-    return $fee >= 0 ? round($fee, 2) : 15.00;
+    return VOXI_FIXED_SUBSCRIPTION_BYN;
 }
 
 function voxi_get_or_create_open_invoice(PDO $pdo, array $userRow, ?string $periodYm = null): array
@@ -33,11 +28,8 @@ function voxi_get_or_create_open_invoice(PDO $pdo, array $userRow, ?string $peri
         return $row;
     }
 
-    $rate = (float)($userRow['rate_per_minute'] ?? 0.45);
-    if ($rate <= 0) {
-        $rate = 0.45;
-    }
-    $subFee = voxi_user_subscription_fee($userRow);
+    $rate = VOXI_FIXED_RATE_PER_MINUTE;
+    $subFee = VOXI_FIXED_SUBSCRIPTION_BYN;
     $invId = voxi_uuid();
     $shortId = strtoupper(substr(str_replace('-', '', $userId), 0, 4));
     $invNum = 'СЧ-' . str_replace('-', '', $ym) . '-' . $shortId;
@@ -68,10 +60,62 @@ function voxi_calculate_unpaid_debt(PDO $pdo, string $userId): float
     return round((float)($row['debt'] ?? 0), 2);
 }
 
+function voxi_build_one_click_pay_url(string $invoiceId, string $userId): string
+{
+    $baseUrl = voxi_public_site_base_url();
+    $token = voxi_generate_invoice_pay_token($invoiceId, $userId);
+    return "{$baseUrl}/api/pay?i=" . rawurlencode($invoiceId) . '&t=' . rawurlencode($token);
+}
+
+function voxi_resolve_owner_contact_phone(PDO $pdo, array $userRow): string
+{
+    $ownerPhone = trim((string)($userRow['owner_phone'] ?? ''));
+    if ($ownerPhone !== '') {
+        return $ownerPhone;
+    }
+    $stmtA = $pdo->prepare('SELECT phone FROM assistants WHERE user_id = ? LIMIT 1');
+    $stmtA->execute([(string)$userRow['id']]);
+    $aRow = $stmtA->fetch();
+    return is_array($aRow) ? trim((string)($aRow['phone'] ?? '')) : '';
+}
+
+function voxi_notify_client_telegram(PDO $pdo, string $userId, string $htmlText): void
+{
+    global $VOXI_CONFIG;
+    $stmtInt = $pdo->prepare('SELECT telegram_json FROM integrations WHERE user_id = ? LIMIT 1');
+    $stmtInt->execute([$userId]);
+    $intRow = $stmtInt->fetch();
+    if (!is_array($intRow) || empty($intRow['telegram_json'])) {
+        return;
+    }
+    $tg = json_decode((string)$intRow['telegram_json'], true);
+    if (!is_array($tg) || empty($tg['isEnabled'])) {
+        return;
+    }
+    $botToken = trim((string)($tg['botToken'] ?? ($VOXI_CONFIG['telegram_bot_token'] ?? '')));
+    $chatId = trim((string)($tg['chatId'] ?? ''));
+    if ($botToken === '' || $chatId === '') {
+        return;
+    }
+    $ch = curl_init("https://api.telegram.org/bot{$botToken}/sendMessage");
+    curl_setopt_array($ch, [
+        CURLOPT_POST => true,
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_TIMEOUT => 5,
+        CURLOPT_HTTPHEADER => ['Content-Type: application/json'],
+        CURLOPT_POSTFIELDS => json_encode([
+            'chat_id' => $chatId,
+            'text' => $htmlText,
+            'parse_mode' => 'HTML',
+        ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+    ]);
+    @curl_exec($ch);
+    unset($ch);
+}
+
 /**
- * Списывает минуты звонка: сначала из 15 бесплатных минут, остаток — в текущий открытый счёт месяца.
- * Проверяет кредитный лимит и при превышении приостанавливает ассистента.
- * Вызывать внутри активной DB-транзакции или самостоятельно.
+ * Списывает минуты звонка по единой ставке 0.65 BYN/мин в текущий открытый счёт месяца.
+ * Проверяет порог постоплаты 100.00 BYN и при достижении ставит бота на паузу + шлёт SMS в 1 клик.
  */
 function voxi_record_postpaid_usage(
     PDO $pdo,
@@ -96,44 +140,44 @@ function voxi_record_postpaid_usage(
     $freeUsed = round(min($freeRemaining, $usedMinutes), 2);
     $billableMinutes = round(max(0.0, $usedMinutes - $freeUsed), 2);
 
-    $rate = (float)($userRow['rate_per_minute'] ?? 0.45);
-    if ($rate <= 0) {
-        $rate = 0.45;
-    }
+    $rate = VOXI_FIXED_RATE_PER_MINUTE;
     $billableCost = round($billableMinutes * $rate, 2);
 
     $pdo->prepare(
         'UPDATE users
          SET balance_minutes = GREATEST(0, balance_minutes - ?),
+             rate_per_minute = ?,
+             credit_limit_byn = ?,
+             monthly_subscription_byn = 0.00,
+             number_rental_mode = \'own_sip\',
              spent_minutes = spent_minutes + ?,
              spent_total_byn = spent_total_byn + ?,
              updated_at = NOW()
          WHERE id = ?'
-    )->execute([$freeUsed, $usedMinutes, $billableCost, $userId]);
+    )->execute([$freeUsed, $rate, VOXI_FIXED_CREDIT_LIMIT_BYN, $usedMinutes, $billableCost, $userId]);
 
     $invoice = voxi_get_or_create_open_invoice($pdo, $userRow);
-    if (!empty($invoice['id'])) {
+    $invoiceId = (string)($invoice['id'] ?? '');
+    if ($invoiceId !== '') {
         $newFreeUsed = round((float)($invoice['free_minutes_used'] ?? 0) + $freeUsed, 2);
         $newBillableMins = round((float)($invoice['billable_minutes'] ?? 0) + $billableMinutes, 2);
         $newMinutesAmount = round((float)($invoice['minutes_amount_byn'] ?? 0) + $billableCost, 2);
-        $subFee = round((float)($invoice['subscription_fee_byn'] ?? 0), 2);
-        $newTotalAmount = round($newMinutesAmount + $subFee, 2);
+        $newTotalAmount = $newMinutesAmount;
 
         $pdo->prepare(
             'UPDATE monthly_invoices
              SET free_minutes_used = ?,
                  billable_minutes = ?,
+                 rate_per_minute = ?,
+                 subscription_fee_byn = 0.00,
                  minutes_amount_byn = ?,
                  total_amount_byn = ?,
                  updated_at = NOW()
              WHERE id = ?'
-        )->execute([$newFreeUsed, $newBillableMins, $newMinutesAmount, $newTotalAmount, $invoice['id']]);
+        )->execute([$newFreeUsed, $newBillableMins, $rate, $newMinutesAmount, $newTotalAmount, $invoiceId]);
     }
 
-    $desc = $freeUsed > 0 && $billableMinutes <= 0
-        ? "Звонок {$callerNumber} ({$durationSec} сек, списано с баланса минут)"
-        : "Звонок {$callerNumber} ({$durationSec} сек, в счёт месяца)";
-
+    $desc = "Перехват звонка {$callerNumber} ({$durationSec} сек, {$billableCost} BYN в счёт месяца)";
     $pdo->prepare(
         'INSERT INTO minute_transactions (id, user_id, type, minutes, amount_byn, payment_method, external_uid, description)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
@@ -148,13 +192,10 @@ function voxi_record_postpaid_usage(
         $desc,
     ]);
 
-    // Проверка кредитного лимита
-    $creditLimit = (float)($userRow['credit_limit_byn'] ?? 100.00);
-    if ($creditLimit <= 0) {
-        $creditLimit = 100.00;
-    }
+    // Проверка фиксированного порога постоплаты (100.00 BYN)
+    $creditLimit = VOXI_FIXED_CREDIT_LIMIT_BYN;
     $unpaidDebt = voxi_calculate_unpaid_debt($pdo, $userId);
-    $limitExceeded = $unpaidDebt > $creditLimit;
+    $limitExceeded = $unpaidDebt >= $creditLimit;
 
     if ($limitExceeded && (string)($userRow['billing_status'] ?? 'active') !== 'suspended') {
         $pdo->prepare("UPDATE users SET billing_status = 'suspended', updated_at = NOW() WHERE id = ?")
@@ -162,12 +203,45 @@ function voxi_record_postpaid_usage(
         $pdo->prepare('UPDATE assistants SET is_active = 0, updated_at = NOW() WHERE user_id = ?')
             ->execute([$userId]);
 
+        $stmtSaved = $pdo->prepare(
+            "SELECT COUNT(*) FROM call_logs
+             WHERE user_id = ? AND call_timestamp >= DATE_FORMAT(NOW(), '%Y-%m-01')"
+        );
+        $stmtSaved->execute([$userId]);
+        $savedCallsCount = max(1, (int)$stmtSaved->fetchColumn());
+
+        $payUrl = $invoiceId !== ''
+            ? voxi_build_one_click_pay_url($invoiceId, $userId)
+            : (voxi_public_site_base_url() . '/dashboard');
+
+        $limitInt = (int)round($creditLimit);
+        $smsText = "ИИ-администратор уже спас вам {$savedCallsCount} звонков! "
+            . "Достигнут лимит постоплаты {$limitInt} BYN — оплатите текущий счёт в 1 клик: {$payUrl} , "
+            . "чтобы линия не встала на паузу.";
+
+        $ownerPhone = voxi_resolve_owner_contact_phone($pdo, $userRow);
+        if ($ownerPhone !== '') {
+            @voxi_send_sms($ownerPhone, $smsText);
+        }
+
+        $safePayUrl = htmlspecialchars($payUrl, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        @voxi_notify_client_telegram(
+            $pdo,
+            $userId,
+            "⚠️ <b>Достигнут лимит постоплаты ({$limitInt} BYN)</b>\n\n"
+            . "ИИ-администратор уже спас вам <b>{$savedCallsCount} звонков</b> в этом месяце.\n"
+            . "Сумма к оплате: <b>{$unpaidDebt} BYN</b>.\n\n"
+            . "👉 <a href=\"{$safePayUrl}\">Оплатить текущий счёт в 1 клик (ЕРИП / карта)</a>, чтобы линия автоматически продолжила работу."
+        );
+
         $company = htmlspecialchars((string)($userRow['company_name'] ?? 'Клиент'), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        $unpStr = trim((string)($userRow['unp'] ?? ''));
         @voxi_notify_admin_telegram(
-            "⚠️ <b>Превышен кредитный лимит!</b>\n\n"
-            . "🏢 Компания: <b>{$company}</b>\n"
-            . "💳 Долг: <b>{$unpaidDebt} BYN</b> (лимит: {$creditLimit} BYN)\n"
-            . "⏸ Ассистент автоматически поставлен на паузу до оплаты."
+            "⚠️ <b>Достигнут порог постоплаты {$limitInt} BYN!</b>\n\n"
+            . "🏢 Компания: <b>{$company}</b>" . ($unpStr !== '' ? " (УНП {$unpStr})" : '') . "\n"
+            . "📞 Спасённых звонков: <b>{$savedCallsCount}</b>\n"
+            . "💳 Текущий счёт: <b>{$unpaidDebt} BYN</b>\n"
+            . "📲 SMS со ссылкой оплаты в 1 клик отправлено руководителю ({$ownerPhone})."
         );
     }
 
@@ -181,11 +255,11 @@ function voxi_record_postpaid_usage(
 }
 
 /**
- * Восстанавливает статус клиента после оплаты счёта, если нет просроченных счетов и лимит не превышен.
+ * Восстанавливает статус клиента после оплаты счёта, если нет просроченных счетов и долг < 100 BYN.
  */
 function voxi_sync_user_billing_status(PDO $pdo, string $userId): void
 {
-    $stmtU = $pdo->prepare('SELECT credit_limit_byn, billing_status FROM users WHERE id = ? LIMIT 1');
+    $stmtU = $pdo->prepare('SELECT billing_status FROM users WHERE id = ? LIMIT 1');
     $stmtU->execute([$userId]);
     $u = $stmtU->fetch();
     if (!is_array($u)) {
@@ -197,10 +271,9 @@ function voxi_sync_user_billing_status(PDO $pdo, string $userId): void
     $overdueCount = (int)$stmtOver->fetchColumn();
 
     $debt = voxi_calculate_unpaid_debt($pdo, $userId);
-    $limit = (float)($u['credit_limit_byn'] ?? 100.00);
     $wasSuspended = ((string)($u['billing_status'] ?? 'active')) === 'suspended';
 
-    if ($overdueCount === 0 && $debt <= $limit) {
+    if ($overdueCount === 0 && $debt < VOXI_FIXED_CREDIT_LIMIT_BYN) {
         $pdo->prepare("UPDATE users SET billing_status = 'active', updated_at = NOW() WHERE id = ?")
             ->execute([$userId]);
         if ($wasSuspended) {
@@ -211,8 +284,8 @@ function voxi_sync_user_billing_status(PDO $pdo, string $userId): void
 }
 
 /**
- * Закрытие прошлых открытых месяцев (выставление счетов со сроком оплаты 7 дней)
- * и перевод просроченных (> 7 дней) счетов в статус overdue с блокировкой бота.
+ * Закрытие прошлых открытых месяцев 1-го числа (выставление счетов со сроком оплаты 7 дней + SMS со ссылкой оплаты)
+ * и перевод просроченных (> 7 дней) счетов в статус overdue с паузой бота.
  */
 function voxi_close_month_and_check_overdue(PDO $pdo, ?string $forcePeriodYm = null): array
 {
@@ -220,7 +293,6 @@ function voxi_close_month_and_check_overdue(PDO $pdo, ?string $forcePeriodYm = n
     $closedCount = 0;
     $overdueSuspendedCount = 0;
 
-    // 1. Закрываем все open счета за прошлые периоды (или указанный период)
     if ($forcePeriodYm !== null && preg_match('/^\d{4}-\d{2}$/', $forcePeriodYm)) {
         $stmtOpen = $pdo->prepare("SELECT * FROM monthly_invoices WHERE status = 'open' AND period_ym = ?");
         $stmtOpen->execute([$forcePeriodYm]);
@@ -244,11 +316,29 @@ function voxi_close_month_and_check_overdue(PDO $pdo, ?string $forcePeriodYm = n
                  SET status = 'issued', issued_at = NOW(), due_date = DATE_ADD(NOW(), INTERVAL 7 DAY), updated_at = NOW()
                  WHERE id = ?"
             )->execute([$inv['id']]);
+
+            // Отправляем руководителю SMS со счётом за закрытый месяц и ссылкой оплаты в 1 клик
+            $uid = (string)$inv['user_id'];
+            $stmtU = $pdo->prepare('SELECT * FROM users WHERE id = ? LIMIT 1');
+            $stmtU->execute([$uid]);
+            $uRow = $stmtU->fetch();
+            if (is_array($uRow)) {
+                $ownerPhone = voxi_resolve_owner_contact_phone($pdo, $uRow);
+                $payUrl = voxi_build_one_click_pay_url((string)$inv['id'], $uid);
+                $minsStr = number_format((float)$inv['billable_minutes'], 1, '.', '');
+                $dueStr = number_format($remainingDue, 2, '.', '');
+                if ($ownerPhone !== '') {
+                    @voxi_send_sms(
+                        $ownerPhone,
+                        "Voxi.by: счёт за {$inv['period_ym']} — {$dueStr} BYN ({$minsStr} мин). Оплатите в 1 клик (ЕРИП/карта) в течение 7 дней: {$payUrl}"
+                    );
+                }
+            }
         }
         $closedCount++;
     }
 
-    // 2. Проверяем просроченные счета (более 7 календарных дней после выставления)
+    // Проверяем просроченные счета (> 7 дней после выставления)
     $stmtOver = $pdo->query(
         "SELECT id, user_id FROM monthly_invoices WHERE status = 'issued' AND due_date IS NOT NULL AND due_date < NOW()"
     );
@@ -270,14 +360,13 @@ function voxi_close_month_and_check_overdue(PDO $pdo, ?string $forcePeriodYm = n
 }
 
 /**
- * Собирает полную сводку биллинга для личного кабинета пользователя.
+ * Собирает полную сводку биллинга для личного кабинета клиента.
  */
 function voxi_build_billing_summary(PDO $pdo, array $userRow): array
 {
     $userId = (string)$userRow['id'];
     $currentYm = date('Y-m');
 
-    // Убедимся, что для текущего месяца есть открытый счёт
     voxi_get_or_create_open_invoice($pdo, $userRow, $currentYm);
 
     $stmtInv = $pdo->prepare(
@@ -304,19 +393,21 @@ function voxi_build_billing_summary(PDO $pdo, array $userRow): array
             $overdueCount++;
         }
 
+        $invId = (string)$r['id'];
         $item = [
-            'id' => (string)$r['id'],
+            'id' => $invId,
             'periodYm' => (string)$r['period_ym'],
             'invoiceNumber' => (string)$r['invoice_number'],
             'billableMinutes' => round((float)$r['billable_minutes'], 2),
             'freeMinutesUsed' => round((float)$r['free_minutes_used'], 2),
-            'ratePerMinute' => round((float)$r['rate_per_minute'], 2),
+            'ratePerMinute' => VOXI_FIXED_RATE_PER_MINUTE,
             'minutesAmountByn' => round((float)$r['minutes_amount_byn'], 2),
-            'subscriptionFeeByn' => round((float)$r['subscription_fee_byn'], 2),
+            'subscriptionFeeByn' => 0.0,
             'paidEarlyByn' => $paidEarly,
             'totalAmountByn' => $total,
             'remainingDueByn' => $remaining,
             'status' => $status,
+            'payUrl' => $remaining >= 0.50 ? voxi_build_one_click_pay_url($invId, $userId) : null,
             'issuedAt' => $r['issued_at'] ? date('d.m.Y', strtotime((string)$r['issued_at'])) : null,
             'dueDate' => $r['due_date'] ? date('d.m.Y', strtotime((string)$r['due_date'])) : null,
             'paidAt' => $r['paid_at'] ? date('d.m.Y H:i', strtotime((string)$r['paid_at'])) : null,
@@ -330,9 +421,9 @@ function voxi_build_billing_summary(PDO $pdo, array $userRow): array
 
     return [
         'mode' => 'postpaid',
-        'numberRentalMode' => ((string)($userRow['number_rental_mode'] ?? 'rental')) === 'own_sip' ? 'own_sip' : 'rental',
-        'monthlySubscriptionByn' => voxi_user_subscription_fee($userRow),
-        'creditLimitByn' => round((float)($userRow['credit_limit_byn'] ?? 100.00), 2),
+        'numberRentalMode' => 'own_sip',
+        'monthlySubscriptionByn' => 0.0,
+        'creditLimitByn' => VOXI_FIXED_CREDIT_LIMIT_BYN,
         'billingStatus' => (string)($userRow['billing_status'] ?? 'active'),
         'freeMinutesRemaining' => round((float)($userRow['balance_minutes'] ?? 0), 2),
         'currentPeriodYm' => $currentYm,

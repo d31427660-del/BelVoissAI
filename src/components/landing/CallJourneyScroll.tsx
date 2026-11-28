@@ -253,13 +253,13 @@ export const CallJourneyScroll: React.FC<CallJourneyScrollProps> = ({ onOpenAuth
               <span className="w-5 h-5 rounded-[5px] bg-[#6BFF91] text-black inline-flex items-center justify-center font-display text-[11px] font-extrabold">
                 V
               </span>
-              <span>Регистрация</span>
+              <span>Подключить под ключ</span>
               <span className="w-7 h-7 rounded-full bg-white/15 group-hover:bg-[#FE432A] text-white inline-flex items-center justify-center transition-colors">
                 <ArrowRightIcon size={15} />
               </span>
             </button>
             <span className="font-mono text-[11px] text-[#525252]">
-              15 минут живых звонков бесплатно · без привязки карты
+              Настройка под ключ 0 BYN · абонплата 0 BYN/мес · оплата в конце месяца по факту
             </span>
           </div>
         </div>

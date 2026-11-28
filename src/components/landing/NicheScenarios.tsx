@@ -401,7 +401,7 @@ export const NicheScenarios: React.FC<NicheScenariosProps> = ({
               onClick={onOpenAuth}
               className="inline-flex items-center h-[44px] px-5 rounded-full border border-black/[0.15] hover:border-black bg-white text-black text-[13px] font-medium transition-colors cursor-pointer"
             >
-              <span>Регистрация</span>
+              <span>Подключить под ключ</span>
             </button>
           </div>
         </div>

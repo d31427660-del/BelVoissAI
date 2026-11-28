@@ -1,27 +1,20 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
   Widget5Icon as LayoutDashboard,
-  CpuBoltIcon as Bot,
-  PhoneCallingRoundedIcon as PhoneCall,
   ChecklistIcon,
   SoundwaveCircleIcon as Radio,
-  ArrowLeftIcon as ArrowLeft,
   Logout2Icon as LogOut,
-  QuestionCircleIcon as HelpCircle,
-  CheckCircleIcon as CheckCircle2,
   HamburgerMenuIcon as Menu,
   CloseCircleIcon as X,
-  WalletMoneyIcon as Wallet
+  WalletMoneyIcon as Wallet,
 } from '@solar-icons/react/bold-duotone';
 import { AgentConfig, CallLog, SipSettings, TelegramSettings, WebhookSettings, UserSession } from '../../types';
 import { SimpleOverviewTab } from './SimpleOverviewTab';
-import { SimpleAgentTab } from './SimpleAgentTab';
 import { LeadsTab } from './LeadsTab';
-import { PhoneTab } from './PhoneTab';
 import { BillingTab } from './BillingTab';
-import { GuideModal } from './GuideModal';
 import { LiveBotTester } from './LiveBotTester';
-import { VOXI_CONTACTS, TelegramIcon, WhatsAppIcon } from '../../lib/contacts';
+import { ispToggleMyBot } from '../../lib/ispDbClient';
+import { VOXI_CONTACTS, TelegramIcon } from '../../lib/contacts';
 
 interface DashboardLayoutProps {
   user: UserSession;
@@ -39,42 +32,28 @@ interface DashboardLayoutProps {
   callLogs: CallLog[];
   onCallCompleted?: (log: CallLog) => void;
   onOpenVoiceTest: () => void;
-  initialSelectedPackage?: 'pack_300' | 'pack_1000' | null;
-  onInitialPackageConsumed?: () => void;
+  onToggleAgentState?: (isActive: boolean) => void;
   onExitToLanding?: () => void;
   onLogout?: () => void;
 }
 
 export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
   user,
-  onUserUpdated,
   agent,
-  onSaveAgent,
   sipSettings,
-  onSaveSip,
   telegramSettings,
-  onSaveTelegram,
   webhookSettings,
-  onSaveWebhook,
   callLogs,
   onCallCompleted,
-  initialSelectedPackage,
-  onInitialPackageConsumed,
+  onToggleAgentState,
   onExitToLanding,
-  onLogout
+  onLogout,
 }) => {
-  const [activeTab, setActiveTab] = useState<'overview' | 'agent' | 'leads' | 'phone' | 'billing'>(
-    initialSelectedPackage ? 'billing' : 'overview'
-  );
+  const [activeTab, setActiveTab] = useState<'overview' | 'leads' | 'billing'>('overview');
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
-  const [isGuideOpen, setIsGuideOpen] = useState(false);
   const [isLiveTesterOpen, setIsLiveTesterOpen] = useState(false);
   const [saveToast, setSaveToast] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
-
-  // Preserve unsaved agent edits across tabs and feed live draft into unified voice tester
-  const [draftAgent, setDraftAgent] = useState<AgentConfig | null>(null);
-  const [isAgentDirty, setIsAgentDirty] = useState(false);
 
   const testerDialogRef = useRef<HTMLDialogElement>(null);
   const mobileMenuOpenBtnRef = useRef<HTMLButtonElement>(null);
@@ -90,7 +69,6 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
     }
   };
 
-  // Handle Escape key & initial focus for mobile drawer (Modern Web Guidance: navigation-drawer)
   useEffect(() => {
     if (!isMobileMenuOpen) return;
     mobileMenuCloseBtnRef.current?.focus({ preventScroll: true });
@@ -113,12 +91,6 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
       mq.removeEventListener('change', handleViewportChange);
     };
   }, [isMobileMenuOpen]);
-
-  useEffect(() => {
-    if (initialSelectedPackage) {
-      setActiveTab('billing');
-    }
-  }, [initialSelectedPackage]);
 
   useEffect(() => {
     const dialog = testerDialogRef.current;
@@ -154,118 +126,50 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
     }
   };
 
-  const showSaveResult = (ok: boolean, errorMsg?: string) => {
-    if (ok) {
+  const handleToggleLineActive = async () => {
+    try {
+      const next = await ispToggleMyBot(!agent.isActive);
+      onToggleAgentState?.(next);
       setSaveError(null);
-      setSaveToast('Изменения сохранены');
+      setSaveToast(next ? 'Линия перехвата включена' : 'Линия поставлена на паузу');
       window.setTimeout(() => setSaveToast(null), 2600);
-    } else {
+    } catch (err: unknown) {
       setSaveToast(null);
-      setSaveError(errorMsg || 'Не удалось сохранить изменения. Проверьте подключение.');
+      setSaveError(err instanceof Error ? err.message : 'Не удалось изменить статус линии');
       window.setTimeout(() => setSaveError(null), 5000);
     }
   };
 
-  const handleSaveAgentWithToast = async (updatedAgent: AgentConfig) => {
-    try {
-      await onSaveAgent(updatedAgent);
-      setDraftAgent(null);
-      setIsAgentDirty(false);
-      showSaveResult(true);
-    } catch (err: unknown) {
-      showSaveResult(false, err instanceof Error ? err.message : undefined);
-      throw err;
-    }
-  };
-
-  const handleSaveSipWithToast = async (nextSip: SipSettings) => {
-    try {
-      await onSaveSip(nextSip);
-      showSaveResult(true);
-    } catch (err: unknown) {
-      showSaveResult(false, err instanceof Error ? err.message : undefined);
-      throw err;
-    }
-  };
-
-  const handleSaveTelegramWithToast = async (nextTg: TelegramSettings) => {
-    try {
-      await onSaveTelegram(nextTg);
-      showSaveResult(true);
-    } catch (err: unknown) {
-      showSaveResult(false, err instanceof Error ? err.message : undefined);
-      throw err;
-    }
-  };
-
-  const handleSaveWebhookWithToast = async (nextWh: WebhookSettings) => {
-    try {
-      await onSaveWebhook(nextWh);
-      showSaveResult(true);
-    } catch (err: unknown) {
-      showSaveResult(false, err instanceof Error ? err.message : undefined);
-      throw err;
-    }
-  };
-
-  const navigateToBillingPayment = () => {
-    setActiveTab('billing');
-    setIsMobileMenuOpen(false);
-    setTimeout(() => {
-      const el = document.getElementById('payment-section');
-      if (el) el.scrollIntoView({ behavior: 'smooth' });
-    }, 80);
-  };
-
   const leadsCount = callLogs.filter((c) => c.status === 'lead_captured').length;
   const billing = user.billing;
-  const freeMins = billing ? billing.freeMinutesRemaining : (user.balanceMinutes || 0);
   const unpaidDebtByn = billing ? billing.unpaidDebtByn : 0;
-  const creditLimitByn = billing?.creditLimitByn ?? 100;
+  const creditLimitByn = 100;
   const isSuspended =
     billing?.billingStatus === 'suspended' ||
     (billing?.overdueInvoicesCount || 0) > 0 ||
-    unpaidDebtByn > creditLimitByn;
+    unpaidDebtByn >= creditLimitByn;
   const isBotOnline = agent.isActive && !isSuspended;
-
-  const effectiveTesterAgent = isAgentDirty && draftAgent ? draftAgent : agent;
 
   const primaryNavItems = [
     {
       id: 'overview' as const,
       label: 'Главная',
-      shortLabel: 'Главная',
       icon: <LayoutDashboard className="w-4 h-4 shrink-0" />,
-      badge: undefined
-    },
-    {
-      id: 'agent' as const,
-      label: 'Настройка бота',
-      shortLabel: 'Бот',
-      icon: <Bot className="w-4 h-4 shrink-0" />,
-      badge: isAgentDirty ? 'Черновик' : undefined
+      badge: undefined,
     },
     {
       id: 'leads' as const,
-      label: 'Заявки',
-      shortLabel: 'Заявки',
+      label: 'Звонки и заявки',
       icon: <ChecklistIcon className="w-4 h-4 shrink-0" />,
-      badge: leadsCount > 0 ? `${leadsCount}` : undefined
-    },
-    {
-      id: 'phone' as const,
-      label: 'Телефония',
-      shortLabel: 'Номер',
-      icon: <PhoneCall className="w-4 h-4 shrink-0" />,
-      badge: undefined
+      badge: leadsCount > 0 ? `${leadsCount}` : undefined,
     },
     {
       id: 'billing' as const,
-      label: 'Тариф и оплата',
-      shortLabel: 'Тариф',
+      label: 'Счёт и оплата',
       icon: <Wallet className="w-4 h-4 shrink-0" />,
-      badge: unpaidDebtByn >= 0.5 && isSuspended ? 'Долг' : undefined
-    }
+      badge: unpaidDebtByn >= 0.5 ? `${unpaidDebtByn.toFixed(0)} BYN` : undefined,
+      isUrgent: isSuspended,
+    },
   ];
 
   const currentNav = primaryNavItems.find((n) => n.id === activeTab) || primaryNavItems[0];
@@ -282,7 +186,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
           setIsMobileMenuOpen(false);
           window.scrollTo({ top: 0, behavior: 'smooth' });
         }}
-        className={`group w-full min-h-[42px] text-left px-3 py-2 rounded-[12px] text-[13px] flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+        className={`group w-full min-h-[44px] text-left px-3 py-2 rounded-[12px] text-[13.5px] flex items-center justify-between gap-2 transition-colors cursor-pointer ${
           isActive
             ? 'bg-[#0A0A0A] text-white font-semibold'
             : 'text-[#404040] hover:text-black hover:bg-[#F5F5F5] font-medium'
@@ -304,7 +208,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
         {item.badge && (
           <span
             className={`text-[10px] px-2 py-0.5 rounded-full font-mono font-semibold shrink-0 tabular-nums ${
-              item.badge === 'Долг'
+              item.isUrgent
                 ? 'bg-[#FE432A] text-white'
                 : isActive
                 ? 'bg-[#D8E738] text-black'
@@ -320,7 +224,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
 
   return (
     <div className="min-h-screen bg-white text-black flex font-sans selection:bg-black selection:text-white relative">
-      {/* 1. Compact Left Sidebar / Mobile Modal Drawer */}
+      {/* Left Sidebar */}
       <aside
         id="dashboard-sidebar"
         role={isMobileMenuOpen ? 'dialog' : undefined}
@@ -333,7 +237,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
         `}
       >
         <div className="px-5 py-4 space-y-4 overflow-y-auto voxi-scroll">
-          {/* Workspace Brand */}
+          {/* Brand */}
           <div className="flex items-center justify-between pb-3.5 border-b border-black/[0.08]">
             <button
               type="button"
@@ -359,272 +263,181 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
                 />
               </svg>
               <div>
-                <div className="font-display font-extrabold text-[16px] tracking-[-0.04em] leading-none text-black">
+                <div className="font-display text-[17px] font-bold tracking-[-0.04em] leading-none text-black">
                   voxi<span className="text-[#737373]">.by</span>
                 </div>
-                <div className="font-mono text-[9px] uppercase tracking-[0.12em] text-[#737373] mt-0.5">
-                  Кабинет
-                </div>
+                <span className="font-mono text-[9.5px] uppercase tracking-[0.09em] text-[#737373]">
+                  КАБИНЕТ РУКОВОДИТЕЛЯ
+                </span>
               </div>
             </button>
 
             <button
               ref={mobileMenuCloseBtnRef}
               type="button"
-              onClick={() => closeMobileDrawer(true)}
               aria-label="Закрыть меню"
-              className="lg:hidden w-9 h-9 rounded-full flex items-center justify-center text-[#737373] hover:text-black hover:bg-[#F5F5F5] cursor-pointer"
+              onClick={() => closeMobileDrawer(true)}
+              className="lg:hidden w-9 h-9 rounded-full bg-[#F5F5F5] text-black flex items-center justify-center cursor-pointer"
             >
-              <X className="w-5 h-5" />
+              <X className="w-4 h-4" />
             </button>
           </div>
 
-          {/* Company Status Pill */}
-          <div className="px-3 py-2.5 rounded-[14px] bg-[#F5F5F5] border border-black/[0.06] space-y-1">
+          {/* Status & Bill Pill */}
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('billing');
+              setIsMobileMenuOpen(false);
+            }}
+            className="w-full p-3.5 rounded-[16px] bg-[#0A0A0A] text-white text-left space-y-2 hover:bg-[#171717] transition-colors cursor-pointer"
+          >
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[12.5px] font-bold text-black truncate">
-                {agent.companyName || user.companyName || 'Моя компания'}
-              </span>
-              <span
-                className={`inline-flex items-center gap-1 font-mono text-[9.5px] uppercase tracking-[0.06em] font-semibold shrink-0 ${
-                  isBotOnline ? 'text-[#15803D]' : isSuspended ? 'text-[#FE432A]' : 'text-[#737373]'
-                }`}
-              >
+              <span className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.08em] text-white/70">
                 <span
                   className={`w-1.5 h-1.5 rounded-full ${
-                    isBotOnline ? 'bg-[#16A34A] animate-pulse' : isSuspended ? 'bg-[#FE432A]' : 'bg-[#A3A3A3]'
+                    isBotOnline ? 'bg-[#6BFF91]' : isSuspended ? 'bg-[#FE432A]' : 'bg-white/40'
                   }`}
                 />
-                {isBotOnline ? 'На линии' : isSuspended ? 'Лимит' : 'Пауза'}
+                {isBotOnline ? 'На линии' : isSuspended ? 'Лимит 100 BYN' : 'Пауза'}
               </span>
+              <span className="font-mono text-[10px] text-[#6BFF91]">0.65 BYN/мин</span>
             </div>
-            <div className="font-mono text-[11px] text-[#737373] truncate">
-              {sipSettings.callerId || sipSettings.assignedDid || 'Номер не подключён'}
+            <div className="flex items-baseline justify-between gap-2">
+              <span className="font-display text-lg font-bold tabular-nums">
+                {unpaidDebtByn.toFixed(2)} BYN
+              </span>
+              <span className="font-mono text-[10.5px] text-white/55">лимит 100 BYN</span>
             </div>
-          </div>
+            <div className="w-full h-1.5 rounded-full bg-white/15 overflow-hidden">
+              <div
+                className={`h-full rounded-full transition-all ${
+                  isSuspended ? 'bg-[#FE432A]' : 'bg-[#6BFF91]'
+                }`}
+                style={{ width: `${Math.min(100, (unpaidDebtByn / 100) * 100)}%` }}
+              />
+            </div>
+          </button>
 
-          {/* Navigation */}
-          <nav className="space-y-1" aria-label="Разделы кабинета">
+          {/* 3 Clean Tabs */}
+          <nav aria-label="Разделы личного кабинета" className="space-y-1">
             {primaryNavItems.map(renderNavButton)}
           </nav>
-        </div>
 
-        {/* Bottom Sidebar: Compact Balance + Support + Account */}
-        <div className="px-5 py-4 border-t border-black/[0.08] space-y-3 bg-white">
-          <div className="p-3.5 rounded-[16px] bg-[#0A0A0A] text-white space-y-2.5">
-            <div className="flex items-center justify-between gap-2 text-[11.5px]">
-              <span className="text-white/65">Баланс</span>
-              <span className="font-mono font-bold text-[11px] text-black bg-[#6BFF91] px-2 py-0.5 rounded-full tabular-nums">
-                {freeMins.toFixed(1)} мин
-              </span>
-            </div>
-
-            {unpaidDebtByn > 0 && (
-              <div className="flex items-baseline justify-between text-[11.5px] text-white/65">
-                <span>Счёт месяца</span>
-                <strong
-                  className={`font-mono text-[12px] tabular-nums ${
-                    isSuspended ? 'text-[#FCA5A5]' : 'text-white'
-                  }`}
-                >
-                  {unpaidDebtByn.toFixed(2)} BYN
-                </strong>
-              </div>
-            )}
-
+          {/* Test Bot Voice Button */}
+          <div className="pt-2 border-t border-black/[0.08]">
             <button
               type="button"
-              onClick={navigateToBillingPayment}
-              className="w-full min-h-[34px] px-3 rounded-full bg-white hover:bg-[#D8E738] text-black text-[11.5px] font-semibold transition-colors cursor-pointer text-center"
+              onClick={() => {
+                setIsMobileMenuOpen(false);
+                setIsLiveTesterOpen(true);
+              }}
+              className="w-full min-h-[42px] px-3.5 py-2 rounded-full bg-[#D8E738] hover:bg-[#CFDF2E] text-black text-[12.5px] font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer"
             >
-              {unpaidDebtByn > 0 ? 'Оплатить счёт' : 'Пополнить минуты'}
+              <Radio className="w-4 h-4 shrink-0" />
+              <span>Послушать своего бота</span>
             </button>
           </div>
+        </div>
 
-          {/* Single-row Support Links */}
-          <div className="flex items-center justify-between gap-2 px-1 text-[11px] text-[#525252]">
-            <span className="font-medium">Поддержка:</span>
-            <div className="flex items-center gap-1.5">
-              <a
-                href={VOXI_CONTACTS.telegramUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                title={`Telegram (${VOXI_CONTACTS.telegramHandle})`}
-                className="voxi-hit-target px-2 py-1 rounded-full bg-[#F5F5F5] hover:bg-black hover:text-white text-black font-semibold text-[10.5px] inline-flex items-center gap-1 transition-colors"
-              >
-                <TelegramIcon size={11} />
-                <span>TG</span>
-              </a>
-              <a
-                href={VOXI_CONTACTS.whatsappUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                title="WhatsApp"
-                className="voxi-hit-target px-2 py-1 rounded-full bg-[#F5F5F5] hover:bg-black hover:text-white text-black font-semibold text-[10.5px] inline-flex items-center gap-1 transition-colors"
-              >
-                <WhatsAppIcon size={11} />
-                <span>WA</span>
-              </a>
-              <a
-                href={VOXI_CONTACTS.phoneTel}
-                title={`Позвонить: ${VOXI_CONTACTS.phoneDisplay}`}
-                className="voxi-hit-target px-2 py-1 rounded-full bg-[#F5F5F5] hover:bg-black hover:text-white text-black font-mono font-semibold text-[10.5px] inline-flex items-center transition-colors"
-              >
-                Тел
-              </a>
+        {/* Bottom User & Support Footer */}
+        <div className="px-5 py-4 border-t border-black/[0.08] space-y-2.5 bg-[#FAFAFA]">
+          <div className="min-w-0">
+            <div className="text-[12.5px] font-bold text-black truncate">
+              {user.companyName || 'Компания'}
+            </div>
+            <div className="text-[11px] text-[#737373] truncate font-mono">
+              {user.unp ? `УНП ${user.unp} · ` : ''}{user.email}
             </div>
           </div>
 
-          <div className="pt-2 border-t border-black/[0.06] px-1 flex items-center justify-between text-[12px] text-[#737373]">
-            {onExitToLanding && (
-              <button
-                type="button"
-                onClick={onExitToLanding}
-                className="voxi-hit-target hover:text-black flex items-center gap-1.5 font-medium transition-colors cursor-pointer"
-              >
-                <ArrowLeft className="w-3.5 h-3.5" />
-                <span>На сайт</span>
-              </button>
-            )}
+          <div className="flex items-center justify-between gap-2 pt-1">
+            <a
+              href={VOXI_CONTACTS.telegramUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 text-[11.5px] font-medium text-[#404040] hover:text-black transition-colors"
+            >
+              <TelegramIcon size={13} />
+              <span>Поддержка</span>
+            </a>
 
             {onLogout && (
               <button
                 type="button"
                 onClick={onLogout}
-                className="voxi-hit-target hover:text-[#FE432A] flex items-center gap-1.5 font-medium transition-colors cursor-pointer"
-                title="Выйти из аккаунта"
+                className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold text-[#525252] hover:text-[#FE432A] transition-colors cursor-pointer"
               >
                 <LogOut className="w-3.5 h-3.5" />
-                <span>Выход</span>
+                <span>Выйти</span>
               </button>
             )}
           </div>
         </div>
       </aside>
 
-      {/* Backdrop overlay for mobile drawer */}
+      {/* Mobile Backdrop */}
       {isMobileMenuOpen && (
         <div
-          onClick={() => closeMobileDrawer(true)}
           aria-hidden="true"
-          className="fixed inset-0 bg-black/40 backdrop-blur-xs z-40 lg:hidden"
+          onClick={() => closeMobileDrawer(true)}
+          className="fixed inset-0 z-40 bg-black/50 backdrop-blur-xs lg:hidden"
         />
       )}
 
-      {/* 2. Main Content Canvas */}
-      <div
-        {...(isMobileMenuOpen ? { inert: true } : {})}
-        className="flex-1 flex flex-col min-w-0 relative z-10 bg-white"
-      >
-        {/* Compact Sticky Topbar (zero duplicate widgets on desktop) */}
-        <header className="h-[56px] sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-black/[0.08] px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-3">
+      {/* Main Content */}
+      <div className="flex-1 min-w-0 flex flex-col">
+        {/* Mobile Header */}
+        <header className="lg:hidden sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-black/[0.08] px-4 h-[60px] flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
             <button
               ref={mobileMenuOpenBtnRef}
               type="button"
-              onClick={() => setIsMobileMenuOpen(true)}
-              aria-label="Открыть меню аккаунта и поддержки"
+              aria-label="Открыть меню кабинета"
               aria-expanded={isMobileMenuOpen}
               aria-controls="dashboard-sidebar"
-              className="lg:hidden w-9 h-9 -ml-1 rounded-full flex items-center justify-center text-black hover:bg-[#F5F5F5] cursor-pointer shrink-0"
+              onClick={() => setIsMobileMenuOpen(true)}
+              className="w-10 h-10 rounded-full bg-[#F5F5F5] text-black flex items-center justify-center shrink-0 cursor-pointer"
             >
               <Menu className="w-5 h-5" />
             </button>
-
-            <span className="font-display text-[15px] font-bold tracking-[-0.02em] text-black truncate">
+            <span className="font-display text-[16px] font-bold text-black truncate">
               {currentNav.label}
             </span>
-
-            {/* Show compact balance pill in topbar ONLY on <lg screens where sidebar is hidden */}
-            {activeTab !== 'billing' && (
-              <button
-                type="button"
-                onClick={() => setActiveTab('billing')}
-                className="lg:hidden inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-mono font-semibold bg-[#F5F5F5] text-black border border-black/[0.06] shrink-0 cursor-pointer tabular-nums"
-              >
-                <span
-                  className={`w-1.5 h-1.5 rounded-full ${
-                    isBotOnline ? 'bg-[#16A34A]' : isSuspended ? 'bg-[#FE432A]' : 'bg-[#A3A3A3]'
-                  }`}
-                />
-                <span>{freeMins > 0 ? `${freeMins.toFixed(0)} мин` : `${unpaidDebtByn.toFixed(2)} BYN`}</span>
-              </button>
-            )}
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => setIsGuideOpen(true)}
-              aria-label="Шпаргалка: как запустить бота"
-              title="Краткая пошаговая шпаргалка по запуску"
-              className="min-h-[36px] px-3 rounded-full bg-white hover:bg-[#F5F5F5] border border-black/[0.12] text-black text-[12px] font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
-            >
-              <HelpCircle className="w-4 h-4 text-black shrink-0" />
-              <span className="hidden sm:inline">Шпаргалка</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setIsLiveTesterOpen(true)}
-              title="Проверить диалог с вашим ботом голосом или текстом"
-              className="min-h-[36px] px-3.5 sm:px-4 rounded-full bg-black hover:bg-[#171717] text-white text-[12px] font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
-            >
-              <Radio className="w-4 h-4 text-[#6BFF91] shrink-0" />
-              <span className="hidden sm:inline">Тестовый звонок</span>
-              <span className="sm:hidden">Тест бота</span>
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => setIsLiveTesterOpen(true)}
+            className="min-h-[36px] px-3.5 rounded-full bg-black text-white text-[12px] font-semibold inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+          >
+            <Radio className="w-3.5 h-3.5 text-[#6BFF91]" />
+            <span>Тест</span>
+          </button>
         </header>
 
-        {/* Bottom-right Save / Error Toast */}
+        {/* Save / Error Toast */}
         {(saveToast || saveError) && (
           <div
             role={saveError ? 'alert' : 'status'}
-            aria-live="polite"
-            className={`fixed bottom-20 lg:bottom-5 right-4 left-4 sm:left-auto sm:max-w-sm z-50 px-4 py-3 rounded-[14px] text-[13px] font-semibold flex items-center gap-2.5 shadow-xl border ${
-              saveError
-                ? 'bg-[#FFF5F3] text-[#991B1B] border-[#FE432A]/40'
-                : 'bg-[#0A0A0A] text-white border-white/10'
+            className={`fixed bottom-5 right-5 z-50 px-4 py-3 rounded-2xl text-[12.5px] font-semibold shadow-xl ${
+              saveError ? 'bg-[#FE432A] text-white' : 'bg-[#0A0A0A] text-white'
             }`}
           >
-            <CheckCircle2 className={`w-4 h-4 shrink-0 ${saveError ? 'text-[#FE432A]' : 'text-[#6BFF91]'}`} />
-            <span>{saveError || saveToast}</span>
+            {saveError || saveToast}
           </div>
         )}
 
-        {/* Tab Body */}
-        <div className="flex-1 px-4 py-5 pb-36 sm:px-6 lg:px-10 lg:py-7 lg:pb-16 max-w-[1060px] mx-auto w-full">
+        <div className="flex-1 w-full max-w-5xl mx-auto p-4 sm:p-6 lg:p-8">
           {activeTab === 'overview' && (
             <SimpleOverviewTab
               user={user}
               agent={agent}
               callLogs={callLogs}
               sipSettings={sipSettings}
-              onNavigateTab={(t) => {
-                if (t === 'calls' || t === 'leads') setActiveTab('leads');
-                else if (t === 'integrations' || t === 'phone') setActiveTab('phone');
-                else if (t === 'agent') setActiveTab('agent');
-                else if (t === 'billing') setActiveTab('billing');
-                else setActiveTab('overview');
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-              }}
+              onNavigateTab={(tab) => setActiveTab(tab)}
               onOpenVoiceTest={() => setIsLiveTesterOpen(true)}
-              onToggleActive={() => void handleSaveAgentWithToast({ ...agent, isActive: !agent.isActive }).catch(() => {})}
-              onOpenTopUp={navigateToBillingPayment}
-            />
-          )}
-
-          {activeTab === 'agent' && (
-            <SimpleAgentTab
-              agent={agent}
-              initialDraft={draftAgent}
-              onDraftChange={(nextDraft, dirty) => {
-                setDraftAgent(dirty ? nextDraft : null);
-                setIsAgentDirty(dirty);
-              }}
-              onSaveAgent={handleSaveAgentWithToast}
-              onOpenVoiceTest={() => setIsLiveTesterOpen(true)}
+              onToggleActive={handleToggleLineActive}
             />
           )}
 
@@ -632,82 +445,23 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
             <LeadsTab
               callLogs={callLogs}
               agent={agent}
-              onSaveAgent={handleSaveAgentWithToast}
+              onSaveAgent={async () => {}}
               telegramSettings={telegramSettings}
-              onSaveTelegram={handleSaveTelegramWithToast}
+              onSaveTelegram={async () => {}}
               webhookSettings={webhookSettings}
-              onSaveWebhook={handleSaveWebhookWithToast}
+              onSaveWebhook={async () => {}}
               onOpenVoiceTest={() => setIsLiveTesterOpen(true)}
-            />
-          )}
-
-          {activeTab === 'phone' && (
-            <PhoneTab
-              agent={agent}
-              onSaveAgent={handleSaveAgentWithToast}
-              sipSettings={sipSettings}
-              onSaveSip={handleSaveSipWithToast}
-              numberRentalMode={user.billing?.numberRentalMode}
-              onUserUpdated={onUserUpdated}
+              allowIntegrationSettings={false}
             />
           )}
 
           {activeTab === 'billing' && (
-            <BillingTab
-              user={user}
-              sipSettings={sipSettings}
-              onSaveSip={handleSaveSipWithToast}
-              onUserUpdated={onUserUpdated}
-              onNavigateTab={(t) => {
-                setActiveTab(t);
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-              }}
-              initialSelectedPackage={initialSelectedPackage}
-              onInitialPackageConsumed={onInitialPackageConsumed}
-            />
+            <BillingTab user={user} sipSettings={sipSettings} />
           )}
         </div>
       </div>
 
-      {/* 3. Mobile Bottom Tab Bar (<lg) for 1-thumb switching */}
-      <nav
-        {...(isMobileMenuOpen ? { inert: true } : {})}
-        aria-label="Быстрая навигация по разделам"
-        className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-black/[0.08] voxi-safe-bottom"
-      >
-        <div className="grid grid-cols-5 gap-0.5 px-1.5 pt-1.5">
-          {primaryNavItems.map((item) => {
-            const isActive = activeTab === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                aria-current={isActive ? 'page' : undefined}
-                onClick={() => {
-                  setActiveTab(item.id);
-                  setIsMobileMenuOpen(false);
-                  window.scrollTo({ top: 0, behavior: 'smooth' });
-                }}
-                className={`relative min-h-[48px] py-1 px-1 rounded-[12px] flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ${
-                  isActive ? 'text-black font-bold bg-[#F5F5F5]' : 'text-[#737373] font-medium hover:text-black'
-                }`}
-              >
-                <span className={isActive ? 'text-black' : 'text-[#737373]'}>{item.icon}</span>
-                <span className="text-[10.5px] leading-tight truncate max-w-full">{item.shortLabel}</span>
-                {item.badge && (
-                  <span
-                    className={`absolute top-1 right-2 w-2 h-2 rounded-full ${
-                      item.badge === 'Долг' ? 'bg-[#FE432A]' : 'bg-[#16A34A]'
-                    }`}
-                  />
-                )}
-              </button>
-            );
-          })}
-        </div>
-      </nav>
-
-      {/* Unified Live Bot Tester Native Modal Dialog */}
+      {/* Modal Voice Tester */}
       <dialog
         ref={testerDialogRef}
         {...({ closedby: 'any' } as React.DialogHTMLAttributes<HTMLDialogElement>)}
@@ -715,47 +469,27 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
         onClose={() => setIsLiveTesterOpen(false)}
         onPointerDown={handleTesterPointerDown}
         onPointerUp={handleTesterPointerUp}
-        style={{ '--dialog-max-w': '28rem' } as React.CSSProperties}
-        className="voxi-modal-dialog rounded-[24px] shadow-2xl overflow-hidden"
+        className="w-[calc(100%-1.5rem)] max-w-2xl rounded-[24px] bg-white border border-black/[0.12] shadow-2xl p-0 text-black backdrop:bg-black/65 backdrop:backdrop-blur-xs m-auto"
       >
-        {isLiveTesterOpen && (
-          <div className="p-5 sm:p-6 max-h-[88dvh] overflow-y-auto voxi-scroll">
-            <div className="flex items-center justify-between pb-3.5 mb-4 border-b border-black/[0.08] gap-2">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <span className="w-7 h-7 rounded-full bg-black text-[#6BFF91] flex items-center justify-center shrink-0">
-                  <Radio className="w-3.5 h-3.5" />
-                </span>
-                <h1 id="live-tester-dialog-title" className="font-display text-[14.5px] font-bold text-black truncate">
-                  Тест бота · {effectiveTesterAgent.companyName || user.companyName || 'Компания'}
-                </h1>
-                {isAgentDirty && (
-                  <span className="font-mono text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#D8E738] text-black shrink-0">
-                    Черновик
-                  </span>
-                )}
-              </div>
-              <button
-                type="button"
-                aria-label="Закрыть тестовый звонок"
-                onClick={() => setIsLiveTesterOpen(false)}
-                className="w-9 h-9 rounded-full flex items-center justify-center text-[#737373] hover:text-black hover:bg-[#F5F5F5] cursor-pointer shrink-0 transition-colors"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <LiveBotTester
-              agent={effectiveTesterAgent}
-              onCallCompleted={onCallCompleted}
-            />
-          </div>
-        )}
+        <div className="px-5 py-4 border-b border-black/[0.08] flex items-center justify-between">
+          <h2 id="live-tester-dialog-title" className="font-display text-[17px] font-bold text-black">
+            Проверка голосового ИИ-перехватчика
+          </h2>
+          <button
+            type="button"
+            aria-label="Закрыть проверку бота"
+            onClick={() => setIsLiveTesterOpen(false)}
+            className="w-9 h-9 rounded-full bg-[#F5F5F5] hover:bg-black hover:text-white text-black flex items-center justify-center transition-colors cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+        <div className="p-4 sm:p-6 max-h-[82vh] overflow-y-auto">
+          {isLiveTesterOpen && (
+            <LiveBotTester agent={agent} onCallCompleted={onCallCompleted} />
+          )}
+        </div>
       </dialog>
-
-      {/* Guide Modal */}
-      <GuideModal
-        isOpen={isGuideOpen}
-        onClose={() => setIsGuideOpen(false)}
-      />
     </div>
   );
 };

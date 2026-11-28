@@ -267,11 +267,19 @@ async function runHydrationSuite() {
     const benchmarkSection = await page.$('#benchmark');
     assert(benchmarkSection !== null, 'Секция бенчмарка речи #benchmark найдена на странице');
 
-    // 2.3 Модальное окно авторизации/демо
+    // 2.3 Модальное окно заявки под ключ / авторизации
     console.log('\n2.3 Проверка открытия и закрытия модального окна (AuthModal):');
     const authBtn = await page.evaluateHandle(() => {
       const buttons = Array.from(document.querySelectorAll('button'));
-      return buttons.find((b) => b.textContent && b.textContent.includes('Регистрация')) || null;
+      return (
+        buttons.find(
+          (b) =>
+            b.textContent &&
+            (b.textContent.includes('Подключить') ||
+              b.textContent.includes('Войти') ||
+              b.textContent.includes('Регистрация'))
+        ) || null
+      );
     });
 
     if (authBtn && (await authBtn.asElement())) {
@@ -294,7 +302,10 @@ async function runHydrationSuite() {
 
       const modalText = await page.$eval('dialog[aria-labelledby="auth-modal-title"]', (el) => el.textContent || '');
       assert(
-        modalText.includes('панель') || modalText.includes('Вход') || modalText.includes('Регистрация') || modalText.includes('Демо'),
+        modalText.includes('Подключение') ||
+          modalText.includes('под ключ') ||
+          modalText.includes('Вход') ||
+          modalText.includes('кабинет'),
         'Содержимое модального окна корректно отображается'
       );
 

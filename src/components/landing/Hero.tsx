@@ -139,12 +139,12 @@ export const Hero: React.FC<HeroProps> = ({ onOpenVoiceTest, onOpenAuth }) => {
               onClick={onOpenAuth}
               className="inline-flex items-center justify-center gap-2 min-h-[46px] sm:min-h-[48px] px-6 sm:px-7 rounded-full bg-[#F5F5F5] hover:bg-[#D8E738] border border-black/[0.14] text-black text-[13.5px] sm:text-[14px] font-semibold transition-colors cursor-pointer"
             >
-              <span>Регистрация</span>
+              <span>Подключить под ключ</span>
               <ArrowRightUpIcon size={16} aria-hidden="true" />
             </button>
           </div>
           <p className="mt-3 font-mono text-[11px] text-[#525252]">
-            15 минут бесплатно при регистрации · без привязки карты · до 10 звонков одновременно
+            Настройка под ключ — 0 BYN · абонплата — 0 BYN/мес · оплата в конце месяца по факту (0.65 BYN/мин)
           </p>
         </div>
 
@@ -426,7 +426,7 @@ export const Hero: React.FC<HeroProps> = ({ onOpenVoiceTest, onOpenAuth }) => {
                     0 BYN
                   </div>
                   <div className="mt-3 font-mono text-[11px] uppercase tracking-[0.08em] text-[#525252] leading-relaxed">
-                    ПОДКЛЮЧАЕМ ВАШ СУЩЕСТВУЮЩИЙ НОМЕР · БЕЗ НДС
+                    НАСТРОЙКА ПОД КЛЮЧ И АБОНПЛАТА · БЕЗ НДС
                   </div>
                 </div>
               </ScrollReveal>
@@ -455,7 +455,7 @@ export const Hero: React.FC<HeroProps> = ({ onOpenVoiceTest, onOpenAuth }) => {
                 </div>
 
                 <div className="pt-4 flex items-center justify-between gap-2 font-mono text-[10.5px] uppercase tracking-[0.1em] text-white/85">
-                  <span>YCLIENTS · BITRIX24</span>{' '}
+                  <span>YCLIENTS · GOOGLE CAL</span>{' '}
                   <span>TELEGRAM · SMS</span>
                 </div>
               </div>
@@ -488,13 +488,13 @@ export const Hero: React.FC<HeroProps> = ({ onOpenVoiceTest, onOpenAuth }) => {
                       </span>
                     </div>
 
-                    {/* Cut-off Big Metric matching ROI Calculator default (30 calls/day, 20% missed, 80 BYN) */}
+                    {/* Cut-off Big Metric matching ROI Calculator default (30 calls/day, 20% missed, 80 BYN, 0.65 BYN/min) */}
                     <div className="space-y-1">
                       <div className="text-[12.5px] text-[#525252] font-medium">
                         Сохранённая выручка / мес (базовый расчёт)
                       </div>
                       <div className="font-display text-[44px] sm:text-[46px] font-bold tracking-[-0.04em] text-black leading-none group-hover:text-[#0225AC] transition-colors tabular-nums">
-                        +5 638 BYN
+                        +5 584 BYN
                       </div>
                     </div>
                   </div>
@@ -509,7 +509,7 @@ export const Hero: React.FC<HeroProps> = ({ onOpenVoiceTest, onOpenAuth }) => {
                   className="w-full text-left rounded-[24px] bg-[#D8E738] hover:bg-[#CFE02A] p-7 sm:p-8 min-h-[260px] flex flex-col justify-between transition-colors cursor-pointer group"
                 >
                   <div className="flex items-center justify-between gap-2 font-mono text-[10.5px] uppercase tracking-[0.1em] text-black/75">
-                    <span>ЗАПУСК ЗА 5 МИНУТ · БЕЗ КАРТЫ</span>
+                    <span>НАСТРОЙКА ПОД КЛЮЧ · 0 BYN</span>
                     <ArrowRightUpIcon size={18} className="text-black transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
                   </div>
 
@@ -523,13 +523,13 @@ export const Hero: React.FC<HeroProps> = ({ onOpenVoiceTest, onOpenAuth }) => {
                         strokeLinejoin="round"
                       />
                     </svg>
-                    <span className="font-display text-[28px] sm:text-[32px] font-extrabold tracking-[-0.04em] text-black leading-[0.98]">
-                      Регистрация
+                    <span className="font-display text-[26px] sm:text-[30px] font-extrabold tracking-[-0.04em] text-black leading-[0.98]">
+                      Подключить под ключ
                     </span>
                   </div>
 
-                  <div className="font-mono text-[11px] uppercase tracking-[0.1em] text-black font-semibold">
-                    +15 МИНУТ ЗВОНКОВ В ПОДАРОК
+                  <div className="font-mono text-[11px] uppercase tracking-[0.08em] text-black font-semibold">
+                    0 BYN/МЕС АБОНПЛАТА · 0.65 BYN/МИН ПО ФАКТУ
                   </div>
                 </button>
               </ScrollReveal>

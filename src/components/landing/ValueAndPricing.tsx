@@ -5,12 +5,12 @@ import {
   PhoneCallingRoundedIcon,
   DocumentTextIcon,
   ClockCircleIcon,
+  ShieldCheckIcon,
 } from '@solar-icons/react/bold-duotone';
-import { SlidingTabs } from '@/components/motion';
 import { ScrollReveal } from './ScrollReveal';
 
 interface ValueAndPricingProps {
-  onOpenAuth: (packageId?: 'pack_300' | 'pack_1000') => void;
+  onOpenAuth: () => void;
 }
 
 export const ValueAndPricing: React.FC<ValueAndPricingProps> = ({ onOpenAuth }) => {
@@ -20,18 +20,14 @@ export const ValueAndPricing: React.FC<ValueAndPricingProps> = ({ onOpenAuth }) 
   const [averageCheck, setAverageCheck] = useState<number>(80);
   const [conversionPercent, setConversionPercent] = useState<number>(40);
 
-  // Billing Mode Toggle
-  const [billingMode, setBillingMode] = useState<'packages' | 'payg'>('packages');
-
-  // Calculator math (internal model assumption, adjustable conversion of answered missed calls into bookings)
+  // Calculator math (unified 0.65 BYN/min postpaid rate, 0 BYN/mo fixed fee)
   const callsPerMonth = callsPerDay * 30;
   const missedCallsPerMonth = Math.round(callsPerMonth * (missedPercent / 100));
   const savedBookings = Math.round(missedCallsPerMonth * (conversionPercent / 100));
   const savedRevenueMonth = savedBookings * averageCheck;
   const estimatedMinutesMonth = Math.max(1, Math.round(missedCallsPerMonth * 1.5));
-  const effectiveRate =
-    estimatedMinutesMonth >= 1000 ? 0.35 : estimatedMinutesMonth >= 300 ? 0.4 : 0.45;
-  const voxiCostMonth = Math.max(5, Math.round(estimatedMinutesMonth * effectiveRate));
+  const effectiveRate = 0.65;
+  const voxiCostMonth = Math.max(1, Math.round(estimatedMinutesMonth * effectiveRate));
   const netGainMonth = Math.max(0, savedRevenueMonth - voxiCostMonth);
   const paybackBookings = averageCheck > 0 ? Math.max(1, Math.ceil(voxiCostMonth / averageCheck)) : 1;
 
@@ -277,7 +273,7 @@ export const ValueAndPricing: React.FC<ValueAndPricingProps> = ({ onOpenAuth }) 
                   onClick={() => onOpenAuth()}
                   className="w-full h-12 px-6 rounded-full bg-white hover:bg-[#6BFF91] text-black text-[14px] font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
                 >
-                  <span>Регистрация</span>
+                  <span>Подключить под ключ</span>
                   <ArrowRightUpIcon size={17} />
                 </button>
               </div>
@@ -285,11 +281,11 @@ export const ValueAndPricing: React.FC<ValueAndPricingProps> = ({ onOpenAuth }) 
           </ScrollReveal>
         </div>
 
-        {/* PART 2: Transparent BYN Pricing */}
+        {/* PART 2: Unified Turnkey Postpaid BYN Pricing */}
         <div id="pricing" className="pt-8 space-y-12 scroll-mt-24">
           <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-4">
             <span className="font-mono text-[11px] tracking-[0.11em] uppercase text-black shrink-0">
-              ТАРИФЫ В BYN · БЕЗ НДС
+              ЕДИНЫЙ ТАРИФ ПОСТОПЛАТЫ · БЕЗ НДС
             </span>
             <div className="hidden sm:block h-px flex-1 bg-black/[0.08]" aria-hidden="true" />
             <span className="font-mono text-[11px] tracking-[0.11em] uppercase text-[#737373] shrink-0">
@@ -300,293 +296,156 @@ export const ValueAndPricing: React.FC<ValueAndPricingProps> = ({ onOpenAuth }) 
           <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
             <div className="max-w-2xl space-y-4">
               <h2 className="font-display font-bold text-black text-[40px] sm:text-[62px] lg:text-[78px] leading-[0.95] tracking-[-0.045em]">
-                Платите только
+                0 BYN за старт.
                 <br />
-                за время разговора
+                Оплата в конце месяца
               </h2>
               <p className="text-[15px] leading-relaxed text-[#525252]">
-                Все цены указаны в BYN <strong>без НДС</strong> (ИП Беляков К. О., УНП 193991846, освобождение от НДС по НК РБ). Посекундная тарификация диалога после ответа бота (учитываются и речь клиента, и ответы ИИ); гудки до снятия трубки — 0 BYN.
+                Никаких пакетов сгорающих минут и ежемесячной абонплаты: мы бесплатно настраиваем ИИ-перехватчика под ваш прайс и номер РБ, а вы платите только за фактическое время разговоров по счёту в конце месяца (без НДС, ИП Беляков К. О., УНП 193991846).
               </p>
             </div>
 
-            <div className="shrink-0">
-              <SlidingTabs<'packages' | 'payg'>
-                ariaLabel="Формат оплаты тарифов Voxi.by"
-                value={billingMode}
-                onChange={setBillingMode}
-                className="bg-[#F5F5F5] border-black/[0.08]"
-                options={[
-                  { value: 'packages', label: 'Пакеты минут (до −22%)' },
-                  { value: 'payg', label: 'Поминутно (постоплата)' },
-                ]}
-              />
+            <div className="shrink-0 inline-flex items-center gap-2.5 px-4 py-2.5 rounded-full bg-[#F5F5F5] border border-black/[0.08] font-mono text-[11.5px] font-semibold text-black">
+              <span className="w-2 h-2 rounded-full bg-[#10B981]" aria-hidden="true" />
+              <span>ПОД КЛЮЧ · БЕЗ АБОНПЛАТЫ</span>
             </div>
           </div>
 
-          {billingMode === 'packages' ? (
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 items-stretch">
-              {/* Tier 1: Starter */}
-              <ScrollReveal delayMs={0}>
-                <div className="h-full rounded-[28px] bg-[#F5F5F5] border border-black/[0.08] p-7 sm:p-8 flex flex-col justify-between gap-8">
-                  <div className="space-y-6">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="editorial-mono text-[#525252]">ТЕСТ-ДРАЙВ</span>{' '}
-                      <span className="font-mono text-[11px] px-2.5 py-0.5 rounded-full bg-white border border-black/[0.08] text-black">
-                        БЕЗ КАРТЫ
-                      </span>
-                    </div>
-
-                    <div>
-                      <h3 className="font-display text-[24px] font-bold text-black">Стартовый</h3>
-                      <p className="mt-1.5 text-[13.5px] text-[#525252] leading-relaxed">
-                        Проверить голос, сценарий и передачу заявок в Telegram на реальных вызовах.
-                      </p>
-                    </div>
-
-                    <div className="pt-1">
-                      <div className="flex items-baseline gap-1.5">
-                        <span className="font-display text-[48px] font-extrabold leading-none tracking-[-0.04em] text-black">
-                          0
-                        </span>{' '}
-                        <span className="font-mono text-[14px] font-semibold text-[#525252]">
-                          BYN · без НДС
-                        </span>
-                      </div>
-                      <div className="mt-1.5 font-mono text-[12px] text-[#1C3B36] font-medium">
-                        15 минут живых звонков (~10 вызовов) в подарок
-                      </div>
-                    </div>
-
-                    <ul className="space-y-3 pt-5 border-t border-black/[0.08] text-[13.5px] text-[#262626]">
-                      <li className="flex items-start gap-2.5">
-                        <CheckCircleIcon size={17} className="text-black shrink-0 mt-0.5" />
-                        <span>15 минут телефонных диалогов при регистрации</span>
-                      </li>
-                      <li className="flex items-start gap-2.5">
-                        <CheckCircleIcon size={17} className="text-black shrink-0 mt-0.5" />
-                        <span>Готовые шаблоны: СТО, автошкола, клиника, салон, услуги</span>
-                      </li>
-                      <li className="flex items-start gap-2.5">
-                        <CheckCircleIcon size={17} className="text-black shrink-0 mt-0.5" />
-                        <span>Голоса Анна и Максим (отклик на фразу ~0.5 сек)</span>
-                      </li>
-                      <li className="flex items-start gap-2.5">
-                        <CheckCircleIcon size={17} className="text-black shrink-0 mt-0.5" />
-                        <span>Мгновенные карточки заявок в Telegram и SMS-визитки</span>
-                      </li>
-                    </ul>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => onOpenAuth()}
-                    className="w-full h-12 rounded-full bg-white border border-black/[0.16] hover:border-black hover:bg-black hover:text-white text-black text-[13.5px] font-medium transition-colors cursor-pointer"
-                  >
-                    Регистрация
-                  </button>
-                </div>
-              </ScrollReveal>
-
-              {/* Tier 2: Business 300 (Featured Obsidian) */}
-              <ScrollReveal delayMs={70}>
-                <div className="h-full rounded-[28px] bg-[#0A0A0A] text-white p-7 sm:p-8 flex flex-col justify-between gap-8">
-                  <div className="space-y-6">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="editorial-mono text-[#6BFF91]">ОПТИМАЛЬНЫЙ</span>{' '}
-                      <span className="font-mono text-[11px] font-semibold uppercase tracking-wider px-3 py-1 rounded-full bg-[#D8E738] text-black">
-                        Выгода −11%
-                      </span>
-                    </div>
-
-                    <div>
-                      <h3 className="font-display text-[24px] font-bold text-white">
-                        Пакет 300 минут
-                      </h3>
-                      <p className="mt-1.5 text-[13.5px] text-white/70 leading-relaxed">
-                        Для СТО, автошкол, клиник и салонов со стабильным потоком обращений.
-                      </p>
-                    </div>
-
-                    <div className="pt-1">
-                      <div className="flex items-baseline gap-1.5">
-                        <span className="font-display text-[48px] font-extrabold leading-none tracking-[-0.04em] text-white">
-                          120
-                        </span>{' '}
-                        <span className="font-mono text-[14px] font-semibold text-white/65">
-                          BYN · без НДС
-                        </span>
-                      </div>
-                      <div className="mt-1.5 font-mono text-[12px] text-[#6BFF91]">
-                        0.40 BYN / мин · посекундно · не сгорают
-                      </div>
-                    </div>
-
-                    <ul className="space-y-3 pt-5 border-t border-white/[0.12] text-[13.5px] text-white/85">
-                      <li className="flex items-start gap-2.5">
-                        <CheckCircleIcon size={17} className="text-[#6BFF91] shrink-0 mt-0.5" />
-                        <span>300 минут — ≈200 звонков (около 80 записей по калькулятору)</span>
-                      </li>
-                      <li className="flex items-start gap-2.5">
-                        <CheckCircleIcon size={17} className="text-[#6BFF91] shrink-0 mt-0.5" />
-                        <span>Бессрочный остаток — без ежемесячного сгорания</span>
-                      </li>
-                      <li className="flex items-start gap-2.5">
-                        <CheckCircleIcon size={17} className="text-[#6BFF91] shrink-0 mt-0.5" />
-                        <span>Подключаем ваш существующий номер (до 10 линий параллельно)</span>
-                      </li>
-                      <li className="flex items-start gap-2.5">
-                        <CheckCircleIcon size={17} className="text-[#6BFF91] shrink-0 mt-0.5" />
-                        <span>Синхронизация с YCLIENTS, Bitrix24, amoCRM и 1С</span>
-                      </li>
-                      <li className="flex items-start gap-2.5">
-                        <CheckCircleIcon size={17} className="text-[#6BFF91] shrink-0 mt-0.5" />
-                        <span>Перевод сложных звонков на живого сотрудника</span>
-                      </li>
-                      <li className="flex items-start gap-2.5">
-                        <CheckCircleIcon size={17} className="text-[#6BFF91] shrink-0 mt-0.5" />
-                        <span>Доступность 99,9% и односторонние акты (пост. Минфина № 13)</span>
-                      </li>
-                    </ul>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => onOpenAuth('pack_300')}
-                    className="w-full h-12 rounded-full bg-white hover:bg-[#6BFF91] text-black text-[13.5px] font-semibold transition-colors cursor-pointer"
-                  >
-                    Регистрация · 300 минут
-                  </button>
-                </div>
-              </ScrollReveal>
-
-              {/* Tier 3: Scale 1000 */}
-              <ScrollReveal delayMs={140}>
-                <div className="h-full rounded-[28px] bg-white border border-black/[0.12] p-7 sm:p-8 flex flex-col justify-between gap-8">
-                  <div className="space-y-6">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="editorial-mono text-[#525252]">МАКСИМАЛЬНАЯ ВЫГОДА</span>{' '}
-                      <span className="font-mono text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-[#1C3B36] text-[#6BFF91]">
-                        −22%
-                      </span>
-                    </div>
-
-                    <div>
-                      <h3 className="font-display text-[24px] font-bold text-black">
-                        Пакет 1 000 минут
-                      </h3>
-                      <p className="mt-1.5 text-[13.5px] text-[#525252] leading-relaxed">
-                        Для медцентров, сетей филиалов, автосервисов в сезон и активной рекламы.
-                      </p>
-                    </div>
-
-                    <div className="pt-1">
-                      <div className="flex items-baseline gap-1.5">
-                        <span className="font-display text-[48px] font-extrabold leading-none tracking-[-0.04em] text-black">
-                          350
-                        </span>{' '}
-                        <span className="font-mono text-[14px] font-semibold text-[#525252]">
-                          BYN · без НДС
-                        </span>
-                      </div>
-                      <div className="mt-1.5 font-mono text-[12px] text-[#1C3B36] font-semibold">
-                        0.35 BYN / мин · посекундно · экономия 100 BYN
-                      </div>
-                    </div>
-
-                    <ul className="space-y-3 pt-5 border-t border-black/[0.08] text-[13.5px] text-[#262626]">
-                      <li className="flex items-start gap-2.5">
-                        <CheckCircleIcon size={17} className="text-black shrink-0 mt-0.5" />
-                        <span>1 000 минут — ≈670 звонков (около 270 записей), не сгорают</span>
-                      </li>
-                      <li className="flex items-start gap-2.5">
-                        <CheckCircleIcon size={17} className="text-black shrink-0 mt-0.5" />
-                        <span>До 10 параллельных вызовов (больше для сетей по запросу)</span>
-                      </li>
-                      <li className="flex items-start gap-2.5">
-                        <CheckCircleIcon size={17} className="text-black shrink-0 mt-0.5" />
-                        <span>Односторонние акты по пост. Минфина РБ № 13 (без НДС)</span>
-                      </li>
-                      <li className="flex items-start gap-2.5">
-                        <CheckCircleIcon size={17} className="text-black shrink-0 mt-0.5" />
-                        <span>Оплата картой (БЕЛКАРТ, Visa, MC) или через ЕРИП</span>
-                      </li>
-                    </ul>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => onOpenAuth('pack_1000')}
-                    className="w-full h-12 rounded-full bg-black hover:bg-[#222222] text-white text-[13.5px] font-medium transition-colors cursor-pointer"
-                  >
-                    Регистрация · 1 000 минут
-                  </button>
-                </div>
-              </ScrollReveal>
-            </div>
-          ) : (
-            /* Postpaid Mode */
-            <div className="rounded-[28px] bg-[#F5F5F5] border border-black/[0.08] p-7 sm:p-10 max-w-4xl mx-auto">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-8 items-center">
-                <div className="space-y-4">
-                  <span className="editorial-mono text-[#525252]">ПОСТОПЛАТА ПО ИТОГАМ МЕСЯЦА</span>
-                  <h3 className="font-display text-[30px] font-bold tracking-tight text-black">
-                    Поминутный тариф (по факту)
-                  </h3>
-                  <p className="text-[14px] leading-relaxed text-[#525252]">
-                    Удобно для старта или сезонной нагрузки: платите по итогам месяца за фактическое время разговоров (посекундный расчёт после 15 сек).
-                  </p>
-                  <div className="flex items-baseline gap-1.5 pt-2">
-                    <span className="font-display text-[48px] font-extrabold leading-none text-black">
-                      0.45
-                    </span>{' '}
-                    <span className="font-mono text-[14px] font-semibold text-[#525252]">
-                      BYN / мин · без НДС
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+            {/* Left 7 Cols: Featured Obsidian Unified Postpaid Card */}
+            <ScrollReveal delayMs={0} className="lg:col-span-7">
+              <div className="h-full rounded-[28px] bg-[#0A0A0A] text-white p-7 sm:p-9 lg:p-10 flex flex-col justify-between gap-8">
+                <div className="space-y-6">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="editorial-mono text-[#6BFF91]">
+                      ИИ-ПЕРЕХВАТЧИК ПОД КЛЮЧ · ПОСТОПЛАТА
+                    </span>
+                    <span className="font-mono text-[11px] font-semibold uppercase tracking-wider px-3 py-1 rounded-full bg-[#D8E738] text-black">
+                      0 BYN / МЕС АБОНПЛАТА
                     </span>
                   </div>
-                  <div className="font-mono text-[11.5px] text-[#1C3B36]">
-                    Первые 15 минут при регистрации — бесплатно (кредитный лимит счёта 100 BYN)
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 pt-1">
+                    <div className="rounded-[20px] bg-white/[0.06] border border-white/[0.1] p-5">
+                      <div className="font-mono text-[11px] uppercase tracking-wider text-white/60">
+                        Запуск и абонплата
+                      </div>
+                      <div className="mt-2 flex items-baseline gap-1.5">
+                        <span className="font-display text-[44px] font-extrabold leading-none tracking-[-0.04em] text-white">
+                          0
+                        </span>
+                        <span className="font-mono text-[13px] font-semibold text-white/65">
+                          BYN / мес
+                        </span>
+                      </div>
+                      <p className="mt-2 text-[12.5px] text-white/70 leading-snug">
+                        Инженеры Voxi.by сами собирают промпт, подключают АТС и CRM
+                      </p>
+                    </div>
+
+                    <div className="rounded-[20px] bg-white/[0.06] border border-[#6BFF91]/35 p-5">
+                      <div className="font-mono text-[11px] uppercase tracking-wider text-[#6BFF91]">
+                        Единая ставка по факту
+                      </div>
+                      <div className="mt-2 flex items-baseline gap-1.5">
+                        <span className="font-display text-[44px] font-extrabold leading-none tracking-[-0.04em] text-[#6BFF91]">
+                          0.65
+                        </span>
+                        <span className="font-mono text-[13px] font-semibold text-white/80">
+                          BYN / мин · без НДС
+                        </span>
+                      </div>
+                      <p className="mt-2 text-[12.5px] text-white/70 leading-snug">
+                        Посекундно после 15 сек · гудки до ответа и сбросы — 0 BYN
+                      </p>
+                    </div>
+                  </div>
+
+                  <ul className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-4 border-t border-white/[0.12] text-[13.5px] text-white/85">
+                    <li className="flex items-start gap-2.5">
+                      <CheckCircleIcon size={17} className="text-[#6BFF91] shrink-0 mt-0.5" />
+                      <span>Настройка прайса, скрипта и правил записи инженером Voxi.by</span>
+                    </li>
+                    <li className="flex items-start gap-2.5">
+                      <CheckCircleIcon size={17} className="text-[#6BFF91] shrink-0 mt-0.5" />
+                      <span>Подключение вашего номера А1, МТС, Белтелеком (до 10 линий)</span>
+                    </li>
+                    <li className="flex items-start gap-2.5">
+                      <CheckCircleIcon size={17} className="text-[#6BFF91] shrink-0 mt-0.5" />
+                      <span>Прямая запись в YCLIENTS / Google Календарь + заявки в Telegram</span>
+                    </li>
+                    <li className="flex items-start gap-2.5">
+                      <CheckCircleIcon size={17} className="text-[#6BFF91] shrink-0 mt-0.5" />
+                      <span>Счёт 1-го числа в 00:05 · 7 дней на оплату · акты по Минфину № 13</span>
+                    </li>
+                  </ul>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => onOpenAuth()}
+                  className="w-full h-12 rounded-full bg-white hover:bg-[#6BFF91] text-black text-[14px] font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                >
+                  <span>Оставить заявку на подключение под ключ</span>
+                  <ArrowRightUpIcon size={17} />
+                </button>
+              </div>
+            </ScrollReveal>
+
+            {/* Right 5 Cols: Postpaid Safety Ceiling & Anti-Spam Protection */}
+            <ScrollReveal delayMs={80} className="lg:col-span-5">
+              <div className="h-full rounded-[28px] bg-[#F5F5F5] border border-black/[0.08] p-7 sm:p-9 flex flex-col justify-between gap-6">
+                <div className="space-y-5">
+                  <div className="inline-flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.1em] text-[#1C3B36] font-semibold">
+                    <ShieldCheckIcon size={17} />
+                    <span>ЗАЩИТА БЮДЖЕТА КАК В КОРП. МТС</span>
+                  </div>
+
+                  <div>
+                    <h3 className="font-display text-[26px] font-bold tracking-tight text-black leading-tight">
+                      Порог безопасности 100 BYN и защита от скликивания
+                    </h3>
+                    <p className="mt-2 text-[13.5px] text-[#525252] leading-relaxed">
+                      Вы спокойно платите 1-го числа по факту (например, наговорили на 55 BYN — оплатили 55 BYN). А чтобы ни зависшая линия, ни спам-звонки никогда не раздули ваш счёт, встроены 3 автоматических предохранителя:
+                    </p>
+                  </div>
+
+                  <div className="space-y-3 text-[13px]">
+                    <div className="rounded-[18px] bg-white border border-black/[0.07] p-4">
+                      <div className="font-semibold text-black">
+                        1. Порог постоплаты — 100 BYN (~153 мин)
+                      </div>
+                      <p className="mt-1 text-[12.5px] text-[#525252] leading-snug">
+                        Если при шквале обращений набежало 100 BYN внутри месяца, руководителю приходит SMS со ссылкой на оплату в 1 клик (ЕРИП / карта без входа в кабинет).
+                      </p>
+                    </div>
+
+                    <div className="rounded-[18px] bg-white border border-black/[0.07] p-4">
+                      <div className="font-semibold text-black">
+                        2. Лимит 3,5 минуты на один разговор
+                      </div>
+                      <p className="mt-1 text-[12.5px] text-[#525252] leading-snug">
+                        Даже если абонент забыл положить трубку в кармане, линия автоматически завершит вызов и не сожжёт лишние минуты.
+                      </p>
+                    </div>
+
+                    <div className="rounded-[18px] bg-white border border-black/[0.07] p-4">
+                      <div className="font-semibold text-black">
+                        3. Антиспам: до 3 перехватов в час с 1 номера
+                      </div>
+                      <p className="mt-1 text-[12.5px] text-[#525252] leading-snug">
+                        Роботы-обзвонщики и автоответчики отсекаются за 0 BYN до начала тарификации.
+                      </p>
+                    </div>
                   </div>
                 </div>
 
-                <div className="space-y-3 bg-white rounded-[20px] p-6 border border-black/[0.07] text-[13px]">
-                  <div className="flex items-start gap-3">
-                    <ClockCircleIcon size={18} className="text-black shrink-0 mt-0.5" />
-                    <div>
-                      <div className="font-semibold text-black">Счёт выставляется 1-го числа в 00:05</div>
-                      <div className="text-[#666666] text-[12px]">
-                        Посекундная детализация по каждому звонку в личном кабинете
-                      </div>
-                    </div>
-                  </div>
-                  <div className="flex items-start gap-3">
-                    <CheckCircleIcon size={18} className="text-[#10B981] shrink-0 mt-0.5" />
-                    <div>
-                      <div className="font-semibold text-black">7 дней на оплату без блокировки</div>
-                      <div className="text-[#666666] text-[12px]">
-                        Ассистент не останавливается в середине рабочей недели
-                      </div>
-                    </div>
-                  </div>
-                  <div className="flex items-start gap-3">
-                    <CheckCircleIcon size={18} className="text-[#10B981] shrink-0 mt-0.5" />
-                    <div>
-                      <div className="font-semibold text-black">ЕРИП, БЕЛКАРТ, Visa, Mastercard</div>
-                      <div className="text-[#666666] text-[12px]">
-                        Онлайн через шлюз bePaid в BYN без НДС и валютных комиссий
-                      </div>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => onOpenAuth()}
-                    className="w-full mt-2 h-11 rounded-full bg-black hover:bg-[#222222] text-white text-[13px] font-medium transition-colors cursor-pointer"
-                  >
-                    Регистрация
-                  </button>
+                <div className="pt-3 border-t border-black/[0.08] font-mono text-[11px] text-[#525252]">
+                  Договор с фиксацией УНП юрлица / ИП · оплата через bePaid и ЕРИП
                 </div>
               </div>
-            </div>
-          )}
+            </ScrollReveal>
+          </div>
 
           {/* Full Billing, Telecom & Accounting Clarity Grid (4 explicit disclosures) */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
@@ -598,7 +457,7 @@ export const ValueAndPricing: React.FC<ValueAndPricingProps> = ({ onOpenAuth }) 
                 <div className="flex flex-wrap items-center gap-2 font-semibold text-black">
                   <span>Как считаются и округляются минуты</span>{' '}
                   <span className="font-mono text-[10.5px] px-2 py-0.5 rounded-full bg-white border border-black/[0.08]">
-                    Посекундно
+                    Посекундно · 0.65 BYN/мин
                   </span>
                 </div>
                 <p className="text-[#525252] leading-relaxed">
@@ -619,7 +478,7 @@ export const ValueAndPricing: React.FC<ValueAndPricingProps> = ({ onOpenAuth }) 
                   </span>
                 </div>
                 <p className="text-[#525252] leading-relaxed">
-                  При подключении через условную переадресацию на выделенный номер Voxi (15 BYN/мес) переадресованный вызов оплачивается вашей компанией своему оператору (А1, МТС, Белтелеком) по тарифу вашей SIM-карты или линии. При прямом интернет-подключении облачной АТС плата за переадресацию не взимается.
+                  При подключении через условную переадресацию пропущенных вызовов переадресованный звонок оплачивается вашей компанией своему оператору (А1, МТС, Белтелеком) по тарифу вашей SIM-карты или линии. При прямом SIP-подключении облачной АТС плата за переадресацию не взимается.
                 </p>
               </div>
             </div>
@@ -636,7 +495,7 @@ export const ValueAndPricing: React.FC<ValueAndPricingProps> = ({ onOpenAuth }) 
                   </span>
                 </div>
                 <p className="text-[#525252] leading-relaxed">
-                  Прямое бесплатное подключение доступно юрлицам и ИП на корпоративных тарифах с услугой «Виртуальная АТС» у А1 или «Облачная АТС» у МТС, а также на номерах Unitalk и IMS «Белтелеком». На обычных SIM-картах физлиц и базовых мобильных тарифах без облачной АТС используется переадресация.
+                  Прямое бесплатное подключение доступно юрлицам и ИП на корпоративных тарифах с услугой «Виртуальная АТС» у А1 или «Облачная АТС» у МТС, а также на номерах Unitalk и IMS «Белтелеком». На обычных SIM-картах без облачной АТС наши инженеры настраивают условную переадресацию.
                 </p>
               </div>
             </div>
@@ -653,7 +512,7 @@ export const ValueAndPricing: React.FC<ValueAndPricingProps> = ({ onOpenAuth }) 
                   </span>
                 </div>
                 <p className="text-[#525252] leading-relaxed">
-                  Публичный договор с резидентом РБ — ИП Беляков К. О. (УНП 193991846), расчёты <strong>без НДС</strong> согласно НК РБ. По итогам месяца выставляются <strong>односторонние акты оказанных услуг</strong> в соответствии с постановлением Минфина РБ № 13.
+                  Публичный договор с резидентом РБ — ИП Беляков К. О. (УНП 193991846), расчёты <strong>без НДС</strong> согласно НК РБ. По итогам месяца в кабинете руководителя формируются <strong>односторонние акты оказанных услуг</strong> в соответствии с постановлением Минфина РБ № 13.
                 </p>
               </div>
             </div>

@@ -2,6 +2,9 @@
 declare(strict_types=1);
 
 define('VOXI_API_BOOT', true);
+define('VOXI_FIXED_RATE_PER_MINUTE', 0.65);
+define('VOXI_FIXED_CREDIT_LIMIT_BYN', 100.00);
+define('VOXI_FIXED_SUBSCRIPTION_BYN', 0.00);
 ini_set('display_errors', '0');
 error_reporting(E_ALL);
 date_default_timezone_set('Europe/Minsk');
@@ -376,7 +379,7 @@ function voxi_ensure_schema(PDO $pdo, string $dbName): void
 {
     $markerFile = rtrim(sys_get_temp_dir(), DIRECTORY_SEPARATOR)
         . DIRECTORY_SEPARATOR
-        . 'voxi_schema_v6_' . substr(hash('sha256', $dbName), 0, 16) . '.ok';
+        . 'voxi_schema_v7_' . substr(hash('sha256', $dbName), 0, 16) . '.ok';
 
     if (is_file($markerFile) && (time() - (int)@filemtime($markerFile)) < 3600) {
         return;
@@ -389,9 +392,11 @@ function voxi_ensure_schema(PDO $pdo, string $dbName): void
           `password_hash` VARCHAR(255) NOT NULL,
           `company_name` VARCHAR(255) NOT NULL DEFAULT 'Моя компания РБ',
           `unp` VARCHAR(32) DEFAULT NULL,
-          `niche` VARCHAR(64) NOT NULL DEFAULT 'driving_school',
-          `balance_minutes` DECIMAL(10, 2) NOT NULL DEFAULT 15.00,
-          `rate_per_minute` DECIMAL(6, 2) NOT NULL DEFAULT 0.45,
+          `owner_phone` VARCHAR(64) DEFAULT NULL,
+          `business_sphere` VARCHAR(191) DEFAULT NULL,
+          `niche` VARCHAR(64) NOT NULL DEFAULT 'auto_service',
+          `balance_minutes` DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
+          `rate_per_minute` DECIMAL(6, 2) NOT NULL DEFAULT 0.65,
           `spent_minutes` DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
           `spent_total_byn` DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
           `number_rental_mode` VARCHAR(16) NOT NULL DEFAULT 'own_sip',
@@ -526,11 +531,11 @@ function voxi_ensure_schema(PDO $pdo, string $dbName): void
           `invoice_number` VARCHAR(64) NOT NULL,
           `billable_minutes` DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
           `free_minutes_used` DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
-          `rate_per_minute` DECIMAL(6, 2) NOT NULL DEFAULT 0.45,
+          `rate_per_minute` DECIMAL(6, 2) NOT NULL DEFAULT 0.65,
           `minutes_amount_byn` DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
-          `subscription_fee_byn` DECIMAL(10, 2) NOT NULL DEFAULT 15.00,
+          `subscription_fee_byn` DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
           `paid_early_byn` DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
-          `total_amount_byn` DECIMAL(10, 2) NOT NULL DEFAULT 15.00,
+          `total_amount_byn` DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
           `status` VARCHAR(16) NOT NULL DEFAULT 'open',
           `issued_at` DATETIME DEFAULT NULL,
           `due_date` DATETIME DEFAULT NULL,
@@ -541,6 +546,20 @@ function voxi_ensure_schema(PDO $pdo, string $dbName): void
           UNIQUE KEY `uniq_monthly_invoice_user_period` (`user_id`, `period_ym`),
           KEY `monthly_invoices_user_id_idx` (`user_id`),
           KEY `monthly_invoices_status_due_idx` (`status`, `due_date`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+
+        "CREATE TABLE IF NOT EXISTS `lead_requests` (
+          `id` CHAR(36) NOT NULL,
+          `contact_name` VARCHAR(191) NOT NULL,
+          `company_name` VARCHAR(255) DEFAULT NULL,
+          `owner_phone` VARCHAR(64) NOT NULL,
+          `business_sphere` VARCHAR(191) NOT NULL,
+          `unp` VARCHAR(32) DEFAULT NULL,
+          `status` VARCHAR(24) NOT NULL DEFAULT 'new',
+          `ip_address` VARCHAR(64) DEFAULT NULL,
+          `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          PRIMARY KEY (`id`),
+          KEY `lead_requests_created_idx` (`created_at`)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
     ];
 
@@ -573,6 +592,8 @@ function voxi_ensure_schema(PDO $pdo, string $dbName): void
     // Безопасная миграция существующих таблиц
     $allMigrated = true;
     $allMigrated = voxi_ensure_column($pdo, 'users', 'unp', 'VARCHAR(32) DEFAULT NULL') && $allMigrated;
+    $allMigrated = voxi_ensure_column($pdo, 'users', 'owner_phone', 'VARCHAR(64) DEFAULT NULL') && $allMigrated;
+    $allMigrated = voxi_ensure_column($pdo, 'users', 'business_sphere', 'VARCHAR(191) DEFAULT NULL') && $allMigrated;
     $allMigrated = voxi_ensure_column($pdo, 'users', 'number_rental_mode', "VARCHAR(16) NOT NULL DEFAULT 'own_sip'") && $allMigrated;
     $allMigrated = voxi_ensure_column($pdo, 'users', 'monthly_subscription_byn', 'DECIMAL(10, 2) NOT NULL DEFAULT 0.00') && $allMigrated;
     $allMigrated = voxi_ensure_column($pdo, 'users', 'credit_limit_byn', 'DECIMAL(10, 2) NOT NULL DEFAULT 100.00') && $allMigrated;
@@ -707,8 +728,11 @@ function voxi_format_user_session(array $u): array
         'id' => (string)$u['id'],
         'email' => (string)$u['email'],
         'companyName' => (string)$u['company_name'],
+        'unp' => trim((string)($u['unp'] ?? '')),
+        'ownerPhone' => trim((string)($u['owner_phone'] ?? '')),
+        'businessSphere' => trim((string)($u['business_sphere'] ?? '')),
         'balanceMinutes' => round((float)$u['balance_minutes'], 2),
-        'ratePerMinute' => round((float)$u['rate_per_minute'], 2),
+        'ratePerMinute' => VOXI_FIXED_RATE_PER_MINUTE,
         'spentMinutes' => round((float)$u['spent_minutes'], 2),
         'isMock' => false,
     ];
@@ -885,6 +909,133 @@ function voxi_notify_admin_telegram(string $htmlText): bool
     unset($ch);
 
     return $httpCode >= 200 && $httpCode < 300;
+}
+
+/**
+ * Отправка системного SMS руководителю бизнеса (о достижении лимита 100 BYN и счёте за месяц)
+ * через шлюзы РБ SMS.by или RocketSMS.by.
+ */
+function voxi_send_sms(string $phoneRaw, string $messageText, string $senderName = 'Voxi'): bool
+{
+    $digits = preg_replace('/\D+/', '', $phoneRaw) ?? '';
+    if (strlen($digits) < 9 || trim($messageText) === '') {
+        return false;
+    }
+
+    // 1. SMS.by API v1
+    $smsByToken = trim(voxi_env(['SMS_BY_TOKEN'], ''));
+    if ($smsByToken !== '') {
+        $qs = http_build_query([
+            'token' => $smsByToken,
+            'message' => $messageText,
+            'phone' => $digits,
+        ]);
+        $ch = curl_init("https://app.sms.by/api/v1/sendQuickSMS?{$qs}");
+        curl_setopt_array($ch, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT => 6,
+            CURLOPT_CONNECTTIMEOUT => 3,
+        ]);
+        $resp = @curl_exec($ch);
+        $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        unset($ch);
+        $decoded = is_string($resp) ? json_decode($resp, true) : null;
+        if ($code >= 200 && $code < 300 && empty($decoded['error'])) {
+            return true;
+        }
+    }
+
+    // 2. RocketSMS.by API
+    $rocketUser = trim(voxi_env(['ROCKETSMS_USERNAME'], ''));
+    $rocketPass = trim(voxi_env(['ROCKETSMS_PASSWORD'], ''));
+    if ($rocketUser !== '' && $rocketPass !== '') {
+        $ch = curl_init('https://api.rocketsms.by/simple/send');
+        curl_setopt_array($ch, [
+            CURLOPT_POST => true,
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT => 6,
+            CURLOPT_CONNECTTIMEOUT => 3,
+            CURLOPT_POSTFIELDS => http_build_query([
+                'username' => $rocketUser,
+                'password' => $rocketPass,
+                'phone' => $digits,
+                'text' => $messageText,
+                'sender' => $senderName,
+            ]),
+        ]);
+        $resp = @curl_exec($ch);
+        $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        unset($ch);
+        $decoded = is_string($resp) ? json_decode($resp, true) : null;
+        if ($code >= 200 && $code < 300 && empty($decoded['error'])) {
+            return true;
+        }
+    }
+
+    error_log("[voxi][sms] SMS queued/skipped (no active SMS_BY_TOKEN / ROCKETSMS credentials) to +{$digits}: {$messageText}");
+    return false;
+}
+
+/**
+ * Генерация и проверка криптографического токена оплаты счёта в 1 клик из SMS.
+ */
+function voxi_generate_invoice_pay_token(string $invoiceId, string $userId): string
+{
+    global $VOXI_CONFIG;
+    $secret = (string)($VOXI_CONFIG['bepaid_secret_key'] ?? '')
+        . '|' . (string)($VOXI_CONFIG['db_pass'] ?? '')
+        . '|' . (string)($VOXI_CONFIG['admin_master_pin'] ?? '')
+        . '|voxi_1click_pay_v2';
+    return substr(hash_hmac('sha256', "{$invoiceId}|{$userId}", $secret), 0, 24);
+}
+
+function voxi_verify_invoice_pay_token(string $invoiceId, string $userId, string $providedToken): bool
+{
+    if ($invoiceId === '' || $userId === '' || strlen($providedToken) !== 24) {
+        return false;
+    }
+    $expected = voxi_generate_invoice_pay_token($invoiceId, $userId);
+    return hash_equals($expected, strtolower($providedToken));
+}
+
+function voxi_public_site_base_url(): string
+{
+    global $VOXI_CONFIG;
+    $configured = rtrim(trim((string)($VOXI_CONFIG['public_site_url'] ?? '')), '/');
+    if ($configured !== '') {
+        return $configured;
+    }
+    $rawHost = trim((string)($_SERVER['HTTP_HOST'] ?? 'voxi.by'));
+    $hostWithoutPort = strtolower((string)explode(':', $rawHost)[0]);
+    if ($hostWithoutPort === 'localhost' || $hostWithoutPort === '127.0.0.1') {
+        return "http://{$rawHost}";
+    }
+    if (in_array($hostWithoutPort, ['voxi.by', 'www.voxi.by'], true)) {
+        return "https://{$rawHost}";
+    }
+    return 'https://voxi.by';
+}
+
+/**
+ * Немедленно завершает HTTP-ответ клиенту/вебхуку, позволяя доделать отправку в Telegram / SMS / CRM в фоне.
+ */
+function voxi_finish_http_response(array $payload, int $status = 200): void
+{
+    http_response_code($status);
+    header('Content-Type: application/json; charset=utf-8');
+    header('Cache-Control: no-store, no-cache, must-revalidate');
+    $json = (string)json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    header('Content-Length: ' . strlen($json));
+    header('Connection: close');
+    echo $json;
+    if (function_exists('litespeed_finish_request')) {
+        @litespeed_finish_request();
+    } elseif (function_exists('fastcgi_finish_request')) {
+        @fastcgi_finish_request();
+    } else {
+        @ob_end_flush();
+        @flush();
+    }
 }
 
 require_once __DIR__ . '/billing_helpers.php';

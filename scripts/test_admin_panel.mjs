@@ -83,18 +83,36 @@ function startStaticServer(baseDir) {
                     companyName: 'Автошкола «Салют»',
                     unp: '193542109',
                     phone: '+375 (29) 112-44-55',
+                    ownerPhone: '+375291124455',
+                    businessSphere: 'Автошкола / мотошкола',
                     email: 'salut@voxi.by',
                     niche: 'driving_school',
                     city: 'Минск',
-                    balanceMinutes: 120,
+                    balanceMinutes: 0,
                     spentMinutesTotal: 45,
-                    spentBynTotal: 20.25,
-                    ratePerMinute: 0.45,
+                    spentBynTotal: 29.25,
+                    ratePerMinute: 0.65,
+                    creditLimitByn: 100,
+                    currentMonthByn: 19.5,
+                    currentMonthMinutes: 30,
+                    billingStatus: 'active',
                     sipProvider: 'mts',
                     sipStatus: 'connected',
                     isActive: true,
                     createdAt: '12.11.2026',
                     contractNumber: 'ДГ-2026/001'
+                  }
+                ],
+                leadRequests: [
+                  {
+                    id: 'lead-1',
+                    contactName: 'Дмитрий · СТО АвтоМастер',
+                    ownerPhone: '+375296001122',
+                    businessSphere: 'СТО и автосервис',
+                    isCustomSphere: false,
+                    unp: '193888777',
+                    status: 'new',
+                    createdAt: '28.11.2026 18:10'
                   }
                 ],
                 transactions: [
@@ -151,7 +169,21 @@ function startStaticServer(baseDir) {
               }));
               return;
             }
-            if (action === 'admin_add_minutes' || action === 'admin_toggle_client' || action === 'admin_update_client_sip' || action === 'admin_update_client_billing' || action === 'admin_mark_invoice_paid' || action === 'admin_close_month') {
+            if (action === 'admin_create_client') {
+              res.writeHead(200, { 'Content-Type': 'application/json' });
+              res.end(JSON.stringify({
+                ok: true,
+                userId: 'client-new-1',
+                email: body.email || 'new@voxi.by',
+                password: body.password || 'Voxi12345',
+                companyName: body.companyName || 'СТО АвтоМастер',
+                unp: body.unp || '193888777',
+                ratePerMinute: 0.65,
+                creditLimitByn: 100
+              }));
+              return;
+            }
+            if (action === 'admin_toggle_client' || action === 'admin_update_client_sip' || action === 'admin_mark_invoice_paid' || action === 'admin_close_month' || action === 'admin_save_client_workspace') {
               res.writeHead(200, { 'Content-Type': 'application/json' });
               res.end(JSON.stringify({ ok: true, closedCount: 1, overdueSuspendedCount: 0 }));
               return;
@@ -300,10 +332,10 @@ async function runAdminPanelTest() {
     console.log('✅ Все KPI и статусы инфраструктуры Беларуси подтверждены');
 
     // 3. Switch to Clients tab
-    console.log('\n--- ШАГ 3: Управление клиентами и балансами ---');
+    console.log('\n--- ШАГ 3: Управление клиентами под ключ и создание кабинета ---');
     await page.evaluate(() => {
       const btn = Array.from(document.querySelectorAll('button')).find((b) =>
-        b.innerText.includes('Клиенты и балансы')
+        b.innerText.includes('Клиенты под ключ')
       );
       if (btn) btn.click();
     });
@@ -311,32 +343,30 @@ async function runAdminPanelTest() {
     await page.waitForFunction(() => {
       return document.body.innerText.includes('Автошкола «Салют»') && document.body.innerText.includes('УНП: 193542109');
     }, { timeout: 4000 });
-    console.log('✅ Таблица клиентов отображается (УНП компаний, остатки минут, тарифы)');
+    console.log('✅ Таблица клиентов отображается (УНП компаний, 0.65 BYN/мин, лимит 100 BYN)');
 
-    // Test quick refill modal
-    console.log('Тестируем начисление минут клиенту (+50 мин)...');
+    // Test Create Client modal from lead request ("В кабинет")
+    console.log('Тестируем открытие модального окна «+ Создать клиента»...');
     await page.evaluate(() => {
-      const refillBtn = Array.from(document.querySelectorAll('button')).find((b) =>
-        b.innerText.includes('+ Минуты')
+      const createBtn = Array.from(document.querySelectorAll('button')).find((b) =>
+        b.innerText.includes('Создать клиента')
       );
-      if (refillBtn) refillBtn.click();
+      if (createBtn) createBtn.click();
     });
 
     await page.waitForFunction(() => {
-      return document.body.innerText.includes('Начисление минут клиенту');
+      return document.body.innerText.includes('Создать клиента под ключ');
     }, { timeout: 3000 });
+    console.log('✅ Модальное окно создания клиента под ключ открывается');
 
     await page.evaluate(() => {
-      const confirmBtn = Array.from(document.querySelectorAll('button')).find((b) =>
-        b.innerText.includes('Подтвердить начисление')
+      const cancelBtn = Array.from(document.querySelectorAll('button')).find((b) =>
+        b.innerText.trim() === 'Отмена'
       );
-      if (confirmBtn) confirmBtn.click();
+      if (cancelBtn) cancelBtn.click();
     });
 
-    await page.waitForFunction(() => {
-      return document.body.innerText.includes('Начислено +50 минут');
-    }, { timeout: 3000 });
-    console.log('✅ Начисление минут выполнено успешно');
+    await new Promise((r) => setTimeout(r, 250));
 
     // Test A1 line assignment modal
     console.log('Тестируем модальное окно привязки линии А1 ВАТС...');

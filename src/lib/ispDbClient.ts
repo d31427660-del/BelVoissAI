@@ -215,10 +215,45 @@ export async function ispConfirmResetPassword(
   };
 }
 
-export async function ispSaveAgent(agent: AgentConfig): Promise<void> {
+export async function ispSubmitLead(payload: {
+  contactName: string;
+  companyName?: string;
+  ownerPhone: string;
+  businessSphere: string;
+  unp?: string;
+}): Promise<{ ok: boolean; leadId?: string; message: string }> {
+  const { isJson, data } = await callIspDb('submit_lead', {
+    method: 'POST',
+    body: payload as Record<string, unknown>,
+  });
+  if (!isJson || !data?.ok) {
+    throw new Error(data?.error || 'Не удалось отправить заявку. Проверьте подключение или напишите нам в Telegram.');
+  }
+  return {
+    ok: true,
+    leadId: data.leadId ? String(data.leadId) : undefined,
+    message: String(data.message || 'Заявка успешно отправлена!'),
+  };
+}
+
+export async function ispToggleMyBot(isActive: boolean): Promise<boolean> {
+  const { status, isJson, data } = await callIspDb('toggle_my_bot', {
+    method: 'POST',
+    body: { isActive },
+  });
+  if (!isJson || !data?.ok) {
+    if (status === 401) {
+      setSessionHint(false);
+    }
+    throw new Error(data?.error || 'Не удалось переключить статус линии');
+  }
+  return Boolean(data.isActive);
+}
+
+export async function ispSaveAgent(agent: AgentConfig, adminToken?: string): Promise<void> {
   const { status, isJson, data } = await callIspDb('save_agent', {
     method: 'POST',
-    body: { agent },
+    body: { agent, ...(adminToken ? { adminToken } : {}) },
   });
   if (!isJson || !data?.ok) {
     if (status === 401) {
@@ -236,6 +271,7 @@ export async function ispSaveIntegrations(payload: {
   sipSettings?: SipSettings;
   telegramSettings?: TelegramSettings;
   webhookSettings?: WebhookSettings;
+  adminToken?: string;
 }): Promise<void> {
   const { status, isJson, data } = await callIspDb('save_integrations', {
     method: 'POST',
@@ -305,6 +341,7 @@ export interface IspAdminDataResult {
   transactions: any[];
   telephonyLogs: any[];
   monthlyInvoices: any[];
+  leadRequests?: any[];
 }
 
 export async function ispFetchAdminData(adminToken: string): Promise<IspAdminDataResult | null> {
@@ -333,6 +370,7 @@ export async function ispFetchAdminData(adminToken: string): Promise<IspAdminDat
         transactions: [],
         telephonyLogs: [],
         monthlyInvoices: [],
+        leadRequests: [],
       };
     }
     return {
@@ -342,10 +380,100 @@ export async function ispFetchAdminData(adminToken: string): Promise<IspAdminDat
       transactions: Array.isArray(data.transactions) ? data.transactions : [],
       telephonyLogs: Array.isArray(data.telephonyLogs) ? data.telephonyLogs : [],
       monthlyInvoices: Array.isArray(data.monthlyInvoices) ? data.monthlyInvoices : [],
+      leadRequests: Array.isArray(data.leadRequests) ? data.leadRequests : [],
     };
   } catch {
     return null;
   }
+}
+
+export async function ispAdminCreateClient(
+  adminToken: string,
+  payload: {
+    companyName: string;
+    unp: string;
+    ownerPhone: string;
+    businessSphere: string;
+    niche: string;
+    city?: string;
+    email: string;
+    password?: string;
+  }
+): Promise<{
+  ok: boolean;
+  error?: string;
+  clientId?: string;
+  email?: string;
+  password?: string;
+  companyName?: string;
+  unp?: string;
+  ownerPhone?: string;
+}> {
+  try {
+    const { isJson, data } = await callIspDb('admin_create_client', {
+      method: 'POST',
+      body: { adminToken, ...payload },
+    });
+    if (!isJson || !data?.ok) {
+      return { ok: false, error: data?.error || 'Не удалось создать аккаунт клиента' };
+    }
+    return {
+      ok: true,
+      clientId: String(data.clientId),
+      email: String(data.email),
+      password: String(data.password),
+      companyName: String(data.companyName),
+      unp: String(data.unp),
+      ownerPhone: String(data.ownerPhone),
+    };
+  } catch {
+    return { ok: false, error: 'Сетевая ошибка при создании клиента' };
+  }
+}
+
+export async function ispAdminGetClientWorkspace(
+  adminToken: string,
+  clientId: string
+): Promise<IspWorkspaceBundle | null> {
+  try {
+    const { isJson, data } = await callIspDb('admin_get_client_workspace', {
+      method: 'POST',
+      body: { adminToken, clientId },
+    });
+    if (!isJson || !data?.ok || !data?.user) {
+      return null;
+    }
+    return {
+      user: data.user as UserSession,
+      agent: (data.agent as AgentConfig) || null,
+      sipSettings: (data.sipSettings as SipSettings) || null,
+      telegramSettings: (data.telegramSettings as TelegramSettings) || null,
+      webhookSettings: (data.webhookSettings as WebhookSettings) || null,
+      callLogs: Array.isArray(data.callLogs) ? (data.callLogs as CallLog[]) : [],
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function ispAdminSaveClientWorkspace(
+  adminToken: string,
+  clientId: string,
+  payload: {
+    agent?: AgentConfig;
+    sipSettings?: SipSettings;
+    telegramSettings?: TelegramSettings;
+    webhookSettings?: WebhookSettings;
+  }
+): Promise<boolean> {
+  const { isJson, data } = await callIspDb('admin_save_client_workspace', {
+    method: 'POST',
+    body: { adminToken, clientId, ...payload },
+  });
+  if (!isJson || !data?.ok) {
+    throw new Error(data?.error || 'Не удалось сохранить конфигурацию клиента');
+  }
+  return true;
 }
 
 export async function ispAdminAddMinutes(

@@ -523,13 +523,13 @@ export function App() {
             <BeforeAfterComparison />
 
             <ValueAndPricing
-              onOpenAuth={(pkgId) => {
+              onOpenAuth={() => {
                 if (user) {
-                  setPendingPackageId(pkgId ?? null);
+                  setPendingPackageId(null);
                   setCurrentView('dashboard');
                   window.scrollTo({ top: 0, behavior: 'smooth' });
                 } else {
-                  openAuthModal('signup', pkgId ?? null);
+                  openAuthModal('signup', null);
                 }
               }}
             />
@@ -646,8 +646,9 @@ export function App() {
                 callLogs={callLogs}
                 onCallCompleted={handleRecordCompletedCall}
                 onOpenVoiceTest={() => setIsVoiceTestModalOpen(true)}
-                initialSelectedPackage={pendingPackageId}
-                onInitialPackageConsumed={() => setPendingPackageId(null)}
+                onToggleAgentState={(nextActive) => {
+                  setAgent((prev) => ({ ...prev, isActive: nextActive }));
+                }}
                 onExitToLanding={() => {
                   setCurrentView('landing');
                   window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -695,13 +696,6 @@ export function App() {
             initialMode={authModalInitialMode}
             initialResetEmail={resetLinkData?.email}
             initialResetToken={resetLinkData?.token}
-            pendingPackageLabel={
-              pendingPackageId === 'pack_300'
-                ? 'Пакет 300 минут (120 BYN)'
-                : pendingPackageId === 'pack_1000'
-                ? 'Пакет 1 000 минут (350 BYN)'
-                : null
-            }
             onClose={(reason) => {
               setIsAuthModalOpen(false);
               if (reason !== 'authenticated') {

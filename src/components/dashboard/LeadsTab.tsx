@@ -30,6 +30,8 @@ interface LeadsTabProps {
   webhookSettings?: WebhookSettings;
   onSaveWebhook?: (settings: WebhookSettings) => Promise<void> | void;
   onOpenVoiceTest?: () => void;
+  allowIntegrationSettings?: boolean;
+  defaultOpenIntegrations?: boolean;
 }
 
 const nativeSwitchAttr = { switch: '' } as React.InputHTMLAttributes<HTMLInputElement>;
@@ -42,9 +44,11 @@ export const LeadsTab: React.FC<LeadsTabProps> = ({
   onSaveTelegram,
   webhookSettings,
   onSaveWebhook,
-  onOpenVoiceTest
+  onOpenVoiceTest,
+  allowIntegrationSettings = false,
+  defaultOpenIntegrations = false,
 }) => {
-  const [isIntegrationsOpen, setIsIntegrationsOpen] = useState(false);
+  const [isIntegrationsOpen, setIsIntegrationsOpen] = useState(defaultOpenIntegrations);
   const [isSavingSettings, setIsSavingSettings] = useState(false);
   const tgInputRef = useRef<HTMLInputElement>(null);
 
@@ -339,35 +343,37 @@ export const LeadsTab: React.FC<LeadsTabProps> = ({
           </div>
         </div>
 
-        <button
-          type="button"
-          aria-expanded={isIntegrationsOpen}
-          aria-controls="leads-integrations-panel"
-          onClick={() => setIsIntegrationsOpen((prev) => !prev)}
-          className={`min-h-[40px] px-4 rounded-full border text-[12.5px] font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer self-start sm:self-auto shrink-0 ${
-            isIntegrationsOpen
-              ? 'bg-black text-white border-black'
-              : 'bg-white hover:bg-[#F5F5F5] text-black border-black/[0.12]'
-          }`}
-        >
-          <span
-            className={`w-2 h-2 rounded-full shrink-0 ${
-              isTelegramReady ? 'bg-[#16A34A]' : 'bg-[#D8E738]'
+        {allowIntegrationSettings && (
+          <button
+            type="button"
+            aria-expanded={isIntegrationsOpen}
+            aria-controls="leads-integrations-panel"
+            onClick={() => setIsIntegrationsOpen((prev) => !prev)}
+            className={`min-h-[40px] px-4 rounded-full border text-[12.5px] font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer self-start sm:self-auto shrink-0 ${
+              isIntegrationsOpen
+                ? 'bg-black text-white border-black'
+                : 'bg-white hover:bg-[#F5F5F5] text-black border-black/[0.12]'
             }`}
-          />
-          <SettingsIcon className="w-4 h-4 shrink-0" />
-          <span>{isTelegramReady ? 'Telegram и CRM' : 'Настроить Telegram и CRM'}</span>
-          <ChevronDown className={`w-3.5 h-3.5 transition-transform ${isIntegrationsOpen ? 'rotate-180' : ''}`} />
-        </button>
+          >
+            <span
+              className={`w-2 h-2 rounded-full shrink-0 ${
+                isTelegramReady ? 'bg-[#16A34A]' : 'bg-[#D8E738]'
+              }`}
+            />
+            <SettingsIcon className="w-4 h-4 shrink-0" />
+            <span>{isTelegramReady ? 'Telegram, YCLIENTS и CRM' : 'Настроить Telegram и CRM'}</span>
+            <ChevronDown className={`w-3.5 h-3.5 transition-transform ${isIntegrationsOpen ? 'rotate-180' : ''}`} />
+          </button>
+        )}
       </div>
 
-      {/* Subtle 1-line Telegram nudge when unconfigured and panel is closed */}
-      {!isTelegramReady && !isIntegrationsOpen && (
+      {/* Subtle 1-line Telegram nudge when unconfigured and panel is closed (admin only) */}
+      {allowIntegrationSettings && !isTelegramReady && !isIntegrationsOpen && (
         <div className="px-4 py-3 rounded-[16px] bg-[#F5F5F5] border border-black/[0.06] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-[12.5px]">
           <div className="flex items-center gap-2.5 text-[#404040]">
             <Send className="w-4 h-4 text-black shrink-0" />
             <span>
-              Подключите Telegram, чтобы мгновенно получать имя клиента, телефон и услугу после каждого звонка.
+              Подключите Telegram клиента, чтобы мгновенно доставлять имя, телефон и услугу после каждого перехваченного звонка.
             </span>
           </div>
           <button
@@ -384,8 +390,8 @@ export const LeadsTab: React.FC<LeadsTabProps> = ({
         </div>
       )}
 
-      {/* 2. On-Demand Delivery & CRM Settings Panel */}
-      {isIntegrationsOpen && (
+      {/* 2. On-Demand Delivery & CRM Settings Panel (admin only) */}
+      {allowIntegrationSettings && isIntegrationsOpen && (
         <form
           id="leads-integrations-panel"
           aria-label="Настройки уведомлений и интеграций"

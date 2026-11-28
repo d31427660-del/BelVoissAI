@@ -158,7 +158,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 }}
                 className="min-h-[44px] sm:min-h-[40px] px-3.5 sm:px-5 rounded-full bg-black hover:bg-[#171717] text-white text-[12.5px] sm:text-[13px] font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
               >
-                <span>Регистрация</span>
+                <span>Подключить под ключ</span>
                 <ArrowRightUpIcon size={15} className="hidden sm:inline text-[#6BFF91]" aria-hidden="true" />
               </button>
             </div>
@@ -221,7 +221,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 }}
                 className="w-full min-h-[44px] px-4 rounded-full bg-black hover:bg-[#171717] text-[13.5px] font-semibold text-white transition-colors cursor-pointer"
               >
-                Регистрация
+                Подключить под ключ
               </button>
             )}
             {!user && (

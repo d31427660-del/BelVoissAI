@@ -73,14 +73,21 @@ Options -Indexes
   RewriteRule ^(.*)$ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
 
   # Запрет прямого доступа к служебным файлам конфигурации PHP
-  RewriteRule ^(dist/)?api/(config|bootstrap|billing_helpers)\.php$ - [F,L]
+  RewriteRule ^(dist/)?api/(config|bootstrap|billing_helpers|calendar_helpers)\.php$ - [F,L]
+
+  # Короткие ссылки из SMS для оплаты счёта в 1 клик: /pay/<invoiceId>/<token>
+  RewriteCond %{DOCUMENT_ROOT}/dist/api/pay.php -f
+  RewriteRule ^pay/([a-zA-Z0-9-]+)/([a-fA-F0-9]{24})/?$ dist/api/pay.php?i=$1&t=$2 [QSA,L]
+
+  RewriteCond %{DOCUMENT_ROOT}/api/pay.php -f
+  RewriteRule ^pay/([a-zA-Z0-9-]+)/([a-fA-F0-9]{24})/?$ api/pay.php?i=$1&t=$2 [QSA,L]
 
   # Запросы к API -> dist/api/<file>.php (или api/<file>.php, если в корне)
   RewriteCond %{DOCUMENT_ROOT}/dist/api/$1.php -f
-  RewriteRule ^api/(db|chat|tts|bepaid-checkout|bepaid-webhook|cron-billing|dispatch-webhook|telephony|calendar|vapi-webhook|telegram-webhook)/?$ dist/api/$1.php [QSA,L]
+  RewriteRule ^api/(db|chat|tts|pay|bepaid-checkout|bepaid-webhook|cron-billing|dispatch-webhook|telephony|calendar|vapi-webhook|telegram-webhook)/?$ dist/api/$1.php [QSA,L]
 
   RewriteCond %{DOCUMENT_ROOT}/api/$1.php -f
-  RewriteRule ^api/(db|chat|tts|bepaid-checkout|bepaid-webhook|cron-billing|dispatch-webhook|telephony|calendar|vapi-webhook|telegram-webhook)/?$ api/$1.php [QSA,L]
+  RewriteRule ^api/(db|chat|tts|pay|bepaid-checkout|bepaid-webhook|cron-billing|dispatch-webhook|telephony|calendar|vapi-webhook|telegram-webhook)/?$ api/$1.php [QSA,L]
 
   # Запрет доступа к служебным файлам исходников (.git, src, public, node_modules, scripts, архивам и секретам)
   RewriteRule ^(\.git|src|public|node_modules|database|scripts|\.env|\.env\.example|package\.json|package-lock\.json|tsconfig\.json|vite\.config\.ts) - [F,L]

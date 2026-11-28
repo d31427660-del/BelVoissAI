@@ -97,6 +97,14 @@
     font-feature-settings: "rlig" 1, "calt" 1;
     overflow-wrap: break-word;
   }
+
+  dialog:modal {
+    overscroll-behavior: contain;
+  }
+  dialog::backdrop {
+    overflow: hidden;
+    overscroll-behavior: contain;
+  }
 }
 
 /* Touch-friendly target sizing (Modern Web Guidance: form-factor-adaptation) */
