@@ -22,7 +22,7 @@ export const TelephonyIntegrations: React.FC = () => {
               по всей Беларуси.
             </h2>
             <p className="max-w-xl text-[14.5px] sm:text-[16px] text-[#525252] leading-relaxed">
-              Телефонный узел размещён в Минске и принимает звонки с мобильных и городских номеров всех областей РБ (Минск, Брест, Витебск, Гомель, Гродно, Могилёв и районные центры) — подключаем ваш существующий номер.
+              Инженеры Voxi.by бесплатно подключают ваш существующий мобильный или городской номер во всех областях РБ (Минск, Брест, Витебск, Гомель, Гродно, Могилёв и районные центры) — без смены рекламных контактов.
             </p>
           </div>
         </ScrollReveal>
@@ -83,9 +83,9 @@ export const TelephonyIntegrations: React.FC = () => {
               </a>
               <span>CRM</span>
               <span className="font-mono text-[10px] sm:text-[11px] font-normal uppercase tracking-[0.09em] leading-[1.35] text-black self-end pb-2 sm:pb-3">
-                YCLIENTS, BITRIX24,
+                YCLIENTS, GOOGLE КАЛЕНДАРЬ,
                 <br />
-                AMOCRM, 1С
+                BITRIX24, AMOCRM
               </span>
             </div>
           </ScrollReveal>
@@ -94,9 +94,9 @@ export const TelephonyIntegrations: React.FC = () => {
           <ScrollReveal delayMs={160}>
             <div className="flex flex-wrap items-end gap-x-4 gap-y-2 lg:pl-[36%]">
               <span className="font-mono text-[10px] sm:text-[11px] font-normal uppercase tracking-[0.09em] leading-[1.35] text-black pb-2 sm:pb-3 order-2 sm:order-1">
-                КАРТОЧКА ЛИДА
+                КАРТОЧКА ЛИДА ЗА 1 СЕКУНДУ
                 <br />
-                ЗА 1 СЕКУНДУ
+                + SMS / VIBER ВИЗИТКА
               </span>
               <span className="order-1 sm:order-2">Telegram</span>
             </div>
@@ -127,10 +127,10 @@ export const TelephonyIntegrations: React.FC = () => {
               </span>
             </div>
             <h3 className="font-display text-[20px] font-bold tracking-[-0.025em] text-black">
-              Подключаем ваш существующий номер через переадресацию за 1 минуту
+              Подключаем ваш существующий номер через переадресацию под ключ
             </h3>
             <p className="text-[13.5px] text-[#404040] leading-relaxed">
-              Подходит для любых тарифов физлиц, ИП и компаний без облачной АТС. Включаете переадресацию «если не ответили за 10 сек» или после 18:00 на выделенный номер Voxi (А1). Исходящий переадресованный вызов оплачивается вами своему мобильному оператору по вашему текущему тарифу.
+              Подходит для любых тарифов ИП и компаний без облачной АТС. Инженер Voxi.by выдаёт готовый код переадресации «если не ответили за 10–12 сек» или после 18:00 на выделенный многоканальный шлюз Voxi (А1 ВАТС). Переадресованный вызов оплачивается вами своему оператору по тарифу вашей SIM-карты.
             </p>
           </div>
 

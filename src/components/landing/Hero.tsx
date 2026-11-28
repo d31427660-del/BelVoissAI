@@ -257,7 +257,8 @@ export const Hero: React.FC<HeroProps> = ({ onOpenVoiceTest, onOpenAuth }) => {
                     ПРИВЕТСТВИЕ БОТА · ЗАКОН РБ № 99-З
                   </span>
                   <div className="font-display text-[20px] sm:text-[22px] font-bold tracking-[-0.03em] leading-[1.18] text-black">
-                    «Здравствуйте! СТО „Минск-Моторс“, голосовой ИИ-ассистент Анна. Разговор записывается. Чем могу помочь?»
+                    «Здравствуйте! {activeDemo.company}, голосовой ИИ-ассистент{' '}
+                    {activeDemo.voice === 'maxim' ? 'Максим' : 'Анна'}. Разговор записывается. Чем могу помочь?»
                   </div>
                   <div className="flex items-center justify-between gap-2 font-mono text-[10.5px] uppercase tracking-wider text-[#525252]">
                     <span>ДО 10 ЛИНИЙ ПАРАЛЛЕЛЬНО</span>{' '}
@@ -343,7 +344,7 @@ export const Hero: React.FC<HeroProps> = ({ onOpenVoiceTest, onOpenAuth }) => {
                     А1 · МТС · Белтелеком
                   </div>
                   <div className="text-[13px] text-white/85 leading-snug">
-                    Узел связи в Минске — подключаем ваш существующий номер в любом городе Беларуси
+                    Приём звонков по всей Беларуси — подключаем ваш существующий номер в Минске и любом городе РБ
                   </div>
                 </div>
               </div>

@@ -598,11 +598,7 @@ export const VoiceTestModal: React.FC<VoiceTestModalProps> = ({
             />
             <span className="font-display text-[13px] font-bold tracking-[-0.01em] text-white">Тест голоса Voxi.by</span>
             <span className="px-2.5 py-0.5 rounded-full bg-white/10 border border-white/15 font-mono text-[10px] text-[#6BFF91]">
-              {aiProvider === 'yandexgpt-lite'
-                ? 'YandexGPT Lite + SpeechKit'
-                : aiProvider === 'local-fallback'
-                ? 'Локальный режим + SpeechKit'
-                : 'Yandex SpeechKit'}
+              Веб-демо в браузере
             </span>
           </div>
 
@@ -977,7 +973,7 @@ export const VoiceTestModal: React.FC<VoiceTestModalProps> = ({
                   }}
                   className="min-h-[42px] px-5 rounded-full bg-black hover:bg-[#171717] text-white font-semibold text-xs transition-colors cursor-pointer"
                 >
-                  Настроить под себя (+15 мин)
+                  Подключить под ключ (0 BYN)
                 </button>
               </div>
             </div>

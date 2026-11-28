@@ -68,7 +68,7 @@ const EDITORIAL_CARDS: EditorialNicheCard[] = [
     tiltClass: 'rotate-[1.8deg]',
     footerLeft: 'АВТОШКОЛЫ РБ',
     footerRight: '1 050 BYN · КАТ. B',
-    tileLabel: 'КАТЕГОРИЯ B · РАССРОЧКА',
+    tileLabel: 'АВТОШКОЛА «ДРАЙВ-МИНСК»',
     tileHeadline: 'КУРС 1 050 BYN · ВЕЧЕРНЯЯ ГРУППА',
     tileNote: 'Консультации по графикам, медкомиссии и запись на вводное занятие.',
     voice: 'anna',
@@ -212,8 +212,8 @@ export const NicheScenarios: React.FC<NicheScenariosProps> = ({
           <br />
           по нишам
         </h2>
-        <p className="mt-6 max-w-[440px] mx-auto text-[15px] sm:text-[17px] leading-[1.45] font-medium text-black">
-          Готовая логика диалога и запись в BYN для автосервисов, автошкол, клиник и сервисного бизнеса Беларуси.
+        <p className="mt-6 max-w-[520px] mx-auto text-[15px] sm:text-[17px] leading-[1.45] font-medium text-black">
+          Готовая логика диалога под ключ и запись в BYN для всех 37+ сфер бизнеса Беларуси — от СТО, автошкол и клиник до доставки, ремонта и торговли.
         </p>
 
         {/* Minimal Carousel Arrows */}
