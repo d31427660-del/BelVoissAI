@@ -452,7 +452,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               {/* 3. Сфера бизнеса РБ с живым поиском + Другое */}
               <div>
                 <label className="block text-[12.5px] font-semibold text-black mb-1.5">
-                  3. Сфера бизнеса *
+                  3. Сфера бизнеса в Беларуси *
                 </label>
                 <BusinessSpherePicker
                   value={businessSphere}

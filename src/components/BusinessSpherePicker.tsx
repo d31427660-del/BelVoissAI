@@ -41,6 +41,7 @@ export const BusinessSpherePicker: React.FC<BusinessSpherePickerProps> = ({
   );
 
   const rootRef = useRef<HTMLDivElement>(null);
+  const listboxRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const customInputRef = useRef<HTMLInputElement>(null);
   const triggerBtnRef = useRef<HTMLButtonElement>(null);
@@ -48,6 +49,7 @@ export const BusinessSpherePicker: React.FC<BusinessSpherePickerProps> = ({
   useEffect(() => {
     if (!isOpen) return;
     const t = window.setTimeout(() => {
+      listboxRef.current?.scrollIntoView({ block: 'nearest' });
       searchInputRef.current?.focus({ preventScroll: true });
     }, 20);
     return () => window.clearTimeout(t);
@@ -167,10 +169,11 @@ export const BusinessSpherePicker: React.FC<BusinessSpherePickerProps> = ({
 
       {isOpen && (
         <div
+          ref={listboxRef}
           id={listboxId}
           role="listbox"
           aria-label="Сферы бизнеса в Беларуси"
-          className={`absolute left-0 right-0 z-50 mt-1 rounded-[16px] border shadow-2xl overflow-hidden ${
+          className={`mt-1.5 rounded-[16px] border shadow-lg overflow-hidden ${
             isDark
               ? 'bg-zinc-950 border-white/15 text-white'
               : 'bg-white border-black/[0.12] text-black'
@@ -221,7 +224,7 @@ export const BusinessSpherePicker: React.FC<BusinessSpherePickerProps> = ({
           </search>
 
           {/* Прокручиваемый компактный список категорий */}
-          <div className="max-h-[230px] overflow-y-auto p-1.5 space-y-2 voxi-scroll">
+          <div className="max-h-[180px] overflow-y-auto p-1.5 space-y-2 voxi-scroll">
             {filteredGroups.length === 0 ? (
               <div
                 className={`px-3 py-3 text-[12.5px] text-center ${
