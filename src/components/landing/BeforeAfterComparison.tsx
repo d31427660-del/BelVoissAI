@@ -37,7 +37,7 @@ export const BeforeAfterComparison: React.FC = () => {
       );
     } else {
       VoiceSimulator.speak(
-        'Здравствуйте! СТО «Минск-Моторс», меня зовут Анна, разговор записывается. На завтра у нас есть свободный подъемник в 10:30 и в 18:30. Записать вас?',
+        'Здравствуйте! СТО «Минск-Моторс», голосовой ИИ-ассистент Анна, разговор записывается. На завтра у нас есть свободный подъемник в 10:30 и в 18:30. Записать вас?',
         'anna',
         () => setPlayingSide('voxi'),
         () => setPlayingSide(null)
@@ -58,7 +58,7 @@ export const BeforeAfterComparison: React.FC = () => {
           </span>
           <div className="h-px flex-1 bg-black/[0.08]" aria-hidden="true" />
           <span className="font-mono text-[11px] tracking-[0.11em] uppercase text-[#737373] shrink-0">
-            0 ПРОПУЩЕННЫХ ВЫЗОВОВ
+            ДО 10 ЗВОНКОВ ПАРАЛЛЕЛЬНО · 99,9% ДОСТУПНОСТЬ
           </span>
         </div>
 
@@ -71,8 +71,7 @@ export const BeforeAfterComparison: React.FC = () => {
           </h2>
 
           <p className="max-w-sm text-[15px] sm:text-[16px] leading-relaxed text-[#525252]">
-            До 30% звонков в Беларуси приходится на пик загрузки, обед и время после 18:30.
-            Перезвон через пару часов почти всегда означает потерю оплаченного рекламой лида.
+            По внутренней оценке Voxi.by на пилотных проектах в РБ, до 30% звонков в сфере услуг приходится на часы пик, обед и время после 18:30, а отложенный перезвон снижает доходимость до записи на 35–45%.
           </p>
         </div>
 
@@ -90,7 +89,7 @@ export const BeforeAfterComparison: React.FC = () => {
                     <span className="editorial-mono text-black font-semibold">ДО · БЕЗ VOXI.BY</span>
                   </div>
                   <span className="font-mono text-[11px] uppercase tracking-wider px-3 py-1 rounded-full bg-[#FE432A]/12 text-[#C82A14] font-semibold">
-                    −35–45% лидов
+                    −35–45% лидов · внутр. оценка
                   </span>
                 </div>
 
@@ -177,17 +176,16 @@ export const BeforeAfterComparison: React.FC = () => {
                     </span>
                   </div>
                   <span className="font-mono text-[11px] uppercase tracking-wider px-3 py-1 rounded-full bg-[#6BFF91] text-black font-semibold">
-                    0 пропущенных
+                    До 10 звонков параллельно
                   </span>
                 </div>
 
                 <div>
                   <h3 className="font-display text-[26px] sm:text-[32px] font-bold leading-[1.08] tracking-[-0.03em] text-white">
-                    Мгновенный ответ за 0.5 сек и готовая запись в графике
+                    Снятие трубки с 1-го гудка и отклик в диалоге ~0.5 сек
                   </h3>
                   <p className="mt-3 text-[15px] leading-relaxed text-white/70">
-                    Voxi.by берёт трубку с первого гудка в любое время суток, разговаривает как
-                    компетентный администратор, называет цены в BYN и сразу фиксирует визит.
+                    ИИ-ассистент принимает до 10 одновременных звонков на номер (расширяется для сетей) при целевой доступности 99,9%. При техработах или занятости всех линий вызов автоматически уходит на резервный телефон сотрудника.
                   </p>
                 </div>
 
@@ -199,9 +197,9 @@ export const BeforeAfterComparison: React.FC = () => {
                     </span>
                     <div className="text-[13px] sm:text-[14px] text-white/80 leading-snug">
                       <strong className="font-semibold text-white block">
-                        Ответ за 0.5 секунды без гудков
+                        Снятие трубки с первого гудка
                       </strong>
-                      Живое приветствие от имени вашей компании. Клиент не успевает положить трубку.
+                      Представляется голосовым ИИ-ассистентом вашей компании и предупреждает о записи. Пауза перед ответом на реплику — ~0.5 сек.
                     </div>
                   </li>
                   <li className="flex items-start gap-3.5 rounded-[18px] bg-white/[0.06] p-4 border border-white/[0.08]">
@@ -247,7 +245,7 @@ export const BeforeAfterComparison: React.FC = () => {
                 </button>
                 <span className="editorial-mono text-[#6BFF91] flex items-center gap-1.5">
                   <CheckCircleIcon size={14} />
-                  <span>ОТКЛИК 0.5 СЕК</span>
+                  <span>ОТКЛИК НА ФРАЗУ ~0.5 СЕК</span>
                 </span>
               </div>
             </div>

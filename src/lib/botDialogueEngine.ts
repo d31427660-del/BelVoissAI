@@ -80,20 +80,27 @@ export const NICHE_QUICK_QUESTIONS: Record<
 export function ensureMandatoryGreetingNotice(greeting: string): string {
   const trimmed = (greeting || '').trim();
   if (!trimmed) {
-    return 'Здравствуйте! Разговор записывается. Чтобы переключиться на менеджера, скажите «соедините с менеджером». Чем я могу вам помочь?';
+    return 'Здравствуйте! Вам отвечает голосовой ИИ-ассистент. Разговор записывается. Чтобы переключиться на менеджера, скажите «соедините с менеджером». Чем я могу вам помочь?';
   }
 
+  const hasAiNotice =
+    /(?:ии[- ]?(?:ассистент|администратор|помощник)|голосовой\s+(?:ии|робот|бот|помощник|ассистент)|виртуальный\s+(?:помощник|администратор|ассистент)|робот[- ]?помощник)/i.test(
+      trimmed
+    );
   const hasRecordingNotice = /записыва|запись разговора|подлежит записи/i.test(trimmed);
   const hasManagerNotice =
     /(?:переключ|соедин|позов|перевед|свяж|скажите).*(?:менеджер|оператор|администратор|специалист|человек)/i.test(
       trimmed
     );
 
-  if (hasRecordingNotice && hasManagerNotice) {
+  if (hasAiNotice && hasRecordingNotice && hasManagerNotice) {
     return trimmed;
   }
 
   const missingParts: string[] = [];
+  if (!hasAiNotice) {
+    missingParts.push('Вам отвечает голосовой ИИ-ассистент.');
+  }
   if (!hasRecordingNotice) {
     missingParts.push('Разговор записывается.');
   }
@@ -118,13 +125,13 @@ export function adaptGreetingForVoice(
   companyName?: string,
   templateCompanyName?: string
 ): string {
-  let result = rawGreeting || 'Здравствуйте! Чем я могу вам помочь?';
+  let result = rawGreeting || 'Здравствуйте! Вам отвечает голосовой ИИ-ассистент. Чем я могу вам помочь?';
   const voiceLabel = voice === 'maxim' ? 'Максим' : 'Анна';
 
   result = result
     .replace(/(М|м)еня зовут (?:Анна|Дмитрий|Полина|Максим)/g, `$1еня зовут ${voiceLabel}`)
     .replace(
-      /(мастер-приёмщик|мастер|администратор|голосовой помощник|специалист)\s+(?:Анна|Дмитрий|Полина|Максим)/gi,
+      /(голосовой ИИ-ассистент|ИИ-ассистент|мастер-приёмщик|мастер|администратор|голосовой помощник|специалист)\s+(?:Анна|Дмитрий|Полина|Максим)/gi,
       `$1 ${voiceLabel}`
     );
 

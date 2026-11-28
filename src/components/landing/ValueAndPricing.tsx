@@ -18,14 +18,15 @@ export const ValueAndPricing: React.FC<ValueAndPricingProps> = ({ onOpenAuth }) 
   const [callsPerDay, setCallsPerDay] = useState<number>(30);
   const [missedPercent, setMissedPercent] = useState<number>(20);
   const [averageCheck, setAverageCheck] = useState<number>(80);
+  const [conversionPercent, setConversionPercent] = useState<number>(40);
 
   // Billing Mode Toggle
   const [billingMode, setBillingMode] = useState<'packages' | 'payg'>('packages');
 
-  // Calculator math (conservative 40% conversion of answered missed calls into real bookings)
+  // Calculator math (internal model assumption, adjustable conversion of answered missed calls into bookings)
   const callsPerMonth = callsPerDay * 30;
   const missedCallsPerMonth = Math.round(callsPerMonth * (missedPercent / 100));
-  const savedBookings = Math.round(missedCallsPerMonth * 0.4);
+  const savedBookings = Math.round(missedCallsPerMonth * (conversionPercent / 100));
   const savedRevenueMonth = savedBookings * averageCheck;
   const estimatedMinutesMonth = Math.max(1, Math.round(missedCallsPerMonth * 1.5));
   const effectiveRate =
@@ -137,7 +138,7 @@ export const ValueAndPricing: React.FC<ValueAndPricingProps> = ({ onOpenAuth }) 
                     />
                     <div className="flex justify-between font-mono text-[10.5px] text-[#737373]">
                       <span>5%</span>
-                      <span>20% (среднее по РБ)</span>
+                      <span>20% (оценка в часы пик)</span>
                       <span>50%</span>
                     </div>
                   </div>
@@ -174,13 +175,48 @@ export const ValueAndPricing: React.FC<ValueAndPricingProps> = ({ onOpenAuth }) 
                       <span>500 BYN</span>
                     </div>
                   </div>
+
+                  {/* Conversion Model Selector */}
+                  <div className="space-y-2 pt-1">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[13.5px] sm:text-[14px] font-medium text-black">
+                        Допущение конверсии звонка в запись
+                      </span>
+                      <div
+                        role="group"
+                        aria-label="Доля конверсии отвеченных звонков в запись"
+                        className="inline-flex items-center gap-1 p-1 rounded-full bg-white border border-black/[0.08]"
+                      >
+                        {[
+                          { pct: 20, label: '20% осторожно' },
+                          { pct: 30, label: '30%' },
+                          { pct: 40, label: '40% базовая' },
+                        ].map((opt) => {
+                          const active = conversionPercent === opt.pct;
+                          return (
+                            <button
+                              key={opt.pct}
+                              type="button"
+                              aria-pressed={active}
+                              onClick={() => setConversionPercent(opt.pct)}
+                              className={`px-2.5 py-1 rounded-full font-mono text-[11px] font-semibold transition-colors cursor-pointer ${
+                                active
+                                  ? 'bg-black text-white'
+                                  : 'text-[#525252] hover:text-black'
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
                 </div>
 
-                {/* Conservative Assumption Note */}
-                <div className="pt-5 border-t border-black/[0.08] flex flex-wrap items-center justify-between gap-2 text-[12px] text-[#525252]">
-                  <span>
-                    Расчёт при консервативной конверсии 40% отвеченных вызовов в запись и средней длительности 1.5 мин.
-                  </span>
+                {/* Model Assumption Note */}
+                <div className="pt-5 border-t border-black/[0.08] text-[12px] text-[#525252] leading-relaxed">
+                  Внутренняя оценочная модель Voxi.by: расчёт строится при выбранной доле записи ({conversionPercent}%) и средней длительности разговора 1,5 мин (речь клиента + ответы бота). Если среди вызовов много справочных или повторных обращений, выберите 20–30%.
                 </div>
               </div>
 
@@ -189,37 +225,37 @@ export const ValueAndPricing: React.FC<ValueAndPricingProps> = ({ onOpenAuth }) 
                 <div className="space-y-6">
                   <div>
                     <span className="editorial-mono text-white/55">
-                      СОХРАНЁННАЯ ВЫРУЧКА В МЕСЯЦ
+                      ОЦЕНКА СОХРАНЁННОЙ ВЫРУЧКИ В МЕСЯЦ
                     </span>
                     <div className="mt-2 font-display text-[42px] sm:text-[52px] font-extrabold leading-none tracking-[-0.04em] text-[#6BFF91] tabular-nums">
                       +{netGainMonth.toLocaleString('ru-RU')} BYN
                     </div>
                     <p className="mt-2 text-[13px] text-white/65">
-                      чистый эффект за вычетом расходов на минуты Voxi.by
+                      расчётный эффект за вычетом стоимости минут Voxi.by (без НДС)
                     </p>
                   </div>
 
                   <dl className="space-y-3.5 border-y border-white/[0.1] py-5 text-[13.5px]">
                     <div className="flex items-center justify-between gap-4">
-                      <dt className="text-white/65">Спасённых звонков в месяц</dt>
+                      <dt className="text-white/65">Принятых пропущенных вызовов</dt>
                       <dd className="font-mono font-semibold text-white tabular-nums">
-                        {missedCallsPerMonth} вызовов
+                        {missedCallsPerMonth} звонков
                       </dd>
                     </div>
                     <div className="flex items-center justify-between gap-4">
-                      <dt className="text-white/65">Дополнительных записей (~40%)</dt>
+                      <dt className="text-white/65">Расчётных записей (~{conversionPercent}%)</dt>
                       <dd className="font-mono font-semibold text-white tabular-nums">
-                        ~{savedBookings} клиентов
+                        ~{savedBookings} записей
                       </dd>
                     </div>
                     <div className="flex items-center justify-between gap-4">
-                      <dt className="text-white/65">Объём речи (~1.5 мин/звонок)</dt>
+                      <dt className="text-white/65">Время диалогов (~1.5 мин/звонок)</dt>
                       <dd className="font-mono text-white/85 tabular-nums">
                         ~{estimatedMinutesMonth} мин · {effectiveRate.toFixed(2)} BYN/мин
                       </dd>
                     </div>
                     <div className="flex items-center justify-between gap-4 pt-2 border-t border-white/[0.08]">
-                      <dt className="text-white/80 font-medium">Расчётная стоимость Voxi</dt>
+                      <dt className="text-white/80 font-medium">Расчётная стоимость Voxi (без НДС)</dt>
                       <dd className="font-mono font-semibold text-[#D8E738] tabular-nums">
                         ~{voxiCostMonth} BYN / мес
                       </dd>
@@ -230,8 +266,8 @@ export const ValueAndPricing: React.FC<ValueAndPricingProps> = ({ onOpenAuth }) 
                     <CheckCircleIcon size={18} className="text-[#6BFF91] shrink-0 mt-0.5" />
                     <span>
                       {paybackBookings === 1
-                        ? 'Сервис окупается уже с 1-го спасённого визита клиента.'
-                        : `Сервис окупается с первых ${paybackBookings} спасённых записей.`}
+                        ? 'По расчёту сервис окупается с 1-й дополнительной записи клиента.'
+                        : `По расчёту сервис окупается с первых ${paybackBookings} записей.`}
                     </span>
                   </div>
                 </div>
@@ -241,7 +277,7 @@ export const ValueAndPricing: React.FC<ValueAndPricingProps> = ({ onOpenAuth }) 
                   onClick={() => onOpenAuth()}
                   className="w-full h-12 px-6 rounded-full bg-white hover:bg-[#6BFF91] text-black text-[14px] font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
                 >
-                  <span>Сохранить эти звонки бесплатно</span>
+                  <span>Регистрация</span>
                   <ArrowRightUpIcon size={17} />
                 </button>
               </div>
@@ -253,7 +289,7 @@ export const ValueAndPricing: React.FC<ValueAndPricingProps> = ({ onOpenAuth }) 
         <div id="pricing" className="pt-8 space-y-12 scroll-mt-24">
           <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-4">
             <span className="font-mono text-[11px] tracking-[0.11em] uppercase text-black shrink-0">
-              ТАРИФЫ В BYN
+              ТАРИФЫ В BYN · БЕЗ НДС
             </span>
             <div className="hidden sm:block h-px flex-1 bg-black/[0.08]" aria-hidden="true" />
             <span className="font-mono text-[11px] tracking-[0.11em] uppercase text-[#737373] shrink-0">
@@ -266,11 +302,10 @@ export const ValueAndPricing: React.FC<ValueAndPricingProps> = ({ onOpenAuth }) 
               <h2 className="font-display font-bold text-black text-[40px] sm:text-[62px] lg:text-[78px] leading-[0.95] tracking-[-0.045em]">
                 Платите только
                 <br />
-                за минуты речи
+                за время разговора
               </h2>
               <p className="text-[15px] leading-relaxed text-[#525252]">
-                Гудки, ожидание и тишина не тарифицируются. Официальный договор с резидентом РБ
-                (ИП Беляков К. О., УНП 193991846), оплата в BYN через ЕРИП и bePaid.
+                Все цены указаны в BYN <strong>без НДС</strong> (ИП Беляков К. О., УНП 193991846, освобождение от НДС по НК РБ). Посекундная тарификация диалога после ответа бота (учитываются и речь клиента, и ответы ИИ); гудки до снятия трубки — 0 BYN.
               </p>
             </div>
 
@@ -282,7 +317,7 @@ export const ValueAndPricing: React.FC<ValueAndPricingProps> = ({ onOpenAuth }) 
                 className="bg-[#F5F5F5] border-black/[0.08]"
                 options={[
                   { value: 'packages', label: 'Пакеты минут (до −22%)' },
-                  { value: 'payg', label: 'Поминутно (PAYG)' },
+                  { value: 'payg', label: 'Поминутно (постоплата)' },
                 ]}
               />
             </div>
@@ -294,8 +329,8 @@ export const ValueAndPricing: React.FC<ValueAndPricingProps> = ({ onOpenAuth }) 
               <ScrollReveal delayMs={0}>
                 <div className="h-full rounded-[28px] bg-[#F5F5F5] border border-black/[0.08] p-7 sm:p-8 flex flex-col justify-between gap-8">
                   <div className="space-y-6">
-                    <div className="flex items-center justify-between">
-                      <span className="editorial-mono text-[#525252]">ТЕСТ-ДРАЙВ</span>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="editorial-mono text-[#525252]">ТЕСТ-ДРАЙВ</span>{' '}
                       <span className="font-mono text-[11px] px-2.5 py-0.5 rounded-full bg-white border border-black/[0.08] text-black">
                         БЕЗ КАРТЫ
                       </span>
@@ -304,7 +339,7 @@ export const ValueAndPricing: React.FC<ValueAndPricingProps> = ({ onOpenAuth }) 
                     <div>
                       <h3 className="font-display text-[24px] font-bold text-black">Стартовый</h3>
                       <p className="mt-1.5 text-[13.5px] text-[#525252] leading-relaxed">
-                        Протестировать голос, сценарий и запись в Telegram на реальных вызовах.
+                        Проверить голос, сценарий и передачу заявок в Telegram на реальных вызовах.
                       </p>
                     </div>
 
@@ -312,32 +347,32 @@ export const ValueAndPricing: React.FC<ValueAndPricingProps> = ({ onOpenAuth }) 
                       <div className="flex items-baseline gap-1.5">
                         <span className="font-display text-[48px] font-extrabold leading-none tracking-[-0.04em] text-black">
                           0
-                        </span>
+                        </span>{' '}
                         <span className="font-mono text-[14px] font-semibold text-[#525252]">
-                          BYN
+                          BYN · без НДС
                         </span>
                       </div>
                       <div className="mt-1.5 font-mono text-[12px] text-[#1C3B36] font-medium">
-                        15 минут живых звонков в подарок
+                        15 минут живых звонков (~10 вызовов) в подарок
                       </div>
                     </div>
 
                     <ul className="space-y-3 pt-5 border-t border-black/[0.08] text-[13.5px] text-[#262626]">
                       <li className="flex items-start gap-2.5">
                         <CheckCircleIcon size={17} className="text-black shrink-0 mt-0.5" />
-                        <span>15 минут голосовых диалогов при регистрации</span>
+                        <span>15 минут телефонных диалогов при регистрации</span>
                       </li>
                       <li className="flex items-start gap-2.5">
                         <CheckCircleIcon size={17} className="text-black shrink-0 mt-0.5" />
-                        <span>Готовые шаблоны: СТО, автошкола, клиника, SMB</span>
+                        <span>Готовые шаблоны: СТО, автошкола, клиника, салон, услуги</span>
                       </li>
                       <li className="flex items-start gap-2.5">
                         <CheckCircleIcon size={17} className="text-black shrink-0 mt-0.5" />
-                        <span>Голоса Анна и Максим без роботизированных пауз</span>
+                        <span>Голоса Анна и Максим (отклик на фразу ~0.5 сек)</span>
                       </li>
                       <li className="flex items-start gap-2.5">
                         <CheckCircleIcon size={17} className="text-black shrink-0 mt-0.5" />
-                        <span>Мгновенные карточки лидов в Telegram</span>
+                        <span>Мгновенные карточки заявок в Telegram и SMS-визитки</span>
                       </li>
                     </ul>
                   </div>
@@ -347,7 +382,7 @@ export const ValueAndPricing: React.FC<ValueAndPricingProps> = ({ onOpenAuth }) 
                     onClick={() => onOpenAuth()}
                     className="w-full h-12 rounded-full bg-white border border-black/[0.16] hover:border-black hover:bg-black hover:text-white text-black text-[13.5px] font-medium transition-colors cursor-pointer"
                   >
-                    Попробовать бесплатно
+                    Регистрация
                   </button>
                 </div>
               </ScrollReveal>
@@ -357,7 +392,7 @@ export const ValueAndPricing: React.FC<ValueAndPricingProps> = ({ onOpenAuth }) 
                 <div className="h-full rounded-[28px] bg-[#0A0A0A] text-white p-7 sm:p-8 flex flex-col justify-between gap-8">
                   <div className="space-y-6">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="editorial-mono text-[#6BFF91]">ОПТИМАЛЬНЫЙ</span>
+                      <span className="editorial-mono text-[#6BFF91]">ОПТИМАЛЬНЫЙ</span>{' '}
                       <span className="font-mono text-[11px] font-semibold uppercase tracking-wider px-3 py-1 rounded-full bg-[#D8E738] text-black">
                         Выгода −11%
                       </span>
@@ -368,7 +403,7 @@ export const ValueAndPricing: React.FC<ValueAndPricingProps> = ({ onOpenAuth }) 
                         Пакет 300 минут
                       </h3>
                       <p className="mt-1.5 text-[13.5px] text-white/70 leading-relaxed">
-                        Для СТО, автошкол, клиник и сервисов со стабильным потоком звонков.
+                        Для СТО, автошкол, клиник и салонов со стабильным потоком обращений.
                       </p>
                     </div>
 
@@ -376,20 +411,20 @@ export const ValueAndPricing: React.FC<ValueAndPricingProps> = ({ onOpenAuth }) 
                       <div className="flex items-baseline gap-1.5">
                         <span className="font-display text-[48px] font-extrabold leading-none tracking-[-0.04em] text-white">
                           120
-                        </span>
+                        </span>{' '}
                         <span className="font-mono text-[14px] font-semibold text-white/65">
-                          BYN
+                          BYN · без НДС
                         </span>
                       </div>
                       <div className="mt-1.5 font-mono text-[12px] text-[#6BFF91]">
-                        0.40 BYN / мин · минуты не сгорают
+                        0.40 BYN / мин · посекундно · не сгорают
                       </div>
                     </div>
 
                     <ul className="space-y-3 pt-5 border-t border-white/[0.12] text-[13.5px] text-white/85">
                       <li className="flex items-start gap-2.5">
                         <CheckCircleIcon size={17} className="text-[#6BFF91] shrink-0 mt-0.5" />
-                        <span>300 минут (~200 полноценных записей клиентов)</span>
+                        <span>300 минут — ≈200 звонков (около 80 записей по калькулятору)</span>
                       </li>
                       <li className="flex items-start gap-2.5">
                         <CheckCircleIcon size={17} className="text-[#6BFF91] shrink-0 mt-0.5" />
@@ -397,7 +432,7 @@ export const ValueAndPricing: React.FC<ValueAndPricingProps> = ({ onOpenAuth }) 
                       </li>
                       <li className="flex items-start gap-2.5">
                         <CheckCircleIcon size={17} className="text-[#6BFF91] shrink-0 mt-0.5" />
-                        <span>Подключение А1, МТС, Unitalk или Белтелеком</span>
+                        <span>Подключаем ваш существующий номер (до 10 линий параллельно)</span>
                       </li>
                       <li className="flex items-start gap-2.5">
                         <CheckCircleIcon size={17} className="text-[#6BFF91] shrink-0 mt-0.5" />
@@ -409,7 +444,7 @@ export const ValueAndPricing: React.FC<ValueAndPricingProps> = ({ onOpenAuth }) 
                       </li>
                       <li className="flex items-start gap-2.5">
                         <CheckCircleIcon size={17} className="text-[#6BFF91] shrink-0 mt-0.5" />
-                        <span>SLA 99.9% и единоличные акты Минфина № 13</span>
+                        <span>Доступность 99,9% и односторонние акты (пост. Минфина № 13)</span>
                       </li>
                     </ul>
                   </div>
@@ -419,7 +454,7 @@ export const ValueAndPricing: React.FC<ValueAndPricingProps> = ({ onOpenAuth }) 
                     onClick={() => onOpenAuth('pack_300')}
                     className="w-full h-12 rounded-full bg-white hover:bg-[#6BFF91] text-black text-[13.5px] font-semibold transition-colors cursor-pointer"
                   >
-                    Выбрать пакет 300 минут
+                    Регистрация · 300 минут
                   </button>
                 </div>
               </ScrollReveal>
@@ -429,7 +464,7 @@ export const ValueAndPricing: React.FC<ValueAndPricingProps> = ({ onOpenAuth }) 
                 <div className="h-full rounded-[28px] bg-white border border-black/[0.12] p-7 sm:p-8 flex flex-col justify-between gap-8">
                   <div className="space-y-6">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="editorial-mono text-[#525252]">МАКСИМАЛЬНАЯ ВЫГОДА</span>
+                      <span className="editorial-mono text-[#525252]">МАКСИМАЛЬНАЯ ВЫГОДА</span>{' '}
                       <span className="font-mono text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-[#1C3B36] text-[#6BFF91]">
                         −22%
                       </span>
@@ -448,28 +483,28 @@ export const ValueAndPricing: React.FC<ValueAndPricingProps> = ({ onOpenAuth }) 
                       <div className="flex items-baseline gap-1.5">
                         <span className="font-display text-[48px] font-extrabold leading-none tracking-[-0.04em] text-black">
                           350
-                        </span>
+                        </span>{' '}
                         <span className="font-mono text-[14px] font-semibold text-[#525252]">
-                          BYN
+                          BYN · без НДС
                         </span>
                       </div>
                       <div className="mt-1.5 font-mono text-[12px] text-[#1C3B36] font-semibold">
-                        0.35 BYN / мин · экономия 100 BYN
+                        0.35 BYN / мин · посекундно · экономия 100 BYN
                       </div>
                     </div>
 
                     <ul className="space-y-3 pt-5 border-t border-black/[0.08] text-[13.5px] text-[#262626]">
                       <li className="flex items-start gap-2.5">
                         <CheckCircleIcon size={17} className="text-black shrink-0 mt-0.5" />
-                        <span>1 000 минут разговоров без срока сгорания</span>
+                        <span>1 000 минут — ≈670 звонков (около 270 записей), не сгорают</span>
                       </li>
                       <li className="flex items-start gap-2.5">
                         <CheckCircleIcon size={17} className="text-black shrink-0 mt-0.5" />
-                        <span>Приоритетная линия и SLA 99.9% по договору</span>
+                        <span>До 10 параллельных вызовов (больше для сетей по запросу)</span>
                       </li>
                       <li className="flex items-start gap-2.5">
                         <CheckCircleIcon size={17} className="text-black shrink-0 mt-0.5" />
-                        <span>Единоличные акты по пост. Минфина № 13 для юрлиц</span>
+                        <span>Односторонние акты по пост. Минфина РБ № 13 (без НДС)</span>
                       </li>
                       <li className="flex items-start gap-2.5">
                         <CheckCircleIcon size={17} className="text-black shrink-0 mt-0.5" />
@@ -483,34 +518,33 @@ export const ValueAndPricing: React.FC<ValueAndPricingProps> = ({ onOpenAuth }) 
                     onClick={() => onOpenAuth('pack_1000')}
                     className="w-full h-12 rounded-full bg-black hover:bg-[#222222] text-white text-[13.5px] font-medium transition-colors cursor-pointer"
                   >
-                    Выбрать пакет 1 000 минут
+                    Регистрация · 1 000 минут
                   </button>
                 </div>
               </ScrollReveal>
             </div>
           ) : (
-            /* PAYG Postpaid Mode */
+            /* Postpaid Mode */
             <div className="rounded-[28px] bg-[#F5F5F5] border border-black/[0.08] p-7 sm:p-10 max-w-4xl mx-auto">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-8 items-center">
                 <div className="space-y-4">
-                  <span className="editorial-mono text-[#525252]">ПОСТОПЛАТА БЕЗ ПРЕДОПЛАТЫ</span>
+                  <span className="editorial-mono text-[#525252]">ПОСТОПЛАТА ПО ИТОГАМ МЕСЯЦА</span>
                   <h3 className="font-display text-[30px] font-bold tracking-tight text-black">
-                    Поминутный тариф (PAYG)
+                    Поминутный тариф (по факту)
                   </h3>
                   <p className="text-[14px] leading-relaxed text-[#525252]">
-                    Удобно для старта или сезонной нагрузки: платите ровно за проговорённые минуты
-                    по итогам месяца без фиксированной абонплаты.
+                    Удобно для старта или сезонной нагрузки: платите по итогам месяца за фактическое время разговоров (посекундный расчёт после 15 сек).
                   </p>
                   <div className="flex items-baseline gap-1.5 pt-2">
                     <span className="font-display text-[48px] font-extrabold leading-none text-black">
                       0.45
-                    </span>
+                    </span>{' '}
                     <span className="font-mono text-[14px] font-semibold text-[#525252]">
-                      BYN / мин
+                      BYN / мин · без НДС
                     </span>
                   </div>
                   <div className="font-mono text-[11.5px] text-[#1C3B36]">
-                    Первые 15 минут при регистрации — бесплатно
+                    Первые 15 минут при регистрации — бесплатно (кредитный лимит счёта 100 BYN)
                   </div>
                 </div>
 
@@ -520,7 +554,7 @@ export const ValueAndPricing: React.FC<ValueAndPricingProps> = ({ onOpenAuth }) 
                     <div>
                       <div className="font-semibold text-black">Счёт выставляется 1-го числа в 00:05</div>
                       <div className="text-[#666666] text-[12px]">
-                        Детализация по каждому звонку в личном кабинете
+                        Посекундная детализация по каждому звонку в личном кабинете
                       </div>
                     </div>
                   </div>
@@ -529,7 +563,7 @@ export const ValueAndPricing: React.FC<ValueAndPricingProps> = ({ onOpenAuth }) 
                     <div>
                       <div className="font-semibold text-black">7 дней на оплату без блокировки</div>
                       <div className="text-[#666666] text-[12px]">
-                        Администратор не останавливается в середине рабочей недели
+                        Ассистент не останавливается в середине рабочей недели
                       </div>
                     </div>
                   </div>
@@ -538,7 +572,7 @@ export const ValueAndPricing: React.FC<ValueAndPricingProps> = ({ onOpenAuth }) 
                     <div>
                       <div className="font-semibold text-black">ЕРИП, БЕЛКАРТ, Visa, Mastercard</div>
                       <div className="text-[#666666] text-[12px]">
-                        Онлайн через шлюз bePaid без валютных комиссий
+                        Онлайн через шлюз bePaid в BYN без НДС и валютных комиссий
                       </div>
                     </div>
                   </div>
@@ -547,29 +581,62 @@ export const ValueAndPricing: React.FC<ValueAndPricingProps> = ({ onOpenAuth }) 
                     onClick={() => onOpenAuth()}
                     className="w-full mt-2 h-11 rounded-full bg-black hover:bg-[#222222] text-white text-[13px] font-medium transition-colors cursor-pointer"
                   >
-                    Начать на PAYG (+15 мин бесплатно)
+                    Регистрация
                   </button>
                 </div>
               </div>
             </div>
           )}
 
-          {/* Telephony & Belarus Accounting Clarity Strip */}
+          {/* Full Billing, Telecom & Accounting Clarity Grid (4 explicit disclosures) */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+            <div className="rounded-[22px] bg-[#F5F5F5] border border-black/[0.06] p-6 flex items-start gap-4">
+              <span className="w-10 h-10 rounded-[12px] bg-white border border-black/[0.08] flex items-center justify-center text-black shrink-0">
+                <ClockCircleIcon size={19} />
+              </span>
+              <div className="space-y-1 text-[13px]">
+                <div className="flex flex-wrap items-center gap-2 font-semibold text-black">
+                  <span>Как считаются и округляются минуты</span>{' '}
+                  <span className="font-mono text-[10.5px] px-2 py-0.5 rounded-full bg-white border border-black/[0.08]">
+                    Посекундно
+                  </span>
+                </div>
+                <p className="text-[#525252] leading-relaxed">
+                  Тарификация посекундная (с точностью до 0,01 мин после минимального порога 15 сек на состоявшийся звонок), без округления до целых минут. Считается общее время диалога с момента ответа — и речь клиента, и ответы бота. Гудки до снятия трубки, сбросы и автоответчики — 0 BYN.
+                </p>
+              </div>
+            </div>
+
             <div className="rounded-[22px] bg-[#F5F5F5] border border-black/[0.06] p-6 flex items-start gap-4">
               <span className="w-10 h-10 rounded-[12px] bg-white border border-black/[0.08] flex items-center justify-center text-black shrink-0">
                 <PhoneCallingRoundedIcon size={19} />
               </span>
               <div className="space-y-1 text-[13px]">
                 <div className="flex flex-wrap items-center gap-2 font-semibold text-black">
-                  <span>Подключение номера</span>
+                  <span>Кто платит за переадресацию вызова</span>{' '}
                   <span className="font-mono text-[10.5px] px-2 py-0.5 rounded-full bg-white border border-black/[0.08]">
-                    0 BYN BYO-SIP
+                    Оператор связи
                   </span>
                 </div>
                 <p className="text-[#525252] leading-relaxed">
-                  Бесплатно подключаем ваш существующий номер А1, МТС, Unitalk или Белтелеком. При
-                  необходимости аренды нового выделенного номера А1 ВАТС — 15 BYN/мес.
+                  При подключении через условную переадресацию на выделенный номер Voxi (15 BYN/мес) переадресованный вызов оплачивается вашей компанией своему оператору (А1, МТС, Белтелеком) по тарифу вашей SIM-карты или линии. При прямом интернет-подключении облачной АТС плата за переадресацию не взимается.
+                </p>
+              </div>
+            </div>
+
+            <div className="rounded-[22px] bg-[#F5F5F5] border border-black/[0.06] p-6 flex items-start gap-4">
+              <span className="w-10 h-10 rounded-[12px] bg-white border border-black/[0.08] flex items-center justify-center text-black shrink-0">
+                <PhoneCallingRoundedIcon size={19} />
+              </span>
+              <div className="space-y-1 text-[13px]">
+                <div className="flex flex-wrap items-center gap-2 font-semibold text-black">
+                  <span>На каких тарифах А1 и МТС работает прямой SIP</span>{' '}
+                  <span className="font-mono text-[10.5px] px-2 py-0.5 rounded-full bg-[#6BFF91] text-black">
+                    0 BYN / мес
+                  </span>
+                </div>
+                <p className="text-[#525252] leading-relaxed">
+                  Прямое бесплатное подключение доступно юрлицам и ИП на корпоративных тарифах с услугой «Виртуальная АТС» у А1 или «Облачная АТС» у МТС, а также на номерах Unitalk и IMS «Белтелеком». На обычных SIM-картах физлиц и базовых мобильных тарифах без облачной АТС используется переадресация.
                 </p>
               </div>
             </div>
@@ -580,14 +647,13 @@ export const ValueAndPricing: React.FC<ValueAndPricingProps> = ({ onOpenAuth }) 
               </span>
               <div className="space-y-1 text-[13px]">
                 <div className="flex flex-wrap items-center gap-2 font-semibold text-black">
-                  <span>Закрывающие документы для РБ</span>
+                  <span>Закрывающие документы и статус без НДС</span>{' '}
                   <span className="font-mono text-[10.5px] px-2 py-0.5 rounded-full bg-[#D8E738] text-black">
-                    Минфин № 13
+                    Минфин № 13 · без НДС
                   </span>
                 </div>
                 <p className="text-[#525252] leading-relaxed">
-                  Публичный договор с ИП Беляков К. О. (УНП 193991846) без НДС. Единоличные акты
-                  оказанных услуг для списания расходов юридических лиц и ИП.
+                  Публичный договор с резидентом РБ — ИП Беляков К. О. (УНП 193991846), расчёты <strong>без НДС</strong> согласно НК РБ. По итогам месяца выставляются <strong>односторонние акты оказанных услуг</strong> в соответствии с постановлением Минфина РБ № 13.
                 </p>
               </div>
             </div>

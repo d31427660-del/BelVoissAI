@@ -120,8 +120,8 @@ export const Hero: React.FC<HeroProps> = ({ onOpenVoiceTest, onOpenAuth }) => {
             в запись 24/7
           </h1>
 
-          <p className="mt-4 sm:mt-6 max-w-[640px] text-[15px] sm:text-[17px] leading-[1.48] font-medium text-[#262626]">
-            ИИ-администратор Voxi.by отвечает на звонки за 0.5 сек, называет цены в BYN и записывает клиентов в CRM и Telegram. Подключается к вашему номеру А1 или МТС с абонплатой 0 BYN.
+          <p className="mt-4 sm:mt-6 max-w-[660px] text-[15px] sm:text-[17px] leading-[1.48] font-medium text-[#262626]">
+            ИИ-администратор Voxi.by снимает трубку с 1-го гудка, отвечает на реплики с откликом ~0.5 сек, называет цены в BYN и записывает клиентов в CRM и Telegram. Подключаем ваш существующий номер в Минске и по всей Беларуси.
           </p>
 
           {/* Visible Primary & Secondary CTAs Above the Fold on Mobile, Tablet & Desktop */}
@@ -132,19 +132,20 @@ export const Hero: React.FC<HeroProps> = ({ onOpenVoiceTest, onOpenAuth }) => {
               className="inline-flex items-center justify-center gap-2.5 min-h-[46px] sm:min-h-[48px] px-6 sm:px-7 rounded-full bg-black hover:bg-[#FE432A] text-white text-[13.5px] sm:text-[14px] font-semibold transition-colors cursor-pointer"
             >
               <PhoneCallingRoundedIcon size={17} className="text-[#6BFF91]" />
-              <span>Запустить живой звонок</span>
+              <span>Демо-звонок</span>
             </button>
             <button
               type="button"
               onClick={onOpenAuth}
               className="inline-flex items-center justify-center gap-2 min-h-[46px] sm:min-h-[48px] px-6 sm:px-7 rounded-full bg-[#F5F5F5] hover:bg-[#D8E738] border border-black/[0.14] text-black text-[13.5px] sm:text-[14px] font-semibold transition-colors cursor-pointer"
             >
-              <span>Попробовать бесплатно</span>
-              <span className="font-mono text-[11.5px] font-bold px-2 py-0.5 rounded-full bg-black text-[#6BFF91]">
-                +15 мин
-              </span>
+              <span>Регистрация</span>
+              <ArrowRightUpIcon size={16} aria-hidden="true" />
             </button>
           </div>
+          <p className="mt-3 font-mono text-[11px] text-[#525252]">
+            15 минут бесплатно при регистрации · без привязки карты · до 10 звонков одновременно
+          </p>
         </div>
 
         {/* Exact shopify.design Full-Width LIVE Hairline Bar */}
@@ -213,10 +214,10 @@ export const Hero: React.FC<HeroProps> = ({ onOpenVoiceTest, onOpenAuth }) => {
 
                   <div>
                     <div className="font-display text-[56px] sm:text-[64px] font-bold leading-[0.94] tracking-[-0.045em] text-white">
-                      0.5 сек
+                      ~0.5 сек
                     </div>
-                    <div className="mt-2 font-mono text-[11px] uppercase tracking-[0.1em] text-[#6BFF91]">
-                      {activeDemo.company} · А1 / МТС
+                    <div className="mt-2 font-mono text-[10.5px] uppercase tracking-[0.09em] text-[#6BFF91]">
+                      ОТКЛИК НА ФРАЗУ КЛИЕНТА · СНЯТИЕ С 1-ГО ГУДКА
                     </div>
                   </div>
 
@@ -251,15 +252,15 @@ export const Hero: React.FC<HeroProps> = ({ onOpenVoiceTest, onOpenAuth }) => {
 
               {/* Card 1B: High-Contrast 99-Z Compliant Greeting Card */}
               <ScrollReveal>
-                <div className="rounded-[24px] bg-[#F5F5F5] border border-black/[0.08] p-7 sm:p-8 min-h-[210px] flex flex-col justify-between">
+                <div className="rounded-[24px] bg-[#F5F5F5] border border-black/[0.08] p-7 sm:p-8 min-h-[210px] flex flex-col justify-between gap-4">
                   <span className="font-mono text-[10.5px] uppercase tracking-[0.1em] text-[#525252]">
-                    ВЕЧЕР · 21:42 · ЗАКОН РБ № 99-З
+                    ПРИВЕТСТВИЕ БОТА · ЗАКОН РБ № 99-З
                   </span>
-                  <div className="font-display text-[22px] sm:text-[25px] font-bold tracking-[-0.03em] leading-[1.16] text-black">
-                    «Здравствуйте! СТО „Минск-Моторс“, разговор записывается. Чем могу помочь?»
+                  <div className="font-display text-[20px] sm:text-[22px] font-bold tracking-[-0.03em] leading-[1.18] text-black">
+                    «Здравствуйте! СТО „Минск-Моторс“, голосовой ИИ-ассистент Анна. Разговор записывается. Чем могу помочь?»
                   </div>
-                  <div className="flex items-center justify-between font-mono text-[10.5px] uppercase tracking-wider text-[#525252]">
-                    <span>0 ОЧЕРЕДЕЙ</span>
+                  <div className="flex items-center justify-between gap-2 font-mono text-[10.5px] uppercase tracking-wider text-[#525252]">
+                    <span>ДО 10 ЛИНИЙ ПАРАЛЛЕЛЬНО</span>{' '}
                     <span className="text-black font-semibold">ПРИЁМ 24/7</span>
                   </div>
                 </div>
@@ -332,17 +333,17 @@ export const Hero: React.FC<HeroProps> = ({ onOpenVoiceTest, onOpenAuth }) => {
                   <circle cx="72" cy="202" r="3" fill="#9BD6FF" />
                 </svg>
 
-                <div className="relative z-10 flex items-center justify-between font-mono text-[10.5px] uppercase tracking-[0.1em] text-white/75">
-                  <span>МАРШРУТИЗАЦИЯ РБ</span>
-                  <span>SIP / WEBRTC</span>
+                <div className="relative z-10 flex items-center justify-between gap-2 font-mono text-[10.5px] uppercase tracking-[0.1em] text-white/75">
+                  <span>МИНСК И ВСЕ ОБЛАСТИ РБ</span>{' '}
+                  <span>БЕЗ СМЕНЫ НОМЕРА</span>
                 </div>
 
-                <div className="relative z-10 space-y-1">
-                  <div className="font-display text-[32px] font-bold tracking-[-0.03em] leading-none">
-                    А1 · МТС · Unitalk
+                <div className="relative z-10 space-y-1.5">
+                  <div className="font-display text-[30px] sm:text-[32px] font-bold tracking-[-0.03em] leading-none">
+                    А1 · МТС · Белтелеком
                   </div>
-                  <div className="text-[13px] text-white/80">
-                    Прямой шлюз в Минске без смены вашего номера
+                  <div className="text-[13px] text-white/85 leading-snug">
+                    Узел связи в Минске — подключаем ваш существующий номер в любом городе Беларуси
                   </div>
                 </div>
               </div>
@@ -359,8 +360,8 @@ export const Hero: React.FC<HeroProps> = ({ onOpenVoiceTest, onOpenAuth }) => {
                     />
                   ))}
 
-                  <div className="flex items-center justify-between font-mono text-[10.5px] uppercase tracking-[0.1em] text-[#737373]">
-                    <span>ГОТОВЫЕ ЗАПИСИ В CRM</span>
+                  <div className="flex items-center justify-between gap-2 font-mono text-[10.5px] uppercase tracking-[0.1em] text-[#737373]">
+                    <span>ГОТОВЫЕ ЗАПИСИ В CRM</span>{' '}
                     <span className="text-black font-semibold">СЕГОДНЯ</span>
                   </div>
 
@@ -379,16 +380,16 @@ export const Hero: React.FC<HeroProps> = ({ onOpenVoiceTest, onOpenAuth }) => {
                               : 'bg-white/60 hover:bg-white'
                           }`}
                         >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="font-display text-[15px] font-bold text-black">
+                          <div className="flex items-center justify-between gap-3">
+                            <span className="font-display text-[15px] font-bold text-black min-w-0">
                               {item.client}
-                            </span>
-                            <span className="font-mono text-[11px] font-semibold text-black">
+                            </span>{' '}
+                            <span className="font-mono text-[11px] font-semibold text-black bg-black/[0.05] px-2.5 py-0.5 rounded-full whitespace-nowrap shrink-0">
                               {item.priceByn}
                             </span>
                           </div>
-                          <div className="mt-1 text-[12px] text-[#525252] flex items-center justify-between gap-2">
-                            <span>{item.slot}</span>
+                          <div className="mt-1.5 text-[12px] text-[#525252] flex items-center justify-between gap-2">
+                            <span>{item.slot}</span>{' '}
                             <span className="font-mono text-[10px] text-[#10B981] whitespace-nowrap shrink-0">● CRM + TG</span>
                           </div>
                         </button>
@@ -409,10 +410,9 @@ export const Hero: React.FC<HeroProps> = ({ onOpenVoiceTest, onOpenAuth }) => {
                     <button
                       type="button"
                       onClick={() => onOpenVoiceTest?.()}
-                      aria-label="Открыть живой голосовой тест"
                       className="h-10 px-3.5 rounded-full bg-white shadow-[0_4px_14px_rgba(0,0,0,0.08)] hover:bg-black hover:text-white text-black text-[12px] font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
                     >
-                      <span>Тест</span>
+                      <span>Демо-звонок</span>
                       <ArrowRightUpIcon size={15} />
                     </button>
                   </div>
@@ -425,8 +425,8 @@ export const Hero: React.FC<HeroProps> = ({ onOpenVoiceTest, onOpenAuth }) => {
                   <div className="font-display text-[42px] sm:text-[48px] font-bold tracking-[-0.045em] text-black leading-none">
                     0 BYN
                   </div>
-                  <div className="mt-3 font-mono text-[11px] uppercase tracking-[0.1em] text-[#666666]">
-                    АБОНПЛАТА BYO-SIP · ОПЛАТА ЗА МИНУТЫ
+                  <div className="mt-3 font-mono text-[11px] uppercase tracking-[0.08em] text-[#525252] leading-relaxed">
+                    ПОДКЛЮЧАЕМ ВАШ СУЩЕСТВУЮЩИЙ НОМЕР · БЕЗ НДС
                   </div>
                 </div>
               </ScrollReveal>
@@ -437,12 +437,12 @@ export const Hero: React.FC<HeroProps> = ({ onOpenVoiceTest, onOpenAuth }) => {
               {/* Card 3A: Deep Forest Green Card with Crisp White Inset Frame (mirrors green top-right card in shopify.design!) */}
               <div className="rounded-[24px] bg-[#1D7426] p-6 sm:p-7 min-h-[280px] flex flex-col justify-between">
                 <div className="rounded-[20px] bg-white border-[2px] border-black p-5 space-y-3">
-                  <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-wider text-[#525252]">
-                    <span>В РЕАЛЬНОМ ВРЕМЕНИ</span>
+                  <div className="flex items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-wider text-[#525252]">
+                    <span>В РЕАЛЬНОМ ВРЕМЕНИ</span>{' '}
                     <span className="text-[#1D7426] font-semibold">● ONLINE</span>
                   </div>
                   <div className="font-display text-[20px] font-bold tracking-tight text-black leading-tight">
-                    Поговорите с Voxi прямо в браузере
+                    Поговорите с ИИ-ассистентом прямо в браузере
                   </div>
                   <button
                     type="button"
@@ -450,12 +450,12 @@ export const Hero: React.FC<HeroProps> = ({ onOpenVoiceTest, onOpenAuth }) => {
                     className="inline-flex items-center gap-2 h-10 px-4 rounded-full bg-black hover:bg-[#FE432A] text-white text-[12px] font-medium transition-colors cursor-pointer"
                   >
                     <PhoneCallingRoundedIcon size={15} />
-                    <span>Запустить живой звонок</span>
+                    <span>Демо-звонок</span>
                   </button>
                 </div>
 
-                <div className="pt-4 flex items-center justify-between font-mono text-[10.5px] uppercase tracking-[0.1em] text-white/85">
-                  <span>YCLIENTS · BITRIX24</span>
+                <div className="pt-4 flex items-center justify-between gap-2 font-mono text-[10.5px] uppercase tracking-[0.1em] text-white/85">
+                  <span>YCLIENTS · BITRIX24</span>{' '}
                   <span>TELEGRAM · SMS</span>
                 </div>
               </div>
@@ -484,17 +484,17 @@ export const Hero: React.FC<HeroProps> = ({ onOpenVoiceTest, onOpenAuth }) => {
                     <div className="flex justify-end mb-5">
                       <span className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white shadow-[0_6px_18px_rgba(0,0,0,0.08)] text-[13px] font-medium text-black">
                         <span className="w-2 h-2 rounded-full bg-[#0225AC]" />
-                        <span>Voxi.by</span>
+                        <span>Калькулятор РБ</span>
                       </span>
                     </div>
 
                     {/* Cut-off Big Metric matching ROI Calculator default (30 calls/day, 20% missed, 80 BYN) */}
-                    <div className="space-y-0.5">
-                      <div className="text-[13px] text-[#525252] font-medium">
-                        Сохранённая выручка / мес
+                    <div className="space-y-1">
+                      <div className="text-[12.5px] text-[#525252] font-medium">
+                        Сохранённая выручка / мес (базовый расчёт)
                       </div>
-                      <div className="font-display text-[46px] font-bold tracking-[-0.04em] text-black leading-none group-hover:text-[#0225AC] transition-colors">
-                        +5 679 BYN
+                      <div className="font-display text-[44px] sm:text-[46px] font-bold tracking-[-0.04em] text-black leading-none group-hover:text-[#0225AC] transition-colors tabular-nums">
+                        +5 638 BYN
                       </div>
                     </div>
                   </div>
@@ -508,8 +508,8 @@ export const Hero: React.FC<HeroProps> = ({ onOpenVoiceTest, onOpenAuth }) => {
                   onClick={onOpenAuth}
                   className="w-full text-left rounded-[24px] bg-[#D8E738] hover:bg-[#CFE02A] p-7 sm:p-8 min-h-[260px] flex flex-col justify-between transition-colors cursor-pointer group"
                 >
-                  <div className="flex items-center justify-between font-mono text-[10.5px] uppercase tracking-[0.1em] text-black/75">
-                    <span>ПИЛОТ · БЕЗ КАРТЫ</span>
+                  <div className="flex items-center justify-between gap-2 font-mono text-[10.5px] uppercase tracking-[0.1em] text-black/75">
+                    <span>ЗАПУСК ЗА 5 МИНУТ · БЕЗ КАРТЫ</span>
                     <ArrowRightUpIcon size={18} className="text-black transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
                   </div>
 
@@ -524,7 +524,7 @@ export const Hero: React.FC<HeroProps> = ({ onOpenVoiceTest, onOpenAuth }) => {
                       />
                     </svg>
                     <span className="font-display text-[28px] sm:text-[32px] font-extrabold tracking-[-0.04em] text-black leading-[0.98]">
-                      Настроить за 5 минут
+                      Регистрация
                     </span>
                   </div>
 

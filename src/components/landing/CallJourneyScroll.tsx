@@ -17,10 +17,10 @@ const CALL_STEPS = [
   {
     num: '01',
     time: '21:42:00',
-    tag: 'ВХОДЯЩИЙ ЗВОНОК · 0.5 СЕК',
+    tag: 'ВХОДЯЩИЙ ЗВОНОК · С 1-ГО ГУДКА',
     title: 'Клиент звонит вечером или когда линия занята',
-    desc: 'Мастера в ремзоне, врачи на приёме, офис уже закрыт. Вместо гудков в пустоту Voxi.by снимает трубку на вашем номере А1, МТС или Unitalk за полсекунды.',
-    chip: 'Пример · +375 (29) 642-18-90 · Принят без гудков',
+    desc: 'Мастера в ремзоне, врачи на приёме, офис уже закрыт. Подключаем ваш существующий номер: ИИ-ассистент снимает трубку с первого гудка (до 10 вызовов параллельно) и отвечает на реплики с откликом ~0.5 сек.',
+    chip: 'Пример · +375 (29) 642-18-90 · Принят с 1-го гудка',
   },
   {
     num: '02',
@@ -244,7 +244,7 @@ export const CallJourneyScroll: React.FC<CallJourneyScrollProps> = ({ onOpenAuth
             </h3>
           </div>
 
-          <div className="lg:col-span-5 flex lg:justify-start">
+          <div className="lg:col-span-5 flex flex-col items-start gap-2">
             <button
               type="button"
               onClick={onOpenAuth}
@@ -253,11 +253,14 @@ export const CallJourneyScroll: React.FC<CallJourneyScrollProps> = ({ onOpenAuth
               <span className="w-5 h-5 rounded-[5px] bg-[#6BFF91] text-black inline-flex items-center justify-center font-display text-[11px] font-extrabold">
                 V
               </span>
-              <span>Создать аккаунт и получить +15 мин</span>
+              <span>Регистрация</span>
               <span className="w-7 h-7 rounded-full bg-white/15 group-hover:bg-[#FE432A] text-white inline-flex items-center justify-center transition-colors">
                 <ArrowRightIcon size={15} />
               </span>
             </button>
+            <span className="font-mono text-[11px] text-[#525252]">
+              15 минут живых звонков бесплатно · без привязки карты
+            </span>
           </div>
         </div>
       </div>

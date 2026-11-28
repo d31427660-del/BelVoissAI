@@ -37,6 +37,16 @@ try {
     $pdo = voxi_get_pdo($VOXI_CONFIG);
     $result = voxi_close_month_and_check_overdue($pdo);
 
+    // Автоматическая очистка журналов и расшифровок звонков старше 90 дней (Закон РБ № 99-З)
+    $purgedLogs = 0;
+    try {
+        $stmtPurge = $pdo->prepare('DELETE FROM call_logs WHERE call_timestamp < DATE_SUB(NOW(), INTERVAL 90 DAY)');
+        $stmtPurge->execute();
+        $purgedLogs = $stmtPurge->rowCount();
+    } catch (Throwable $purgeErr) {
+        error_log('[voxi][cron-retention] ' . $purgeErr->getMessage());
+    }
+
     if ($result['closedCount'] > 0 || $result['overdueSuspendedCount'] > 0) {
         @voxi_notify_admin_telegram(
             "📆 <b>Авто-биллинг Voxi.by</b>\n\n"

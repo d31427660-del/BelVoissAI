@@ -271,7 +271,7 @@ async function runHydrationSuite() {
     console.log('\n2.3 Проверка открытия и закрытия модального окна (AuthModal):');
     const authBtn = await page.evaluateHandle(() => {
       const buttons = Array.from(document.querySelectorAll('button'));
-      return buttons.find((b) => b.textContent && b.textContent.includes('Настроить за 5 минут')) || null;
+      return buttons.find((b) => b.textContent && b.textContent.includes('Регистрация')) || null;
     });
 
     if (authBtn && (await authBtn.asElement())) {

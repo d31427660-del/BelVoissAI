@@ -360,7 +360,7 @@ export function App() {
       pricingAndServices: wasDemoBase && base.pricingAndServices?.includes('категории "B"') ? '' : (base.pricingAndServices || ''),
       knowledgeBase: wasDemoBase && base.knowledgeBase?.includes('Volkswagen Polo') ? '' : (base.knowledgeBase || ''),
       firstMessage: adaptGreetingForVoice(
-        base.firstMessage || `Здравствуйте! Вас приветствует компания. Меня зовут ${voiceName}. Разговор записывается в целях контроля качества. Чтобы переключиться на менеджера, скажите «соедините с менеджером». Чем могу вам помочь?`,
+        base.firstMessage || `Здравствуйте! Вас приветствует компания, голосовой ИИ-ассистент ${voiceName}. Разговор записывается в целях контроля качества. Чтобы переключиться на менеджера, скажите «соедините с менеджером». Чем могу вам помочь?`,
         nextVoice,
         effectiveCompany,
         effectiveCompany
@@ -773,7 +773,7 @@ export function App() {
                         : (agent.knowledgeBase || ''),
                     firstMessage: adaptGreetingForVoice(
                       wasDemoBase
-                        ? `Здравствуйте! Вас приветствует компания «${cleanCompany}». Меня зовут ${voiceLabel}. Разговор записывается в целях контроля качества. Чтобы переключиться на менеджера, скажите «соедините с менеджером». Чем могу вам помочь?`
+                        ? `Здравствуйте! Вас приветствует компания «${cleanCompany}», голосовой ИИ-ассистент ${voiceLabel}. Разговор записывается в целях контроля качества. Чтобы переключиться на менеджера, скажите «соедините с менеджером». Чем могу вам помочь?`
                         : agent.firstMessage,
                       agent.voice,
                       cleanCompany,

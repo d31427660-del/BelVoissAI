@@ -15,12 +15,15 @@ export const TelephonyIntegrations: React.FC = () => {
       <div className="w-full max-w-[1440px] mx-auto px-5 sm:px-8 lg:px-12">
         {/* Top Monumental Vermilion Red Heading (mirrors "Remote by design.") */}
         <ScrollReveal>
-          <div className="mb-4 sm:mb-6 lg:pl-[18%]">
+          <div className="mb-4 sm:mb-6 lg:pl-[18%] space-y-3">
             <h2 className="font-display font-bold text-[#FE432A] text-[46px] sm:text-[84px] lg:text-[118px] leading-[0.94] tracking-[-0.048em]">
               Связь 24/7
               <br />
               по всей Беларуси.
             </h2>
+            <p className="max-w-xl text-[14.5px] sm:text-[16px] text-[#525252] leading-relaxed">
+              Телефонный узел размещён в Минске и принимает звонки с мобильных и городских номеров всех областей РБ (Минск, Брест, Витебск, Гомель, Гродно, Могилёв и районные центры) — подключаем ваш существующий номер.
+            </p>
           </div>
         </ScrollReveal>
 
@@ -36,11 +39,11 @@ export const TelephonyIntegrations: React.FC = () => {
           {/* Row 2: A1 & MTS + right mono annotation */}
           <ScrollReveal delayMs={40}>
             <div className="flex flex-wrap items-end gap-x-4 gap-y-2 lg:pl-[24%]">
-              <span>А1 и МТС</span>
+              <span>А1 и МТС</span>{' '}
               <span className="font-mono text-[10px] sm:text-[11px] font-normal uppercase tracking-[0.09em] leading-[1.35] text-black pb-2 sm:pb-3">
-                SIP.A1.BY · SIP.MTS.BY
+                ВАШ СУЩЕСТВУЮЩИЙ НОМЕР
                 <br />
-                0 BYN BYO-SIP
+                ПОДКЛЮЧЕНИЕ ОТ 0 BYN
               </span>
             </div>
           </ScrollReveal>
@@ -49,10 +52,10 @@ export const TelephonyIntegrations: React.FC = () => {
           <ScrollReveal delayMs={80}>
             <div className="flex flex-wrap items-end gap-x-4 gap-y-2 lg:pl-[34%]">
               <span className="font-mono text-[10px] sm:text-[11px] font-normal uppercase tracking-[0.09em] leading-[1.35] text-black pb-2 sm:pb-3 order-2 sm:order-1">
-                ОБЛАЧНАЯ АТС,
+                ГОРОДСКИЕ НОМЕРА ВСЕХ ОБЛАСТЕЙ,
                 <br />
-                БЕЛТЕЛЕКОМ 017
-              </span>
+                БЕЛТЕЛЕКОМ (017, 015, 016 И ДР.)
+              </span>{' '}
               <span className="order-1 sm:order-2">Unitalk</span>
             </div>
           </ScrollReveal>
@@ -117,34 +120,34 @@ export const TelephonyIntegrations: React.FC = () => {
           <div className="rounded-[24px] bg-[#F5F5F5] border border-black/[0.08] p-6 sm:p-7 space-y-2.5">
             <div className="flex items-center justify-between gap-2">
               <span className="font-mono text-[10.5px] uppercase tracking-[0.11em] text-[#525252]">
-                ВАРИАНТ 01 · БЕЗ ПРОГРАММИСТА
-              </span>
+                ВАРИАНТ 01 · ОБЫЧНАЯ SIM-КАРТА ИЛИ ГОРОДСКОЙ
+              </span>{' '}
               <span className="font-mono text-[10.5px] font-semibold px-2.5 py-0.5 rounded-full bg-white border border-black/[0.1] text-black">
                 15 BYN / МЕС
               </span>
             </div>
             <h3 className="font-display text-[20px] font-bold tracking-[-0.025em] text-black">
-              Переадресация на выделенный номер А1 ВАТС за 1 минуту
+              Подключаем ваш существующий номер через переадресацию за 1 минуту
             </h3>
             <p className="text-[13.5px] text-[#404040] leading-relaxed">
-              Не нужно менять ваш основной номер или SIM-карту. Включаете условную переадресацию «если не ответили за 10 сек» или после 18:00 — и все пропущенные вызовы принимает Voxi.by.
+              Подходит для любых тарифов физлиц, ИП и компаний без облачной АТС. Включаете переадресацию «если не ответили за 10 сек» или после 18:00 на выделенный номер Voxi (А1). Исходящий переадресованный вызов оплачивается вами своему мобильному оператору по вашему текущему тарифу.
             </p>
           </div>
 
           <div className="rounded-[24px] bg-[#0A0A0A] text-white border border-black p-6 sm:p-7 space-y-2.5">
             <div className="flex items-center justify-between gap-2">
               <span className="font-mono text-[10.5px] uppercase tracking-[0.11em] text-white/65">
-                ВАРИАНТ 02 · ПРЯМОЙ SIP-ТРАНК
-              </span>
+                ВАРИАНТ 02 · КОРПОРАТИВНАЯ ОБЛАЧНАЯ ТЕЛЕФОНИЯ
+              </span>{' '}
               <span className="font-mono text-[10.5px] font-semibold px-2.5 py-0.5 rounded-full bg-[#6BFF91] text-black">
-                0 BYN · BYO-SIP
+                0 BYN / МЕС
               </span>
             </div>
             <h3 className="font-display text-[20px] font-bold tracking-[-0.025em] text-white">
-              Подключение вашей действующей ВАТС (А1, МТС, Unitalk, 017)
+              Прямое интернет-подключение корпоративной облачной АТС
             </h3>
             <p className="text-[13.5px] text-white/75 leading-relaxed">
-              Прописываем ваши SIP-реквизиты напрямую без абонентской платы за линию. Вы платите только за реальные минуты разговора бота — гудки и тишина не тарифицируются.
+              Доступно юрлицам и ИП на бизнес-тарифах с подключённой услугой «Виртуальная АТС» у А1, «Облачная АТС» у МТС, а также с номерами Unitalk и IMS «Белтелеком». Плата оператору за переадресацию отсутствует — вы платите только за время диалога (до 10 параллельных звонков на номер).
             </p>
           </div>
         </div>

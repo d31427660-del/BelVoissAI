@@ -47,7 +47,7 @@ const EDITORIAL_CARDS: EditorialNicheCard[] = [
     footerRight: 'ОТ 35 BYN · ТО',
     tileLabel: 'СТО «МИНСК-МОТОРС»',
     tileHeadline: 'Шиномонтаж, ТО и запись на подъёмник',
-    tileNote: 'Пока мастера в ремзоне — Voxi.by отвечает за 0.5 сек и бронирует бокс.',
+    tileNote: 'Пока мастера в ремзоне — снимает трубку с 1-го гудка (отклик ~0.5 сек) и бронирует бокс.',
     voice: 'maxim',
     audioPhrase:
       'Стоимость диагностики и обслуживания в нашем СТО — от тридцати пяти белорусских рублей, а при ремонте диагностика бесплатна. Есть рассрочка по Халве.',
@@ -90,18 +90,18 @@ const EDITORIAL_CARDS: EditorialNicheCard[] = [
     tileType: 'forest',
     tiltClass: '-rotate-[1.6deg]',
     footerLeft: 'КЛИНИКИ И МЕДЦЕНТРЫ',
-    footerRight: 'БЕЗ ОЧЕРЕДИ',
+    footerRight: 'БЕЗ МЕДСОВЕТОВ',
     tileLabel: 'КЛИНИКА «ДЕНТ-ПРЕСТИЖ»',
-    tileHeadline: 'Первичная запись и приём с острой болью',
-    tileNote: 'Снимает нагрузку с регистратуры: слоты, цены в BYN, Белгосстрах и ТАСК.',
+    tileHeadline: 'Запись на приём без медицинских советов',
+    tileNote: 'Только слоты, прайс в BYN и ДМС. Сложные жалобы сразу переводятся на администратора.',
     voice: 'anna',
     audioPhrase:
       'Первичная консультация врача-стоматолога с планом лечения стоит сорок пять белорусских рублей, 3D-снимок делаем на месте за пятьдесят рублей.',
-    company: 'Клиника «Дент-Престиж» · пр. Победителей, 84',
+    company: 'Клиника «Дент-Престиж» · пр. Победителей, 84 (бот не даёт медрекомендаций)',
     tasks: [
-      'Подбор свободного окна к врачу и приоритетная запись при острой боли',
-      'Ответы на частые вопросы по ДМС (Белгосстрах, ТАСК), адресу и парковке',
-      'Мгновенная передача данных пациента в МИС / CRM и администратору',
+      'Подбор окна к врачу без постановки диагнозов и без медицинских советов',
+      'Мгновенный перевод сложных симптомов и жалоб на живого администратора',
+      'Ответы по прейскуранту в BYN и полисам ДМС (Белгосстрах, ТАСК) без сбора анамнеза',
     ],
   },
   {
@@ -129,13 +129,13 @@ const EDITORIAL_CARDS: EditorialNicheCard[] = [
   },
   {
     id: 'custom',
-    watermark: 'SMB 24/7',
+    watermark: 'Услуги',
     cardBg: '#DFD5CB',
     watermarkFg: '#1C3B36',
     footerFg: '#000000',
     tileType: 'clean-white',
     tiltClass: 'rotate-[2deg]',
-    footerLeft: 'УНИВЕРСАЛЬНЫЙ SMB',
+    footerLeft: 'МАЛЫЙ БИЗНЕС И УСЛУГИ',
     footerRight: 'ЗВОНКИ + ЗАЯВКИ',
     tileLabel: 'СФЕРА УСЛУГ И ПРОДАЖИ',
     tileHeadline: 'Квалификация входящих обращений 24/7',
@@ -361,7 +361,7 @@ export const NicheScenarios: React.FC<NicheScenariosProps> = ({
                   style={{ color: card.footerFg }}
                   className="relative z-10 flex items-center justify-between gap-2 font-mono text-[11px] tracking-[0.08em] uppercase"
                 >
-                  <span>{card.footerLeft}</span>
+                  <span>{card.footerLeft}</span>{' '}
                   <span className="opacity-75">{card.footerRight}</span>
                 </div>
               </div>
@@ -393,7 +393,7 @@ export const NicheScenarios: React.FC<NicheScenariosProps> = ({
               onClick={() => onTestNiche(activeCard.id)}
               className="inline-flex items-center gap-2 h-[44px] px-5 rounded-full bg-black hover:bg-[#FE432A] text-white text-[13px] font-medium transition-colors cursor-pointer"
             >
-              <span>Протестировать голосом</span>
+              <span>Демо-звонок</span>
               <ArrowRightUpIcon size={16} />
             </button>
             <button
@@ -401,7 +401,7 @@ export const NicheScenarios: React.FC<NicheScenariosProps> = ({
               onClick={onOpenAuth}
               className="inline-flex items-center h-[44px] px-5 rounded-full border border-black/[0.15] hover:border-black bg-white text-black text-[13px] font-medium transition-colors cursor-pointer"
             >
-              <span>Под свой прайс</span>
+              <span>Регистрация</span>
             </button>
           </div>
         </div>

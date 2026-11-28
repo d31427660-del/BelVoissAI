@@ -1,11 +1,10 @@
-import React from 'react';
-import { PhoneCallingRoundedIcon, ArrowRightUpIcon } from '@solar-icons/react/bold-duotone';
+import React, { useState, useEffect, useRef } from 'react';
 import {
-  Accordion,
-  AccordionItem,
-  AccordionTrigger,
-  AccordionContent,
-} from '@/components/ui/accordion';
+  PhoneCallingRoundedIcon,
+  ArrowRightUpIcon,
+  ShieldCheckIcon,
+} from '@solar-icons/react/bold-duotone';
+import { ChevronDown } from 'lucide-react';
 import { VOXI_CONTACTS, TelegramIcon } from '../../lib/contacts';
 
 interface FaqAndPilotCtaProps {
@@ -15,63 +14,154 @@ interface FaqAndPilotCtaProps {
 
 const OBJECTION_FAQS = [
   {
-    q: 'Поймёт ли ИИ живую речь клиента, шум на фоне и белорусские адреса?',
-    a: 'Да. Речевая модель работает в потоковом режиме и адаптирована под реальные телефонные линии Беларуси: справляется с дорожным шумом, звонками из авто, быстрой речью, названиями минских улиц (Сурганова, Тимирязева, Победителей, Немига), станциями метро и ценами исключительно в BYN.',
+    q: 'Понимает ли бот белорусский язык, живую речь с шумом и местные адреса?',
+    a: 'Основной язык диалога и синтеза речи — русский (адаптированный под белорусские названия улиц, населённых пунктов, фамилии и расчёты в BYN). ИИ-ассистент устойчив к дорожному шуму и понимает базовые фразы на белорусском языке и смешанную русско-белорусскую речь («трасянку»), вежливо отвечая по-русски. Полноценный голосовой ответ на литературном белорусском языке в текущих голосах SpeechKit пока не поддерживается.',
   },
   {
-    q: 'Не будет ли ИИ-администратор раздражать клиентов, как старые «нажмите 1»?',
-    a: 'В этом главное отличие от старых автоответчиков. Voxi.by отвечает за 0.5 секунды без кнопочных меню и пауз, на телефонной линии поддерживает естественное перебивание и говорит спокойным живым голосом. Клиент получает ответ и запись за минуту вместо гудков или ожидания перезвона.',
+    q: 'Не раздражает ли бот клиентов и что именно означает показатель «~0.5 сек»?',
+    a: 'В отличие от кнопочных меню «нажмите 1», Voxi.by ведёт обычный голосовой диалог и позволяет собеседнику перебивать. Трубку на входящем вызове система снимает с первого гудка (менее 1 секунды), а показатель ~0.5 сек (450–650 мс) — это пауза между окончанием фразы клиента и началом ответа ИИ-ассистента. В начале разговора бот честно представляется голосовым ИИ-ассистентом и предупреждает о записи.',
   },
   {
     q: 'Как быстро настраивается сценарий под специфику нашей компании?',
-    a: 'Базовый сценарий под вашу нишу, прайс в BYN, график работы и частые вопросы собирается за 5–15 минут. Вы можете настроить его самостоятельно в кабинете — первые 15 минут звонков бесплатны.',
+    a: 'Базовый сценарий под вашу сферу, прайс в BYN, график работы и правила перевода на сотрудника собирается за 5–15 минут в личном кабинете. При регистрации начисляются 15 бесплатных минут для проверки на реальных звонках без привязки карты.',
   },
   {
-    q: 'Что делать, если клиент задаёт нестандартный, сложный или конфликтный вопрос?',
-    a: 'Ассистент строго опирается на вашу базу знаний и никогда не придумывает цены или условия. Если запрос выходит за рамки сценария или клиент просит живого специалиста, Voxi.by мгновенно переводит вызов на дежурного сотрудника либо фиксирует номер с пометкой срочности и сразу отправляет сводку в Telegram.',
+    q: 'Как бот ведёт себя в медицинских центрах и при сложных или конфликтных вопросах?',
+    a: 'Ассистент опирается только на утверждённый вами прайс и базу знаний. В сценариях для клиник и стоматологий жёстко запрещены медицинские советы, постановка диагнозов и подбор препаратов: бот информирует только по стоимости услуг, полисам ДМС и свободным окнам врачей. При острой симптоматике, нестандартном вопросе или первой просьбе клиента звонок мгновенно переводится на живого администратора.',
   },
   {
-    q: 'С какими операторами связи в Беларуси работает Voxi.by и нужно ли менять номер?',
-    a: 'Менять номер не нужно. Платформа работает с А1 (включая ВАТС А1), МТС, Unitalk, городскими номерами «Белтелеком» (017 и областные центры) и любыми другими SIP-провайдерами по модели BYO-SIP с абонплатой 0 BYN. Также можно арендовать отдельный номер А1 ВАТС за 15 BYN/мес.',
+    q: 'Как подключить существующий номер А1, МТС или Белтелеком в Минске и регионах?',
+    a: 'Узел связи размещён в Минске и обслуживает мобильные и городские номера всех областей Беларуси (до 10 одновременных звонков на линию в базовом тарифе; больше — по запросу). Есть два способа без смены номера: 1) бесплатное прямое интернет-подключение (0 BYN/мес) — доступно юрлицам и ИП на корпоративных тарифах с услугой «Виртуальная АТС» у А1, «Облачная АТС» у МТС, а также номерам Unitalk и IMS «Белтелеком»; 2) простая переадресация с любой обычной SIM-карты или городской линии на выделенный номер Voxi (15 BYN/мес), при этом переадресованный вызов оплачивается вашему оператору по тарифу вашей SIM-карты.',
   },
   {
-    q: 'Как происходит оплата в BYN и какие документы получает бухгалтерия?',
-    a: 'Работаем официально по публичному договору с резидентом РБ (ИП Беляков К. О., УНП 193991846, без НДС). Оплата проходит в BYN через bePaid — картами БЕЛКАРТ, Visa, Mastercard или через АИС «Расчёт» (ЕРИП). Закрывающие документы формируются единоличным актом по постановлению Минфина № 13.',
+    q: 'Как округляются минуты, облагаются ли тарифы НДС и какие акты получает бухгалтерия?',
+    a: 'Все тарифы указаны в BYN без НДС (ИП Беляков К. О., УНП 193991846, освобождение от НДС согласно НК РБ). Тарификация посекундная после первых 15 секунд состоявшегося разговора — без округления до целых минут; учитывается общее время активного диалога (речь клиента и ответы бота), а гудки до ответа и сбросы стоят 0 BYN. Закрывающие документы — односторонние акты оказанных услуг по постановлению Минфина РБ от 12.02.2018 № 13.',
   },
   {
-    q: 'Соответствует ли сервис Закону РБ «О защите персональных данных» №\u00A099‑З?',
-    a: 'Да. Аудиозаписи и расшифровки изолируются на уровне вашей учётной записи (tenant isolation), передаются по защищённому протоколу TLS 1.3 и удаляются по запросу в соответствии с требованиями Закона Республики Беларусь № 99-З.',
+    q: 'Где обрабатываются голос и расшифровки (Yandex SpeechKit) и как соблюдается Закон РБ №\u00A099‑З?',
+    a: 'Учётные записи, карточки заявок и текстовые расшифровки хранятся на сервере в Республике Беларусь с изоляцией аккаунтов и автоматически удаляются через 90 дней (либо в течение 24 часов по вашему запросу). Потоковое распознавание и синтез речи выполняются через Yandex SpeechKit и YandexGPT в контуре Yandex Cloud (РФ — государство с надлежащим уровнем защиты персональных данных по перечню НЦЗПД РБ) по шифрованному каналу TLS 1.3 без использования данных для дообучения моделей. При подключении зарубежных телефонных шлюзов действуют правила ст. 9 Закона РБ № 99-З и маскирование ПДн; клиникам рекомендуем не запрашивать по телефону диагнозы и согласовать текст локального уведомления с профильным юристом в РБ.',
   },
 ];
 
 export const FaqAndPilotCta: React.FC<FaqAndPilotCtaProps> = ({ onOpenAuth, onOpenVoiceTest }) => {
+  // Open #1 and #7 (99-Z & SpeechKit) by default so FAQ #7 is immediately visible AND keep all closed answers mounted in DOM with hidden="until-found"
+  const [openIndices, setOpenIndices] = useState<number[]>([0, 6]);
+  const accordionRef = useRef<HTMLDivElement>(null);
+
+  const toggleIndex = (idx: number) => {
+    setOpenIndices((prev) =>
+      prev.includes(idx) ? prev.filter((i) => i !== idx) : [...prev, idx]
+    );
+  };
+
+  // Sync hidden="until-found" attribute imperatively and handle native Find-in-page `beforematch`
+  useEffect(() => {
+    const root = accordionRef.current;
+    if (!root) return;
+
+    const panels = root.querySelectorAll<HTMLElement>('[data-faq-panel]');
+    panels.forEach((panel) => {
+      const idx = Number(panel.getAttribute('data-faq-panel'));
+      if (openIndices.includes(idx)) {
+        panel.removeAttribute('hidden');
+      } else {
+        panel.setAttribute('hidden', 'until-found');
+      }
+    });
+  }, [openIndices]);
+
+  useEffect(() => {
+    const root = accordionRef.current;
+    if (!root) return;
+
+    if (!('onbeforematch' in HTMLElement.prototype)) {
+      // Fallback for browsers without hidden="until-found" support (e.g. Safari): expand all & sync aria-expanded
+      setOpenIndices(OBJECTION_FAQS.map((_, i) => i));
+      return;
+    }
+
+    const onBeforeMatch = (event: Event) => {
+      const target = (event.target as HTMLElement | null)?.closest('[data-faq-panel]');
+      if (!target) return;
+      const idx = Number(target.getAttribute('data-faq-panel'));
+      if (!Number.isNaN(idx)) {
+        setOpenIndices((prev) => (prev.includes(idx) ? prev : [...prev, idx]));
+      }
+    };
+
+    root.addEventListener('beforematch', onBeforeMatch);
+    return () => root.removeEventListener('beforematch', onBeforeMatch);
+  }, []);
+
   return (
     <section
       id="faq"
       className="bg-white py-20 lg:py-28 scroll-mt-24"
     >
-      <div className="w-full max-w-[1440px] mx-auto px-5 sm:px-8 lg:px-12 space-y-12">
+      <div className="w-full max-w-[1440px] mx-auto px-5 sm:px-8 lg:px-12 space-y-14">
+        {/* Explicit Data Processing, Yandex SpeechKit & Law 99-Z Architecture Block (especially for clinics) */}
+        <div className="rounded-[28px] bg-[#F5F5F5] border border-black/[0.08] p-7 sm:p-9 lg:p-10 space-y-6">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="inline-flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.1em] text-black font-semibold">
+              <ShieldCheckIcon size={17} className="text-[#1C3B36]" />
+              <span>ОБРАБОТКА ДАННЫХ · YANDEX SPEECHKIT · ЗАКОН РБ № 99‑З</span>
+            </div>
+            <span className="font-mono text-[10.5px] px-3 py-1 rounded-full bg-white border border-black/[0.08] text-[#404040]">
+              Хранение расшифровок в РБ · автоудаление через 90 дней
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 text-[13.5px] leading-relaxed text-[#404040]">
+            <div className="rounded-[20px] bg-white border border-black/[0.06] p-5 space-y-2">
+              <h3 className="font-display text-[16px] font-bold text-black">
+                1. Где обрабатывается речь (SpeechKit)
+              </h3>
+              <p>
+                Во время звонка речевой поток передаётся по шифрованному протоколу TLS 1.3 в облачный контур <strong>Yandex Cloud (РФ)</strong> — для потокового синтеза и обработки речи (Yandex SpeechKit и YandexGPT). РФ входит в перечень государств с надлежащим уровнем защиты персональных данных НЦЗПД РБ; записи не используются для дообучения моделей.
+              </p>
+            </div>
+
+            <div className="rounded-[20px] bg-white border border-black/[0.06] p-5 space-y-2">
+              <h3 className="font-display text-[16px] font-bold text-black">
+                2. Где и сколько хранятся записи
+              </h3>
+              <p>
+                База данных кабинета, карточки лидов и текстовые расшифровки размещены на сервере в <strong>Республике Беларусь</strong> с логической изоляцией каждого заказчика. Стандартный срок хранения журналов звонков — <strong>90 календарных дней</strong> (с автоматической очисткой по расписанию или удалением в течение 24 часов по запросу).
+              </p>
+            </div>
+
+            <div className="rounded-[20px] bg-white border border-black/[0.06] p-5 space-y-2">
+              <h3 className="font-display text-[16px] font-bold text-black">
+                3. Режим для клиник и трансграничная передача
+              </h3>
+              <p>
+                Для медцентров бот запрашивает только имя, телефон и время визита (без сбора диагнозов и медкарты) и в начале звонка предупреждает, что это ИИ-ассистент и разговор записывается. При подключении зарубежных облачных шлюзов соблюдается ст. 9 Закона РБ № 99‑З и маскирование ПДн; формулировку согласия рекомендуем сверить с вашим юристом в Минске.
+              </p>
+            </div>
+          </div>
+        </div>
+
         <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-4">
           <span className="font-mono text-[11px] tracking-[0.11em] uppercase text-black shrink-0">
             ВОПРОСЫ И ВОЗРАЖЕНИЯ
           </span>
           <div className="hidden sm:block h-px flex-1 bg-black/[0.08]" aria-hidden="true" />
           <span className="font-mono text-[11px] tracking-[0.11em] uppercase text-[#737373] shrink-0">
-            ЧЕСТНЫЕ ОТВЕТЫ
+            ЧЕСТНЫЕ ОТВЕТЫ БЕЗ МЕЛКОГО ШРИФТА
           </span>
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-14 items-start">
           {/* Left Sticky Column */}
           <div className="lg:col-span-4 lg:sticky lg:top-28 space-y-6">
-            <h2 className="font-display font-bold text-black text-[38px] sm:text-[50px] lg:text-[58px] leading-[0.96] tracking-[-0.045em]">
+            <h2 id="faq-heading" className="font-display font-bold text-black text-[38px] sm:text-[50px] lg:text-[58px] leading-[0.96] tracking-[-0.045em]">
               Частые
               <br />
               вопросы
             </h2>
 
             <p className="text-[15px] leading-relaxed text-[#525252]">
-              Коротко и по делу разбираем главные сомнения владельцев перед подключением ИИ-администратора.
+              Коротко и открыто отвечаем на вопросы владельцев, бухгалтеров и юристов перед запуском ИИ-администратора.
             </p>
 
             <div className="pt-4 border-t border-black/[0.08] space-y-2.5 text-[13px]">
@@ -96,30 +186,48 @@ export const FaqAndPilotCta: React.FC<FaqAndPilotCtaProps> = ({ onOpenAuth, onOp
             </div>
           </div>
 
-          {/* Right 8 Cols: Crisp Hairline Accordion */}
-          <div className="lg:col-span-8">
+          {/* Right 8 Cols: Accessible DOM-Rendered Accordion (all answers stay in HTML & Find-in-Page) */}
+          <div className="lg:col-span-8" ref={accordionRef}>
             <div className="border-t border-black/[0.12]">
-              <Accordion type="single" collapsible defaultValue="item-0" className="w-full">
-                {OBJECTION_FAQS.map((faq, idx) => (
-                  <AccordionItem
-                    key={idx}
-                    value={`item-${idx}`}
-                    className="border-b border-black/[0.1]"
-                  >
-                    <AccordionTrigger className="py-6 text-left font-display text-[17px] sm:text-[20px] font-semibold tracking-[-0.02em] text-black hover:no-underline hover:text-[#FE432A] transition-colors gap-4">
-                      <span className="flex items-baseline gap-4">
-                        <span className="font-mono text-[11px] font-medium text-[#737373] shrink-0">
-                          {String(idx + 1).padStart(2, '0')}
+              {OBJECTION_FAQS.map((faq, idx) => {
+                const isOpen = openIndices.includes(idx);
+                const panelId = `faq-answer-${idx + 1}`;
+                return (
+                  <div key={idx} className="border-b border-black/[0.1]">
+                    <h3 className="m-0">
+                      <button
+                        type="button"
+                        aria-expanded={isOpen}
+                        aria-controls={panelId}
+                        onClick={() => toggleIndex(idx)}
+                        className="w-full py-6 flex items-center justify-between gap-4 text-left font-display text-[17px] sm:text-[20px] font-semibold tracking-[-0.02em] text-black hover:text-[#FE432A] transition-colors cursor-pointer"
+                      >
+                        <span className="flex items-baseline gap-4">
+                          <span className="font-mono text-[11px] font-medium text-[#737373] shrink-0">
+                            {String(idx + 1).padStart(2, '0')}
+                          </span>{' '}
+                          <span>{faq.q}</span>
                         </span>
-                        <span>{faq.q}</span>
-                      </span>
-                    </AccordionTrigger>
-                    <AccordionContent className="pb-6 pl-0 sm:pl-9 text-[14.5px] sm:text-[15.5px] leading-[1.65] text-[#404040]">
-                      {faq.a}
-                    </AccordionContent>
-                  </AccordionItem>
-                ))}
-              </Accordion>
+                        <ChevronDown
+                          className={`h-4 w-4 shrink-0 text-[#737373] transition-transform duration-200 ${
+                            isOpen ? 'rotate-180 text-black' : ''
+                          }`}
+                          aria-hidden="true"
+                        />
+                      </button>
+                    </h3>
+                    <div
+                      id={panelId}
+                      data-faq-panel={idx}
+                      hidden={isOpen ? undefined : ('until-found' as unknown as boolean)}
+                    >
+                      <div className="pb-6 pl-0 sm:pl-9 text-[14.5px] sm:text-[15.5px] leading-[1.65] text-[#404040]">
+                        {faq.a}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           </div>
         </div>
@@ -129,13 +237,13 @@ export const FaqAndPilotCta: React.FC<FaqAndPilotCtaProps> = ({ onOpenAuth, onOp
           <div className="space-y-3 max-w-2xl">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/10 border border-white/15 font-mono text-[10.5px] uppercase tracking-[0.1em] text-[#6BFF91]">
               <span className="w-1.5 h-1.5 rounded-full bg-[#6BFF91]" />
-              <span>ПИЛОТ БЕЗ ПРИВЯЗКИ КАРТЫ · +15 МИН В ПОДАРОК</span>
+              <span>15 МИНУТ БЕСПЛАТНО · БЕЗ ПРИВЯЗКИ КАРТЫ</span>
             </div>
             <h2 className="font-display text-[30px] sm:text-[42px] lg:text-[48px] font-bold leading-[1.02] tracking-[-0.04em] text-white">
               Проверьте Voxi.by на своём прайсе за 5 минут
             </h2>
             <p className="text-[14.5px] sm:text-[15.5px] text-white/75 leading-relaxed">
-              Поговорите с демо-ботом прямо сейчас в браузере или создайте кабинет и получите 15 бесплатных минут живых звонков.
+              Запустите тестовый диалог прямо в браузере или пройдите регистрацию и получите 15 бесплатных минут для реальных звонков.
             </p>
           </div>
 
@@ -147,7 +255,7 @@ export const FaqAndPilotCta: React.FC<FaqAndPilotCtaProps> = ({ onOpenAuth, onOp
                 className="min-h-[48px] px-6 rounded-full bg-[#6BFF91] hover:bg-[#52F07A] text-black text-[13.5px] font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
               >
                 <PhoneCallingRoundedIcon size={17} />
-                <span>Позвонить демо-боту</span>
+                <span>Демо-звонок</span>
               </button>
             )}
             {onOpenAuth && (
@@ -156,7 +264,7 @@ export const FaqAndPilotCta: React.FC<FaqAndPilotCtaProps> = ({ onOpenAuth, onOp
                 onClick={onOpenAuth}
                 className="min-h-[48px] px-6 rounded-full bg-white hover:bg-[#D8E738] text-black text-[13.5px] font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
               >
-                <span>Создать кабинет (+15 мин)</span>
+                <span>Регистрация</span>
                 <ArrowRightUpIcon size={16} />
               </button>
             )}

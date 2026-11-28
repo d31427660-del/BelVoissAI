@@ -132,7 +132,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                     setMobileMenuOpen(false);
                     onOpenVoiceTest();
                   }}
-                  className="hidden xl:inline-flex items-center gap-1.5 min-h-[40px] px-4 rounded-full bg-[#F5F5F5] hover:bg-[#D8E738] border border-black/[0.08] text-[12.5px] font-semibold text-black transition-colors cursor-pointer whitespace-nowrap"
+                  className="hidden lg:inline-flex items-center gap-1.5 min-h-[40px] px-4 rounded-full bg-[#F5F5F5] hover:bg-[#D8E738] border border-black/[0.08] text-[12.5px] font-semibold text-black transition-colors cursor-pointer whitespace-nowrap"
                 >
                   <PhoneCallingRoundedIcon size={15} aria-hidden="true" />
                   <span>Демо-звонок</span>
@@ -156,11 +156,10 @@ export const Navbar: React.FC<NavbarProps> = ({
                   setMobileMenuOpen(false);
                   onOpenAuth('signup');
                 }}
-                className="min-h-[44px] sm:min-h-[40px] px-3 sm:px-5 rounded-full bg-black hover:bg-[#171717] text-white text-[12.5px] sm:text-[13px] font-semibold inline-flex items-center gap-1.5 sm:gap-2 transition-colors cursor-pointer whitespace-nowrap"
+                className="min-h-[44px] sm:min-h-[40px] px-3.5 sm:px-5 rounded-full bg-black hover:bg-[#171717] text-white text-[12.5px] sm:text-[13px] font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
               >
-                <span>Попробовать</span>
-                <span className="font-mono text-[10.5px] sm:text-[11px] font-bold text-[#6BFF91]">+15 мин</span>
-                <ArrowRightUpIcon size={15} className="hidden sm:inline text-white/75" aria-hidden="true" />
+                <span>Регистрация</span>
+                <ArrowRightUpIcon size={15} className="hidden sm:inline text-[#6BFF91]" aria-hidden="true" />
               </button>
             </div>
           )}
@@ -211,8 +210,20 @@ export const Navbar: React.FC<NavbarProps> = ({
               className="w-full min-h-[44px] px-4 rounded-full bg-[#D8E738] hover:bg-[#CFDF2E] text-[13.5px] font-semibold text-black inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
             >
               <PhoneCallingRoundedIcon size={16} aria-hidden="true" />
-              <span>Запустить живой звонок</span>
+              <span>Демо-звонок</span>
             </button>
+            {!user && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  onOpenAuth('signup');
+                }}
+                className="w-full min-h-[44px] px-4 rounded-full bg-black hover:bg-[#171717] text-[13.5px] font-semibold text-white transition-colors cursor-pointer"
+              >
+                Регистрация
+              </button>
+            )}
             {!user && (
               <button
                 type="button"
@@ -220,9 +231,9 @@ export const Navbar: React.FC<NavbarProps> = ({
                   setMobileMenuOpen(false);
                   onOpenAuth('signin');
                 }}
-                className="w-full min-h-[44px] px-4 rounded-full bg-white hover:bg-[#F5F5F5] border border-black/[0.16] text-[13.5px] font-semibold text-black transition-colors cursor-pointer"
+                className="w-full sm:col-span-2 min-h-[44px] px-4 rounded-full bg-white hover:bg-[#F5F5F5] border border-black/[0.16] text-[13.5px] font-semibold text-black transition-colors cursor-pointer"
               >
-                Войти в кабинет
+                Войти
               </button>
             )}
           </div>
