@@ -63,22 +63,25 @@ if ($msgType === 'assistant-request' || ($msgType === 'status-update' && strtolo
         $uRow = $stmtU->fetch();
         $isSuspended = is_array($uRow) && ((string)($uRow['billing_status'] ?? 'active')) === 'suspended';
 
-        // Проверяем антиспам по последним 8 цифрам номера за последние 60 минут
+        // Проверяем антиспам по последним 7 цифрам номера за последние 60 минут
+        // (короткие обрывы связи < 15 сек и автоответчики НЕ блокируют живого клиента)
         $callerDigits = preg_replace('/\D+/', '', $callerNumber) ?? '';
         $tailDigits = strlen($callerDigits) >= 7 ? substr($callerDigits, -7) : $callerDigits;
         $recentCallsFromCaller = 0;
         if ($tailDigits !== '') {
             $stmtSpam = $pdo->prepare(
-                'SELECT COUNT(*) FROM call_logs
+                "SELECT COUNT(*) FROM call_logs
                  WHERE user_id = ?
                    AND caller_number LIKE ?
-                   AND call_timestamp >= DATE_SUB(NOW(), INTERVAL 1 HOUR)'
+                   AND duration_seconds >= 15
+                   AND status != 'voicemail_detected'
+                   AND call_timestamp >= DATE_SUB(NOW(), INTERVAL 1 HOUR)"
             );
             $stmtSpam->execute([$userId, '%' . $tailDigits . '%']);
             $recentCallsFromCaller = (int)$stmtSpam->fetchColumn();
         }
 
-        if ($isSuspended || $recentCallsFromCaller >= 3) {
+        if ($isSuspended || $recentCallsFromCaller >= 5) {
             $reason = $isSuspended ? 'credit_limit_suspended' : 'antispam_hourly_limit_exceeded';
             // Если был controlUrl у активного звонка — принудительно завершаем звонок в Vapi, не тратя минуты ИИ
             $controlUrl = trim((string)($callObj['monitor']['controlUrl'] ?? ''));
@@ -227,8 +230,9 @@ $durationSec = (int)round((float)($msg['durationSeconds'] ?? $callObj['durationS
 if ($durationSec <= 0 && !empty($callObj['startedAt']) && !empty($callObj['endedAt'])) {
     $durationSec = max(0, strtotime((string)$callObj['endedAt']) - strtotime((string)$callObj['startedAt']));
 }
-// Жёсткое ограничение тарифицируемой длительности — не более 240 секунд (4 минуты)
-$durationSec = min(240, max(0, $durationSec));
+// Жёсткое ограничение тарифицируемой длительности — не более 300 секунд (5 минут)
+$maxDurationSec = defined('VOXI_MAX_CALL_DURATION_SEC') ? VOXI_MAX_CALL_DURATION_SEC : 300;
+$durationSec = min($maxDurationSec, max(0, $durationSec));
 
 $endedReason = strtolower((string)($msg['endedReason'] ?? $callObj['endedReason'] ?? ''));
 $summary = trim((string)($analysis['summary'] ?? $msg['summary'] ?? 'Звонок обработан голосовым ИИ-администратором Voxi.by.'));
@@ -299,11 +303,12 @@ try {
     $companyAddress = (string)($agentRow['address'] ?? '');
     $companyPhone = (string)($agentRow['phone'] ?? '');
 
-    // Короткие сбросы (< 5 сек) и автоответчики — 0 BYN
-    $isFreeShortOrVoicemail = ($status === 'voicemail_detected' || $durationSec < 5);
+    // Короткие сбросы (до 5 сек включительно) и автоответчики — 0 BYN; далее честная посекундная тарификация без мин. порога 15 сек
+    $isFreeShortOrVoicemail = ($status === 'voicemail_detected' || $durationSec <= 5);
     $rate = VOXI_FIXED_RATE_PER_MINUTE;
-    $usedMinutes = $isFreeShortOrVoicemail ? 0.0 : max(0.25, round($durationSec / 60, 2));
-    $costByn = $isFreeShortOrVoicemail ? 0.0 : round($usedMinutes * $rate, 2);
+    $exactMinutes = $isFreeShortOrVoicemail ? 0.0 : ($durationSec / 60.0);
+    $usedMinutes = $isFreeShortOrVoicemail ? 0.0 : round($exactMinutes, 2);
+    $costByn = $isFreeShortOrVoicemail ? 0.0 : round($exactMinutes * $rate, 2);
 
     $capturedData = array_merge($structured, [
         'clientName' => $callerName,

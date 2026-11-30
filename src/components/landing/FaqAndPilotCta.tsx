@@ -12,41 +12,76 @@ interface FaqAndPilotCtaProps {
   onOpenVoiceTest?: () => void;
 }
 
-const OBJECTION_FAQS = [
+export const OBJECTION_FAQS = [
   {
-    q: 'Понимает ли бот белорусский язык, живую речь с шумом и местные адреса?',
-    a: 'Основной язык диалога и синтеза речи — русский (адаптированный под белорусские названия улиц, населённых пунктов, фамилии и расчёты в BYN). ИИ-ассистент устойчив к дорожному шуму и понимает базовые фразы на белорусском языке и смешанную русско-белорусскую речь («трасянку»), вежливо отвечая по-русски. Полноценный голосовой ответ на литературном белорусском языке в текущих нейросетевых голосах (ElevenLabs Flash v2.5 / Cartesia) пока не поддерживается.',
+    q: 'Как подключается существующий номер А1, МТС или Белтелеком и есть ли задержка гудков?',
+    a: 'Смена рекламного номера не требуется, приём работает в Минске и всех областях РБ (до 10 одновременных звонков). Есть 2 способа: 1) при подключённой облачной АТС (А1 «Виртуальная АТС», МТС «Облачная АТС», Unitalk, IMS «Белтелеком») инженер настраивает прямой SIP-канал — бот снимает трубку с 1-го гудка (до 1 сек), плата оператору за переадресацию 0 BYN; 2) на обычной SIM-карте без облачной АТС включается условная переадресация: в рабочее время сначала 10–12 секунд звонит ваш телефон, а если не ответили, линия занята или наступил вечер — вызов сразу принимает шлюз Voxi (переадресованные минуты оплачиваются вашему оператору по тарифу SIM).',
   },
   {
-    q: 'Не раздражает ли бот клиентов и что именно означает показатель «~0.5 сек»?',
-    a: 'В отличие от кнопочных меню «нажмите 1», Voxi.by ведёт обычный голосовой диалог и позволяет собеседнику перебивать. Трубку на входящем вызове система снимает с первого гудка (менее 1 секунды), а показатель ~0.5 сек (450–650 мс) — это пауза между окончанием фразы клиента и началом ответа ИИ-ассистента. В начале разговора бот честно представляется голосовым ИИ-ассистентом и предупреждает о записи.',
+    q: 'Какая реальная задержка ответа в разговоре и не раздражает ли бот клиентов?',
+    a: 'В отличие от кнопочных IVR-меню «нажмите 1», ИИ-администратор ведёт живой диалог и позволяет собеседнику перебивать. Реальная пауза между окончанием фразы абонента и началом ответа на телефонной линии составляет около 1 секунды (обычно 0,8–1,3 сек) — как у живого администратора. Если во время звонка нужно проверить расписание в YCLIENTS или Google Календаре, бот сразу произносит короткую фразу («Секунду, проверю свободные окошки…»), чтобы в трубке не висела тишина. По первой просьбе «соедините с менеджером» вызов переводится на сотрудника.',
   },
   {
-    q: 'Как быстро запускается ИИ-перехватчик под ключ под нашу сферу?',
-    a: 'Вам не нужно самим разбираться в промптах или телефонии: вы оставляете короткую заявку из 4 полей на сайте, а инженеры Voxi.by бесплатно (0 BYN) собирают сценарий под ваш прайс в BYN, подключают номер А1, МТС или Белтелеком и настраивают интеграцию с YCLIENTS, Google Календарём или Telegram. Вы сразу получаете готовый кабинет руководителя с записями звонков.',
+    q: 'Сколько времени занимает запуск и можно ли отключиться без штрафов?',
+    a: 'Инженерная настройка под ваш прайс-лист, расписание и телефонный номер занимает 1–2 рабочих дня с момента заявки и стоит 0 BYN. Ежемесячной абонплаты и обязательного срока договора нет: вы можете в любой день поставить приём на паузу в кабинете руководителя или отменить переадресацию кодом ##002# на телефоне без штрафов и неустоек, оплатив только фактически наговоренные секунды.',
   },
   {
-    q: 'Как бот ведёт себя в медицинских центрах и при сложных или конфликтных вопросах?',
-    a: 'Ассистент опирается только на утверждённый вами прайс и базу знаний. В сценариях для клиник и стоматологий жёстко запрещены медицинские советы, постановка диагнозов и подбор препаратов: бот информирует только по стоимости услуг, полисам ДМС и свободным окнам врачей. При острой симптоматике, нестандартном вопросе или первой просьбе клиента звонок мгновенно переводится на живого администратора.',
+    q: 'Как считаются секунды с 6-й секунды, что происходит на пороге 80 / 100 BYN и какие акты получает бухгалтерия?',
+    a: 'Единая ставка постоплаты — 0,65 BYN/мин без НДС (ИП Беляков К. О., УНП 193991846; для плательщиков НДС на ОСН входящий НДС к вычету не выделяется, вся сумма относится на затраты). Гудки до ответа, автоответчики и короткие вызовы до 5 секунд включительно стоят 0 BYN. С 6-й секунды действует честная посекундная тарификация без минимального 15-секундного порога и без округления до минут (лимит одного разговора — до 5 минут с вежливым прощанием). При наборе 80 BYN внутри месяца приходит мягкое SMS со ссылкой оплаты в 1 клик (ЕРИП/карта), при этом бот продолжает работать без остановки; пауза включается только на защитном потолке 100 BYN до оплаты счёта. По итогам месяца формируются односторонние акты по постановлению Минфина РБ № 13.',
   },
   {
-    q: 'Как подключить существующий номер А1, МТС или Белтелеком в Минске и регионах?',
-    a: 'Приём вызовов работает для мобильных и городских номеров всех областей Беларуси (до 10 одновременных звонков на линию в базовом тарифе; больше — по запросу). Наши инженеры бесплатно подключают вашу корпоративную АТС (А1 «Виртуальная АТС», МТС «Облачная АТС», Unitalk, IMS «Белтелеком») по прямому SIP-каналу либо настраивают условную переадресацию пропущенных и ночных вызовов с обычной SIM-карты без смены вашего рекламного номера (0 BYN/мес).',
+    q: 'Где хранятся заявки, какие субпроцессоры обрабатывают речь и как учитывается Закон РБ №\u00A099‑З?',
+    a: 'База данных личного кабинета, карточки лидов, счета и текстовые сводки размещены на сервере в Республике Беларусь (hoster.by, г. Минск) с изоляцией аккаунтов и автоудалением логов через 90 дней (либо за 24 часа по запросу). Запись и хранение аудиофайлов звонков в зарубежном облаке отключены (recordingEnabled: false). Потоковая обработка речи в реальном времени по TLS 1.3 выполняется через коммерческие API субпроцессоров: Vapi Inc., Deepgram, OpenAI API, ElevenLabs / Cartesia (США / ЕС), а интерактивное демо на сайте — через Yandex SpeechKit / YandexGPT (РФ), без использования API-запросов для дообучения публичных моделей. Заказчик выступает Оператором ПДн своих клиентов, ИП Беляков К. О. — уполномоченным лицом (ст. 7 Закона № 99-З); голосовое приветствие информирует абонента о записи и даёт альтернативу связи с живым менеджером.',
   },
   {
-    q: 'Как работает постоплата 0.65 BYN/мин, защитный порог 100 BYN и какие акты получает бухгалтерия?',
-    a: 'Настройка под ключ и абонентская плата — 0 BYN/мес. Действует единый тариф постоплаты по факту: 0.65 BYN/мин без НДС (ИП Беляков К. О., УНП 193991846). Гудки до ответа, короткие сбросы до 5 секунд и автоответчики стоят 0 BYN; состоявшиеся разговоры считаются посекундно (минимальный порог — 15 секунд, потолок — 3,5 минуты). Для защиты вашего бюджета также встроены антиспам (до 3 вызовов в час с одного номера) и порог постоплаты 100 BYN: если за месяц сумма меньше 100 BYN — вы спокойно оплачиваете счёт 1-го числа; если при шквале звонков порог 100 BYN достигнут раньше — руководителю приходит SMS со ссылкой на оплату в 1 клик через bePaid/ЕРИП. Закрывающие документы — односторонние акты оказанных услуг по постановлению Минфина РБ от 12.02.2018 № 13.',
+    q: 'Как ИИ-администратор работает в клиниках и стоматологиях и что при сбое провайдера?',
+    a: 'В сценариях для медцентров и стоматологий жёстко запрещены медицинские рекомендации, постановка диагнозов, подбор препаратов и сбор анамнеза: ассистент консультирует только по прейскуранту в BYN, страховым полисам ДМС и свободным окнам врачей, переводя сложные обращения на регистратуру. Если внешний облачный ИИ-сервис временно недоступен, вызов не тарифицируется у Voxi.by и автоматически остаётся на вашей основной или резервной линии.',
   },
   {
-    q: 'Где хранятся заявки и как соблюдается Закон РБ №\u00A099‑З при облачной обработке речи?',
-    a: 'Учётные записи, карточки заявок, счета и текстовые расшифровки хранятся на сервере в Республике Беларусь с изоляцией аккаунтов и автоматически удаляются через 90 дней (либо в течение 24 часов по вашему запросу). Потоковое распознавание, диалог и синтез речи в телефонной линии выполняются по шифрованному каналу TLS 1.3 через облачный контур Vapi.ai (Deepgram Nova‑2 RU, GPT‑4o‑mini и голоса ElevenLabs Flash v2.5 / Cartesia; веб-демо в браузере — Yandex SpeechKit) без использования записей для дообучения моделей, в соответствии со ст. 9 Закона РБ № 99‑З и принципом минимизации ПДн. Клиникам рекомендуем не запрашивать по телефону диагнозы и согласовать формулировку локального уведомления с профильным юристом в РБ.',
+    q: 'Понимает ли бот белорусский язык, живую речь с уличным шумом и местные адреса?',
+    a: 'Основной язык ответа и синтеза речи — русский, адаптированный под белорусские названия улиц, населённых пунктов, фамилии и расчёты в BYN. Система шумоподавления устойчива к дорожному и производственному фону, а распознавание понимает базовые фразы на белорусском языке и смешанную речь, вежливо отвечая по-русски.',
+  },
+];
+
+const SUBPROCESSORS = [
+  {
+    contour: 'Хранение БД, заявок и счетов',
+    provider: 'ООО «Надежные программы» (hoster.by)',
+    jurisdiction: 'Республика Беларусь (г. Минск)',
+    dataScope: 'Кабинет, карточки лидов, текстовые сводки, счета',
+    retention: 'До 90 дней (удаление за 24 ч по запросу)',
+  },
+  {
+    contour: 'Потоковая телефония и ИИ-диалог',
+    provider: 'Vapi, Deepgram, OpenAI API, ElevenLabs / Cartesia',
+    jurisdiction: 'США / ЕС (коммерческие платные API)',
+    dataScope: 'Потоковое аудио и реплики во время звонка (TLS 1.3)',
+    retention: 'Запись аудио отключена; без дообучения моделей',
+  },
+  {
+    contour: 'Интерактивное веб-демо в браузере',
+    provider: 'ООО «Яндекс.Облако» (SpeechKit, YandexGPT)',
+    jurisdiction: 'Российская Федерация',
+    dataScope: 'Тестовые фразы посетителя в виджете на сайте',
+    retention: 'Только на время демо-сессии',
+  },
+  {
+    contour: 'Эквайринг и ЕРИП',
+    provider: 'ООО «ИКомЧардж» (bePaid)',
+    jurisdiction: 'Республика Беларусь',
+    dataScope: 'Оплата счетов картой или через ЕРИП',
+    retention: 'По правилам платёжной системы РБ',
   },
 ];
 
 export const FaqAndPilotCta: React.FC<FaqAndPilotCtaProps> = ({ onOpenAuth, onOpenVoiceTest }) => {
-  // Open #1 and #7 (99-Z & SpeechKit) by default so FAQ #7 is immediately visible AND keep all closed answers mounted in DOM with hidden="until-found"
-  const [openIndices, setOpenIndices] = useState<number[]>([0, 6]);
+  // All 7 FAQs start open by default so key answers (delay, launch, forwarding, billing, 99-Z) are immediately visible AND 100% present in static HTML / text extractors
+  const [openIndices, setOpenIndices] = useState<number[]>(() =>
+    OBJECTION_FAQS.map((_, idx) => idx)
+  );
   const accordionRef = useRef<HTMLDivElement>(null);
+
+  const allOpen = openIndices.length === OBJECTION_FAQS.length;
 
   const toggleIndex = (idx: number) => {
     setOpenIndices((prev) =>
@@ -54,7 +89,15 @@ export const FaqAndPilotCta: React.FC<FaqAndPilotCtaProps> = ({ onOpenAuth, onOp
     );
   };
 
-  // Sync hidden="until-found" attribute imperatively and handle native Find-in-page `beforematch`
+  const toggleAll = () => {
+    if (allOpen) {
+      setOpenIndices([]);
+    } else {
+      setOpenIndices(OBJECTION_FAQS.map((_, idx) => idx));
+    }
+  };
+
+  // Sync hidden="until-found" attribute when user collapses items and keep Find-in-page `beforematch` working
   useEffect(() => {
     const root = accordionRef.current;
     if (!root) return;
@@ -75,7 +118,6 @@ export const FaqAndPilotCta: React.FC<FaqAndPilotCtaProps> = ({ onOpenAuth, onOp
     if (!root) return;
 
     if (!('onbeforematch' in HTMLElement.prototype)) {
-      // Fallback for browsers without hidden="until-found" support (e.g. Safari): expand all & sync aria-expanded
       setOpenIndices(OBJECTION_FAQS.map((_, i) => i));
       return;
     }
@@ -99,55 +141,107 @@ export const FaqAndPilotCta: React.FC<FaqAndPilotCtaProps> = ({ onOpenAuth, onOp
       className="bg-white py-20 lg:py-28 scroll-mt-24"
     >
       <div className="w-full max-w-[1440px] mx-auto px-5 sm:px-8 lg:px-12 space-y-14">
-        {/* Explicit Data Processing, Voice AI Stack & Law 99-Z Architecture Block */}
+        {/* Transparent Data Architecture, Roles & Subprocessors Table (Law 99-Z) */}
         <div className="rounded-[28px] bg-[#F5F5F5] border border-black/[0.08] p-7 sm:p-9 lg:p-10 space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="inline-flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.1em] text-black font-semibold">
               <ShieldCheckIcon size={17} className="text-[#1C3B36]" />
-              <span>ОБРАБОТКА ДАННЫХ · ГОЛОСОВОЙ СТЕК ИИ · ЗАКОН РБ № 99‑З</span>
+              <span>АРХИТЕКТУРА ОБРАБОТКИ ДАННЫХ · СУБПРОЦЕССОРЫ · ЗАКОН РБ № 99‑З</span>
             </div>
             <span className="font-mono text-[10.5px] px-3 py-1 rounded-full bg-white border border-black/[0.08] text-[#404040]">
-              Хранение заявок и расшифровок в РБ · автоудаление через 90 дней
+              БД заявок в РБ (90 дней) · без записи аудио в облаке Vapi
             </span>
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 text-[13.5px] leading-relaxed text-[#404040]">
             <div className="rounded-[20px] bg-white border border-black/[0.06] p-5 space-y-2">
               <h3 className="font-display text-[16px] font-bold text-black">
-                1. Промышленный голосовой стек (~0.5 сек)
+                1. Роли Оператора и уполномоченного лица
               </h3>
               <p>
-                Входящие звонки обрабатываются по шифрованному протоколу TLS 1.3 через облачный голосовой контур <strong>Vapi.ai</strong>: распознавание речи <strong>Deepgram Nova‑2 (RU)</strong>, логика диалога <strong>GPT‑4o‑mini</strong> и живой синтез речи <strong>ElevenLabs Flash v2.5 / Cartesia</strong> (веб-демо на сайте — Yandex SpeechKit). Данные не используются для дообучения моделей.
+                Ваша компания выступает <strong>Оператором ПДн</strong> звонящих клиентов, а ИП Беляков К. О. — <strong>уполномоченным лицом</strong> по договору поручения (ст. 7 Закона № 99‑З). Голосовая фраза «разговор записывается» информирует абонента и сразу предлагает живую альтернативу («соедините с менеджером»); правовое основание обработки и трансграничной передачи Оператор определяет в своей Политике ПДн.
               </p>
             </div>
 
             <div className="rounded-[20px] bg-white border border-black/[0.06] p-5 space-y-2">
               <h3 className="font-display text-[16px] font-bold text-black">
-                2. Где и сколько хранятся записи
+                2. Локализация в РБ и отключение облачной аудиозаписи
               </h3>
               <p>
-                База данных кабинета руководителя, карточки лидов, счета и текстовые расшифровки размещены на сервере в <strong>Республике Беларусь</strong> с логической изоляцией каждого заказчика. Стандартный срок хранения журналов звонков — <strong>90 календарных дней</strong> (с автоматической очисткой или удалением за 24 часа по запросу).
+                Учётные записи, карточки лидов, счета и текстовые расшифровки хранятся на сервере в <strong>Республике Беларусь (hoster.by)</strong> и автоматически очищаются через <strong>90 дней</strong> (или за 24 часа по запросу). Сохранение аудиофайлов на стороне зарубежного шлюза Vapi программно отключено (<code>recordingEnabled: false</code>).
               </p>
             </div>
 
             <div className="rounded-[20px] bg-white border border-black/[0.06] p-5 space-y-2">
               <h3 className="font-display text-[16px] font-bold text-black">
-                3. Режим для клиник и ст. 9 Закона № 99‑З
+                3. Коммерческие API без дообучения моделей
               </h3>
               <p>
-                В начале разговора бот предупреждает, что звонок принимает ИИ-ассистент и ведётся запись. Трансграничная потоковая передача аудио в облачный шлюз осуществляется с соблюдением <strong>ст. 9 Закона РБ № 99‑З</strong> и минимизацией ПДн; для медцентров бот запрашивает только имя, телефон и время визита без сбора диагнозов.
+                Потоковое распознавание и синтез речи идут по TLS 1.3 через платные коммерческие API-аккаунты провайдеров, чьи стандартные условия (Commercial API Data Usage Terms) запрещают дообучение публичных моделей на клиентском трафике. Для медцентров сбор диагнозов и анамнеза отключён.
               </p>
+            </div>
+          </div>
+
+          {/* Accessible Responsive Subprocessors Table */}
+          <div className="rounded-[20px] bg-white border border-black/[0.06] p-5 space-y-3">
+            <div className="font-mono text-[10.5px] uppercase tracking-[0.09em] text-[#525252] font-semibold">
+              ОТКРЫТЫЙ РЕЕСТР СУБПРОЦЕССОРОВ И ИНФРАСТРУКТУРЫ
+            </div>
+            <div
+              tabIndex={0}
+              role="region"
+              aria-labelledby="subprocessors-table-caption"
+              className="voxi-table-region"
+            >
+              <table className="voxi-responsive-table text-left text-[12.5px]">
+                <caption id="subprocessors-table-caption" className="sr-only">
+                  Список инфраструктуры и субпроцессоров обработки данных Voxi.by с указанием юрисдикции и сроков хранения
+                </caption>
+                <thead>
+                  <tr className="border-b border-black/[0.1] font-mono text-[10px] uppercase tracking-[0.09em] text-[#737373]">
+                    <th scope="col" className="py-2.5 pr-4 font-semibold">Контур</th>
+                    <th scope="col" className="py-2.5 px-4 font-semibold">Провайдер</th>
+                    <th scope="col" className="py-2.5 px-4 font-semibold">Юрисдикция</th>
+                    <th scope="col" className="py-2.5 px-4 font-semibold">Состав данных</th>
+                    <th scope="col" className="py-2.5 pl-4 font-semibold">Хранение</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {SUBPROCESSORS.map((row) => (
+                    <tr
+                      key={row.contour}
+                      className="border-b border-black/[0.06] last:border-b-0 text-[#404040]"
+                    >
+                      <th scope="row" className="py-3 pr-4 font-semibold text-black">
+                        {row.contour}
+                      </th>
+                      <td data-label="Провайдер" className="py-3 px-4">
+                        {row.provider}
+                      </td>
+                      <td data-label="Юрисдикция" className="py-3 px-4 font-mono text-[11.5px] text-black">
+                        {row.jurisdiction}
+                      </td>
+                      <td data-label="Состав данных" className="py-3 px-4">
+                        {row.dataScope}
+                      </td>
+                      <td data-label="Хранение" className="py-3 pl-4">
+                        {row.retention}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           </div>
         </div>
 
         <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-4">
           <span className="font-mono text-[11px] tracking-[0.11em] uppercase text-black shrink-0">
-            ВОПРОСЫ И ВОЗРАЖЕНИЯ
+            ВОПРОСЫ И ОТВЕТЫ (ВСЕ ОТКРЫТЫ СРАЗУ)
           </span>
           <div className="hidden sm:block h-px flex-1 bg-black/[0.08]" aria-hidden="true" />
           <span className="font-mono text-[11px] tracking-[0.11em] uppercase text-[#737373] shrink-0">
-            ЧЕСТНЫЕ ОТВЕТЫ БЕЗ МЕЛКОГО ШРИФТА
+            БЕЗ СКРЫТЫХ УСЛОВИЙ И МЕЛКОГО ШРИФТА
           </span>
         </div>
 
@@ -161,11 +255,20 @@ export const FaqAndPilotCta: React.FC<FaqAndPilotCtaProps> = ({ onOpenAuth, onOp
             </h2>
 
             <p className="text-[15px] leading-relaxed text-[#525252]">
-              Коротко и открыто отвечаем на вопросы владельцев, бухгалтеров и юристов перед запуском ИИ-администратора.
+              Ключевые ответы о гудках при переадресации, реальной задержке, пороге 80/100 BYN и субпроцессорах раскрыты сразу, чтобы вам не приходилось прокликивать каждый пункт.
             </p>
 
+            <button
+              type="button"
+              aria-expanded={allOpen}
+              onClick={toggleAll}
+              className="inline-flex items-center px-4 py-2 rounded-full border border-black/[0.14] hover:border-black bg-white text-[12px] font-mono font-semibold text-black transition-colors cursor-pointer"
+            >
+              {allOpen ? 'Свернуть все ответы' : 'Развернуть все ответы'}
+            </button>
+
             <div className="pt-4 border-t border-black/[0.08] space-y-2.5 text-[13px]">
-              <div className="editorial-mono text-[#737373]">НУЖНА КОНСУЛЬТАЦИЯ ПО ВАШЕМУ КЕЙСУ?</div>
+              <div className="editorial-mono text-[#737373]">НУЖНА КОНСУЛЬТАЦИЯ ИНЖЕНЕРА?</div>
               <div className="flex flex-wrap items-center gap-2.5">
                 <a
                   href={VOXI_CONTACTS.telegramUrl}
@@ -186,7 +289,7 @@ export const FaqAndPilotCta: React.FC<FaqAndPilotCtaProps> = ({ onOpenAuth, onOp
             </div>
           </div>
 
-          {/* Right 8 Cols: Accessible DOM-Rendered Accordion (all answers stay in HTML & Find-in-Page) */}
+          {/* Right 8 Cols: Accessible DOM-Rendered Accordion (all answers open on initial render & in HTML) */}
           <div className="lg:col-span-8" ref={accordionRef}>
             <div className="border-t border-black/[0.12]">
               {OBJECTION_FAQS.map((faq, idx) => {
@@ -232,40 +335,40 @@ export const FaqAndPilotCta: React.FC<FaqAndPilotCtaProps> = ({ onOpenAuth, onOp
           </div>
         </div>
 
-        {/* Final Conversion Pilot CTA Banner */}
+        {/* Final Conversion CTA Banner */}
         <div className="mt-16 lg:mt-20 voxi-dot-surface rounded-[28px] p-8 sm:p-10 lg:p-12 text-white border border-black flex flex-col lg:flex-row lg:items-center justify-between gap-8">
           <div className="space-y-3 max-w-2xl">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/10 border border-white/15 font-mono text-[10.5px] uppercase tracking-[0.1em] text-[#6BFF91]">
               <span className="w-1.5 h-1.5 rounded-full bg-[#6BFF91]" />
-              <span>НАСТРОЙКА ПОД КЛЮЧ — 0 BYN · АБОНПЛАТА — 0 BYN/МЕС</span>
+              <span>ЗАПУСК ЗА 1–2 РАБОЧИХ ДНЯ · ОТКЛЮЧЕНИЕ БЕЗ ШТРАФОВ</span>
             </div>
             <h2 className="font-display text-[30px] sm:text-[42px] lg:text-[48px] font-bold leading-[1.02] tracking-[-0.04em] text-white">
-              Запустите ИИ-перехватчик под ключ с оплатой по факту
+              Запустите голосового ИИ-администратора на вашем номере
             </h2>
             <p className="text-[14.5px] sm:text-[15.5px] text-white/75 leading-relaxed">
-              Послушайте тестовый диалог прямо в браузере или оставьте короткую заявку — наши инженеры бесплатно настроят бота под ваш прайс и номер РБ.
+              Оставьте короткую заявку или проверьте диалог в браузере — инженер Voxi.by настроит сценарий под ваш прайс и номер А1, МТС или Белтелеком с оплатой только за реальные секунды разговора.
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-3 shrink-0">
-            {onOpenVoiceTest && (
-              <button
-                type="button"
-                onClick={onOpenVoiceTest}
-                className="min-h-[48px] px-6 rounded-full bg-[#6BFF91] hover:bg-[#52F07A] text-black text-[13.5px] font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
-              >
-                <PhoneCallingRoundedIcon size={17} />
-                <span>Демо-звонок</span>
-              </button>
-            )}
             {onOpenAuth && (
               <button
                 type="button"
                 onClick={onOpenAuth}
+                className="min-h-[48px] px-6 rounded-full bg-[#6BFF91] hover:bg-[#52F07A] text-black text-[13.5px] font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+              >
+                <span>Оставить заявку</span>
+                <ArrowRightUpIcon size={16} />
+              </button>
+            )}
+            {onOpenVoiceTest && (
+              <button
+                type="button"
+                onClick={onOpenVoiceTest}
                 className="min-h-[48px] px-6 rounded-full bg-white hover:bg-[#D8E738] text-black text-[13.5px] font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
               >
-                <span>Подключить под ключ</span>
-                <ArrowRightUpIcon size={16} />
+                <PhoneCallingRoundedIcon size={17} />
+                <span>Послушать демо</span>
               </button>
             )}
           </div>

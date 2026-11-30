@@ -12,6 +12,8 @@ export function isMockCompanyOrTest(name?: string | null): boolean {
     lower.includes('минск-моторс') ||
     lower.includes('дент-престиж') ||
     lower.includes('лофт бьюти') ||
+    lower.includes('демо-пример') ||
+    lower.includes('(пример)') ||
     lower === 'моя компания' ||
     lower === 'моя компания рб'
   );

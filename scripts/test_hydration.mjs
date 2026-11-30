@@ -246,20 +246,32 @@ async function runHydrationSuite() {
     // =========================================================================
     console.log('\n--- ТЕСТ 2: Интерактивность элементов после гидратации ---');
 
-    // 2.1 Аккордеон FAQ
-    console.log('2.1 Проверка интерактивности аккордеона FAQ:');
-    const faqButtons = await page.$$('#faq button[aria-expanded]');
-    assert(faqButtons.length >= 2, `Найдено кнопок FAQ: ${faqButtons.length}`);
+    // 2.1 Аккордеон FAQ (все ответы видны сразу в HTML и innerText, но сворачиваются по клику)
+    console.log('2.1 Проверка видимости и интерактивности аккордеона FAQ:');
+    const faqButtons = await page.$$('#faq button[aria-expanded][aria-controls]');
+    assert(faqButtons.length >= 7, `Найдено кнопок FAQ: ${faqButtons.length}`);
+
+    const faqBodyText = await page.$eval('#faq', (el) => el.innerText || '');
+    assert(
+      faqBodyText.includes('10–12 секунд') && faqBodyText.includes('80 BYN') && faqBodyText.includes('1–2 рабочих дня'),
+      'Ключевые ответы FAQ (переадресация, запуск, 80/100 BYN) сразу присутствуют в видимом тексте (innerText)'
+    );
 
     if (faqButtons.length >= 2) {
       const initialExpanded = await page.evaluate((btn) => btn.getAttribute('aria-expanded'), faqButtons[1]);
-      assert(initialExpanded === 'false', 'Второй элемент FAQ изначально закрыт (aria-expanded="false")');
+      assert(initialExpanded === 'true', 'Второй элемент FAQ изначально открыт (aria-expanded="true")');
 
       await faqButtons[1].click();
-      await new Promise((r) => setTimeout(r, 400));
+      await new Promise((r) => setTimeout(r, 300));
 
-      const newExpanded = await page.evaluate((btn) => btn.getAttribute('aria-expanded'), faqButtons[1]);
-      assert(newExpanded === 'true', 'После клика второй элемент FAQ открылся (aria-expanded="true")');
+      const collapsedExpanded = await page.evaluate((btn) => btn.getAttribute('aria-expanded'), faqButtons[1]);
+      assert(collapsedExpanded === 'false', 'После клика второй элемент FAQ свернулся (aria-expanded="false")');
+
+      await faqButtons[1].click();
+      await new Promise((r) => setTimeout(r, 300));
+
+      const reopenedExpanded = await page.evaluate((btn) => btn.getAttribute('aria-expanded'), faqButtons[1]);
+      assert(reopenedExpanded === 'true', 'После повторного клика второй элемент FAQ снова открылся');
     }
 
     // 2.2 Проверка наличия и интерактивности бенчмарка речи
@@ -267,7 +279,7 @@ async function runHydrationSuite() {
     const benchmarkSection = await page.$('#benchmark');
     assert(benchmarkSection !== null, 'Секция бенчмарка речи #benchmark найдена на странице');
 
-    // 2.3 Модальное окно заявки под ключ / авторизации
+    // 2.3 Модальное окно заявки / авторизации
     console.log('\n2.3 Проверка открытия и закрытия модального окна (AuthModal):');
     const authBtn = await page.evaluateHandle(() => {
       const buttons = Array.from(document.querySelectorAll('button'));
@@ -275,9 +287,9 @@ async function runHydrationSuite() {
         buttons.find(
           (b) =>
             b.textContent &&
-            (b.textContent.includes('Подключить') ||
-              b.textContent.includes('Войти') ||
-              b.textContent.includes('Регистрация'))
+            (b.textContent.includes('Оставить заявку') ||
+              b.textContent.includes('Подключить') ||
+              b.textContent.includes('Войти'))
         ) || null
       );
     });
@@ -302,8 +314,8 @@ async function runHydrationSuite() {
 
       const modalText = await page.$eval('dialog[aria-labelledby="auth-modal-title"]', (el) => el.textContent || '');
       assert(
-        modalText.includes('Подключение') ||
-          modalText.includes('под ключ') ||
+        modalText.includes('заявку') ||
+          modalText.includes('подключение') ||
           modalText.includes('Вход') ||
           modalText.includes('кабинет'),
         'Содержимое модального окна корректно отображается'
@@ -350,7 +362,7 @@ async function runHydrationSuite() {
       {
         path: '/sla',
         titlePart: 'SLA',
-        headingPart: 'Соглашение об уровне',
+        headingPart: 'Регламент доступности',
       },
     ];
 

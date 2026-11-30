@@ -9,8 +9,10 @@ import { NicheScenarios } from './components/landing/NicheScenarios';
 import { TelephonyIntegrations } from './components/landing/TelephonyIntegrations';
 import { ValueAndPricing } from './components/landing/ValueAndPricing';
 import { FaqAndPilotCta } from './components/landing/FaqAndPilotCta';
+import { NicheLandingPage } from './components/landing/NicheLandingPage';
 import { Footer, LegalDocType } from './components/Footer';
 import { CookieConsentBanner } from './components/CookieConsentBanner';
+import { getNichePageByPath, NichePageConfig } from './lib/nichePages';
 import {
   DEFAULT_AGENT_CONFIG,
   DEFAULT_SIP_SETTINGS,
@@ -45,7 +47,7 @@ const AdminPanel = lazy(() =>
   import('./components/admin/AdminPanel').then((m) => ({ default: m.AdminPanel }))
 );
 
-function getInitialViewFromLocation(): 'landing' | 'dashboard' | 'admin' | 'not_found' {
+function getInitialViewFromLocation(): 'landing' | 'niche' | 'dashboard' | 'admin' | 'not_found' {
   if (typeof window === 'undefined') return 'landing';
   const rawPath = window.location.pathname.toLowerCase();
   const normalizedPath = rawPath.length > 1 ? rawPath.replace(/\/+$/, '') : rawPath;
@@ -59,10 +61,18 @@ function getInitialViewFromLocation(): 'landing' | 'dashboard' | 'admin' | 'not_
   ) {
     return 'dashboard';
   }
+  if (getNichePageByPath(normalizedPath)) {
+    return 'niche';
+  }
   if (['/', '/index.html', '/privacy', '/offer', '/sla', '/login', '/register'].includes(normalizedPath)) {
     return 'landing';
   }
   return 'not_found';
+}
+
+function getInitialNichePageFromLocation(): NichePageConfig | null {
+  if (typeof window === 'undefined') return null;
+  return getNichePageByPath(window.location.pathname);
 }
 
 function getInitialAuthModeFromLocation(): 'signin' | 'signup' | null {
@@ -90,7 +100,28 @@ function withMandatoryNotice(a: AgentConfig): AgentConfig {
 }
 
 export function App() {
-  const [currentView, setCurrentView] = useState<'landing' | 'dashboard' | 'admin' | 'not_found'>(getInitialViewFromLocation);
+  const [currentView, setCurrentView] = useState<'landing' | 'niche' | 'dashboard' | 'admin' | 'not_found'>(getInitialViewFromLocation);
+  const [activeNichePage, setActiveNichePage] = useState<NichePageConfig | null>(getInitialNichePageFromLocation);
+
+  const navigateToRoute = (path: string) => {
+    const nicheMatch = getNichePageByPath(path);
+    setExternalLegalDoc(null);
+    if (nicheMatch) {
+      setActiveNichePage(nicheMatch);
+      setCurrentView('niche');
+      if (typeof window !== 'undefined') {
+        window.history.pushState({ view: 'niche', slug: nicheMatch.slug }, '', nicheMatch.slug);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+      return;
+    }
+    setActiveNichePage(null);
+    setCurrentView('landing');
+    if (typeof window !== 'undefined') {
+      window.history.pushState({ view: 'landing' }, '', '/');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
 
   useEffect(() => {
     const handleHash = () => {
@@ -293,16 +324,18 @@ export function App() {
       pageTitle = 'Мастер-панель администратора — Voxi.by';
     } else if (currentView === 'dashboard') {
       pageTitle = `Личный кабинет — ${user?.companyName || 'Voxi.by'}`;
+    } else if (currentView === 'niche' && activeNichePage) {
+      pageTitle = activeNichePage.title;
     } else if (externalLegalDoc === 'offer') {
       pageTitle = 'Публичный договор (оферта) — Voxi.by';
     } else if (externalLegalDoc === 'privacy') {
       pageTitle = 'Политика конфиденциальности (Закон РБ № 99-З) — Voxi.by';
     } else if (externalLegalDoc === 'sla') {
-      pageTitle = 'Соглашение об уровне сервиса (SLA 99.9%) — Voxi.by';
+      pageTitle = 'Регламент доступности и отказоустойчивости (SLA) — Voxi.by';
     }
     document.title = pageTitle;
 
-    if (currentView === 'not_found') {
+    if (currentView === 'not_found' || currentView === 'niche') {
       return;
     }
 
@@ -320,17 +353,21 @@ export function App() {
     ) {
       window.history.pushState({ view: currentView }, '', targetPath);
     }
-  }, [currentView, user, externalLegalDoc, isRestoringSession]);
+  }, [currentView, activeNichePage, user, externalLegalDoc, isRestoringSession]);
 
   useEffect(() => {
     const onPopState = () => {
       const nextDoc = getInitialLegalDocFromLocation();
       setExternalLegalDoc(nextDoc);
+      const nextNiche = getInitialNichePageFromLocation();
+      setActiveNichePage(nextNiche);
       const nextView = getInitialViewFromLocation();
       if (nextView === 'admin') {
         setCurrentView('admin');
       } else if (nextView === 'dashboard' && user) {
         setCurrentView('dashboard');
+      } else if (nextView === 'niche' && nextNiche) {
+        setCurrentView('niche');
       } else if (nextView === 'not_found') {
         setCurrentView('not_found');
       } else {
@@ -473,13 +510,19 @@ export function App() {
         </div>
       )}
 
-      {/* Scroll Progress Hairline & Navbar - only on landing page */}
-      {currentView === 'landing' && (
+      {/* Scroll Progress Hairline & Navbar - on landing and niche SEO pages */}
+      {(currentView === 'landing' || currentView === 'niche') && (
         <>
           <ScrollProgressBar />
           <Navbar
-            currentView={currentView}
-            setCurrentView={setCurrentView}
+            currentView="landing"
+            setCurrentView={(next) => {
+              if (next === 'landing') {
+                navigateToRoute('/');
+              } else {
+                setCurrentView(next);
+              }
+            }}
             user={user}
             onOpenAuth={(mode = 'signin') => openAuthModal(mode, null)}
             onLogout={handleLogout}
@@ -490,7 +533,21 @@ export function App() {
 
       {/* Main Landmark */}
       <main id="main-content" className="flex-1">
-        {currentView === 'landing' ? (
+        {currentView === 'niche' && activeNichePage ? (
+          <NicheLandingPage
+            page={activeNichePage}
+            onBackHome={() => navigateToRoute('/')}
+            onNavigateRoute={navigateToRoute}
+            onOpenAuth={() => {
+              if (user) setCurrentView('dashboard');
+              else openAuthModal('signup', null);
+            }}
+            onTestNiche={(niche) => {
+              setAgent((prev) => buildAgentForNicheAndVoice(prev, niche));
+              setIsVoiceTestModalOpen(true);
+            }}
+          />
+        ) : currentView === 'landing' ? (
           <div className="relative overflow-x-clip w-full bg-white text-black">
             <Hero
               onOpenVoiceTest={() => setIsVoiceTestModalOpen(true)}
@@ -516,6 +573,7 @@ export function App() {
                 if (user) setCurrentView('dashboard');
                 else openAuthModal('signup', null);
               }}
+              onNavigateRoute={navigateToRoute}
             />
 
             <TelephonyIntegrations />
@@ -660,9 +718,10 @@ export function App() {
         )}
       </main>
 
-      {/* Footer - always mounted on landing, or when legal doc modal is requested from AuthModal */}
-      {(currentView === 'landing' || externalLegalDoc) && (
+      {/* Footer - always mounted on landing, niche pages, or when legal doc modal is requested */}
+      {(currentView === 'landing' || currentView === 'niche' || externalLegalDoc) && (
         <Footer
+          onNavigateRoute={navigateToRoute}
           externalDocModal={externalLegalDoc}
           onCloseExternalDocModal={() => {
             setExternalLegalDoc(null);

@@ -307,11 +307,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       <div className="px-6 sm:px-7 py-5 border-b border-black/[0.08] flex items-center justify-between gap-3">
         <div>
           <p className="font-mono text-[10.5px] uppercase tracking-[0.12em] text-[#737373] mb-1">
-            {mode === 'lead' ? 'НАСТРОЙКА ПОД КЛЮЧ · 0 BYN' : 'VOXI.BY · КАБИНЕТ КЛИЕНТА'}
+            {mode === 'lead' ? 'ЗАПУСК ЗА 1–2 РАБОЧИХ ДНЯ · БЕЗ АБОНПЛАТЫ' : 'VOXI.BY · КАБИНЕТ КЛИЕНТА'}
           </p>
           <h1 id="auth-modal-title" className="font-display text-xl font-bold tracking-[-0.025em] text-black">
             {mode === 'lead'
-              ? 'Подключить ИИ-перехватчик'
+              ? 'Оставить заявку на подключение'
               : mode === 'reset'
               ? 'Восстановление доступа'
               : mode === 'confirm_reset'
@@ -378,8 +378,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           ) : (
             <form onSubmit={handleLeadSubmit} method="POST" noValidate className="space-y-4">
               <div className="p-3 rounded-[14px] bg-[#F5F5F5] text-[12px] text-[#404040] flex items-center justify-between gap-2">
-                <span>Настройка под ключ и абонплата:</span>
-                <strong className="font-mono text-black shrink-0">0 BYN · 0.65 BYN/мин по факту</strong>
+                <span>Запуск за 1–2 дня · отмена без штрафов:</span>
+                <strong className="font-mono text-black shrink-0">0.65 BYN/мин по факту</strong>
               </div>
 
               {/* 1. Имя и компания */}
@@ -555,7 +555,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 successLabel="Отправлено"
                 idleLabel={
                   <>
-                    <span>Подключить под ключ (0 BYN)</span>
+                    <span>Оставить заявку</span>
                     <ArrowRightIcon size={17} aria-hidden="true" />
                   </>
                 }

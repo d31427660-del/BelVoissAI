@@ -28,15 +28,18 @@ function voxi_require_telegram_admin_auth(array $cfg, string $method): void
     }
 
     $body = voxi_read_json_body();
-    $expectedHmac = hash_hmac(
-        'sha256',
-        'voxi_admin_panel_session_v1',
-        $masterPin . '|' . (string)($cfg['db_pass'] ?? '') . '|voxi_master_admin_salt'
-    );
 
+    // Токен сессии админки: "<exp>.<hmac>" (v2, 12 часов) — как в db.php / telephony.php / calendar.php
     $providedToken = trim((string)($_SERVER['HTTP_X_ADMIN_TOKEN'] ?? ($body['adminToken'] ?? '')));
-    if ($providedToken !== '' && hash_equals($expectedHmac, $providedToken)) {
-        return;
+    if ($providedToken !== '' && str_contains($providedToken, '.')) {
+        [$expStr, $sig] = explode('.', $providedToken, 2);
+        if (ctype_digit($expStr) && (int)$expStr >= time()) {
+            $secret = $masterPin . '|' . (string)($cfg['db_pass'] ?? '') . '|voxi_master_admin_salt';
+            $expectedSig = hash_hmac('sha256', "voxi_admin_panel_session_v2|{$expStr}", $secret);
+            if (hash_equals($expectedSig, $sig)) {
+                return;
+            }
+        }
     }
 
     $providedPin = trim((string)($_SERVER['HTTP_X_ADMIN_PIN'] ?? ($body['pin'] ?? '')));
@@ -170,7 +173,7 @@ $sampleLeadText = "🔔 <b>Пример карточки лида со звон�
     . "📱 Телефон: <code>+375 (29) 682-14-99</code>\n"
     . "🛠 Запрос: <b>Категория «B» (вечерняя группа)</b>\n"
     . "🕒 Запись в календарь: <b>Среда, 18:30 (ул. Тимирязева, 65)</b>\n"
-    . "⏱ Длительность звонка: <b>1 мин 25 сек</b> (списано 1.4 мин)\n"
+    . "⏱ Длительность звонка: <b>1 мин 25 сек</b> (1.42 мин × 0.65 BYN/мин = 0.92 BYN)\n"
     . "💰 Оценка сделки: <b>1 250 BYN</b>\n\n"
     . "📝 <b>Резюме диалога от нейросети:</b>\n"
     . "<i>Клиент уточнил условия рассрочки на 3 этапа и график вождения. Слот в онлайн-календаре забронирован на среду в 18:30. Клиенту автоматически отправлена SMS-визитка с картой проезда.</i>\n\n"
@@ -232,16 +235,17 @@ if ($cmd === '/start' || $cmd === '/id') {
                . "Я мгновенно присылаю карточки клиентов, согласованные записи в календарь и аудиозаписи звонков прямо в ваш Telegram.\n\n"
                . "🆔 <b>Ваш Chat ID:</b> <code>{$chatId}</code>\n"
                . "<i>(нажмите на номер, чтобы скопировать)</i>\n\n"
-               . "📋 <b>Как подключить уведомления:</b>\n"
+               . "📋 <b>Как подключить уведомления (под ключ, 0 BYN):</b>\n"
                . "1. Скопируйте ваш <b>Chat ID</b> выше.\n"
-               . "2. Откройте личный кабинет <a href=\"https://voxi.by/dashboard\">Voxi.by</a> → вкладка <b>«Заявки»</b> → блок <b>«Получение заявок в Telegram»</b>.\n"
-               . "3. Вставьте номер в поле <b>«ID вашего чата или группы»</b> и нажмите кнопку <b>«Отправить тест в Telegram»</b>.\n\n"
-               . "👥 <i>Хотите получать заявки в группу с коллегами? Добавьте меня в вашу рабочую группу и отправьте команду <code>/id</code>.</i>";
+               . "2. Отправьте его вашему инженеру Voxi.by — <a href=\"https://t.me/voxi_manager\">@voxi_manager</a>. Мы сами впишем его в настройки вашей линии и пришлём тестовую карточку.\n"
+               . "3. После этого каждый перехваченный звонок будет приходить сюда карточкой лида.\n\n"
+               . "👥 <i>Хотите получать заявки в группу с коллегами? Добавьте меня в рабочую группу и отправьте команду <code>/id</code>.</i>";
 
         $keyboard = [
             'inline_keyboard' => [
                 [
-                    ['text' => '🌐 Открыть кабинет Voxi.by', 'url' => 'https://voxi.by/dashboard'],
+                    ['text' => '💬 Написать инженеру', 'url' => 'https://t.me/voxi_manager'],
+                    ['text' => '🌐 Кабинет', 'url' => 'https://voxi.by/dashboard'],
                     ['text' => '🔔 Отправить пример лида', 'callback_data' => 'sample_lead'],
                 ]
             ]
@@ -254,7 +258,7 @@ if ($cmd === '/start' || $cmd === '/id') {
                . "🏢 Группа: <b>" . htmlspecialchars($chatTitle, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . "</b>\n"
                . "🆔 <b>ID этой группы:</b> <code>{$chatId}</code>\n"
                . "<i>(нажмите на номер, чтобы скопировать)</i>\n\n"
-               . "Скопируйте этот номер и вставьте в кабинете <a href=\"https://voxi.by/dashboard\">Voxi.by</a> в разделе <b>Заявки → Telegram</b>. Все новые звонки и заявки будут автоматически приходить сюда всей команде!";
+               . "Отправьте этот номер инженеру Voxi.by (<a href=\"https://t.me/voxi_manager\">@voxi_manager</a>) — мы подключим группу, и все новые звонки и заявки будут приходить сюда всей команде!";
 
         voxi_tg_reply($botToken, $chatId, $reply);
     }
@@ -262,7 +266,7 @@ if ($cmd === '/start' || $cmd === '/id') {
     voxi_tg_reply($botToken, $chatId, $sampleLeadText);
 } elseif ($cmd === '/help') {
     $helpText = "ℹ️ <b>Справка Voxi.by Telegram Bot</b>\n\n"
-              . "• <code>/start</code> или <code>/id</code> — узнать ваш персональный Chat ID для кабинета\n"
+              . "• <code>/start</code> или <code>/id</code> — узнать Chat ID для подключения уведомлений (передайте его инженеру Voxi.by)\n"
               . "• <code>/test</code> — посмотреть образец карточки входящего лида\n"
               . "• <code>/help</code> — это справочное сообщение\n\n"
               . "Вопросы по подключению и телефонии: @voxi_manager или <a href=\"https://voxi.by\">voxi.by</a>";

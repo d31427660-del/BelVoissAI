@@ -5,9 +5,9 @@ declare(strict_types=1);
  * Единый защищённый постоплатный биллинг Voxi.by:
  * - Настройка под ключ: 0.00 BYN
  * - Ежемесячная абонплата: 0.00 BYN/мес (VOXI_FIXED_SUBSCRIPTION_BYN)
- * - Единая ставка перехвата: 0.65 BYN/мин (VOXI_FIXED_RATE_PER_MINUTE, посекундная тарификация)
- * - Единый защитный порог постоплаты (кредитный лимит): 100.00 BYN (VOXI_FIXED_CREDIT_LIMIT_BYN)
- * - При достижении 100.00 BYN: авто-пауза + SMS руководителю со ссылкой оплаты в 1 клик (ЕРИП / карта)
+ * - Единая ставка: 0.65 BYN/мин (VOXI_FIXED_RATE_PER_MINUTE, честная посекундная тарификация после 5 сек)
+ * - Мягкое предупреждение на 80.00 BYN (VOXI_SOFT_WARNING_LIMIT_BYN): SMS + Telegram со ссылкой оплаты в 1 клик БЕЗ остановки бота
+ * - Защитный порог постоплаты (кредитный лимит): 100.00 BYN (VOXI_FIXED_CREDIT_LIMIT_BYN) — временная пауза до оплаты счёта
  * - Закрытие месяца 1-го числа в 00:05 + 7 календарных дней на оплату без блокировки
  */
 
@@ -136,6 +136,8 @@ function voxi_record_postpaid_usage(
         return ['freeUsed' => 0.0, 'billableMinutes' => 0.0, 'billableCost' => 0.0, 'limitExceeded' => false];
     }
 
+    $prevUnpaidDebt = voxi_calculate_unpaid_debt($pdo, $userId);
+
     $freeRemaining = max(0.0, (float)($userRow['balance_minutes'] ?? 0));
     $freeUsed = round(min($freeRemaining, $usedMinutes), 2);
     $billableMinutes = round(max(0.0, $usedMinutes - $freeUsed), 2);
@@ -177,7 +179,7 @@ function voxi_record_postpaid_usage(
         )->execute([$newFreeUsed, $newBillableMins, $rate, $newMinutesAmount, $newTotalAmount, $invoiceId]);
     }
 
-    $desc = "Перехват звонка {$callerNumber} ({$durationSec} сек, {$billableCost} BYN в счёт месяца)";
+    $desc = "Обработка звонка {$callerNumber} ({$durationSec} сек, {$billableCost} BYN в счёт месяца)";
     $pdo->prepare(
         'INSERT INTO minute_transactions (id, user_id, type, minutes, amount_byn, payment_method, external_uid, description)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
@@ -192,10 +194,45 @@ function voxi_record_postpaid_usage(
         $desc,
     ]);
 
-    // Проверка фиксированного порога постоплаты (100.00 BYN)
+    // Двухступенчатый контроль порога постоплаты:
+    // 1) Мягкое уведомление на 80.00 BYN (бот продолжает принимать вызовы без остановки)
+    // 2) Защитная пауза на 100.00 BYN до оплаты текущего счёта в 1 клик
+    $softWarningLimit = defined('VOXI_SOFT_WARNING_LIMIT_BYN') ? VOXI_SOFT_WARNING_LIMIT_BYN : 80.00;
     $creditLimit = VOXI_FIXED_CREDIT_LIMIT_BYN;
     $unpaidDebt = voxi_calculate_unpaid_debt($pdo, $userId);
     $limitExceeded = $unpaidDebt >= $creditLimit;
+    $softWarningTriggered = !$limitExceeded && $prevUnpaidDebt < $softWarningLimit && $unpaidDebt >= $softWarningLimit;
+
+    if ($softWarningTriggered && (string)($userRow['billing_status'] ?? 'active') !== 'suspended') {
+        $stmtSaved = $pdo->prepare(
+            "SELECT COUNT(*) FROM call_logs
+             WHERE user_id = ? AND call_timestamp >= DATE_FORMAT(NOW(), '%Y-%m-01')"
+        );
+        $stmtSaved->execute([$userId]);
+        $savedCallsCount = max(1, (int)$stmtSaved->fetchColumn());
+
+        $payUrl = $invoiceId !== ''
+            ? voxi_build_one_click_pay_url($invoiceId, $userId)
+            : (voxi_public_site_base_url() . '/dashboard');
+
+        $limitInt = (int)round($creditLimit);
+        $smsText = "Voxi.by: текущий счёт достиг {$unpaidDebt} BYN из порога {$limitInt} BYN (обработано {$savedCallsCount} звонков). "
+            . "ИИ-администратор продолжает работу без остановки. Погасите счёт заранее в 1 клик: {$payUrl}";
+
+        $ownerPhone = voxi_resolve_owner_contact_phone($pdo, $userRow);
+        if ($ownerPhone !== '') {
+            @voxi_send_sms($ownerPhone, $smsText);
+        }
+
+        $safePayUrl = htmlspecialchars($payUrl, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        @voxi_notify_client_telegram(
+            $pdo,
+            $userId,
+            "ℹ️ <b>Текущий счёт достиг {$unpaidDebt} BYN (порог постоплаты — {$limitInt} BYN)</b>\n\n"
+            . "ИИ-администратор принял <b>{$savedCallsCount} звонков</b> и <b>продолжает работать без остановки</b>.\n\n"
+            . "👉 <a href=\"{$safePayUrl}\">Оплатить текущий счёт заранее в 1 клик (ЕРИП / карта)</a>, чтобы на отметке {$limitInt} BYN линия не встала на паузу."
+        );
+    }
 
     if ($limitExceeded && (string)($userRow['billing_status'] ?? 'active') !== 'suspended') {
         $pdo->prepare("UPDATE users SET billing_status = 'suspended', updated_at = NOW() WHERE id = ?")
@@ -215,9 +252,8 @@ function voxi_record_postpaid_usage(
             : (voxi_public_site_base_url() . '/dashboard');
 
         $limitInt = (int)round($creditLimit);
-        $smsText = "ИИ-администратор уже спас вам {$savedCallsCount} звонков! "
-            . "Достигнут лимит постоплаты {$limitInt} BYN — оплатите текущий счёт в 1 клик: {$payUrl} , "
-            . "чтобы линия не встала на паузу.";
+        $smsText = "Voxi.by: достигнут защитный порог постоплаты {$limitInt} BYN (принято {$savedCallsCount} звонков, к оплате {$unpaidDebt} BYN). "
+            . "ИИ-администратор временно поставлен на паузу. Оплатите счёт в 1 клик для мгновенного возобновления: {$payUrl}";
 
         $ownerPhone = voxi_resolve_owner_contact_phone($pdo, $userRow);
         if ($ownerPhone !== '') {
@@ -228,18 +264,18 @@ function voxi_record_postpaid_usage(
         @voxi_notify_client_telegram(
             $pdo,
             $userId,
-            "⚠️ <b>Достигнут лимит постоплаты ({$limitInt} BYN)</b>\n\n"
-            . "ИИ-администратор уже спас вам <b>{$savedCallsCount} звонков</b> в этом месяце.\n"
+            "⚠️ <b>Достигнут порог постоплаты ({$limitInt} BYN) — линия на паузе</b>\n\n"
+            . "ИИ-администратор принял <b>{$savedCallsCount} звонков</b> в этом месяце.\n"
             . "Сумма к оплате: <b>{$unpaidDebt} BYN</b>.\n\n"
-            . "👉 <a href=\"{$safePayUrl}\">Оплатить текущий счёт в 1 клик (ЕРИП / карта)</a>, чтобы линия автоматически продолжила работу."
+            . "👉 <a href=\"{$safePayUrl}\">Оплатить счёт в 1 клик (ЕРИП / карта)</a> — приём звонков включится автоматически сразу после оплаты."
         );
 
         $company = htmlspecialchars((string)($userRow['company_name'] ?? 'Клиент'), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
         $unpStr = trim((string)($userRow['unp'] ?? ''));
         @voxi_notify_admin_telegram(
-            "⚠️ <b>Достигнут порог постоплаты {$limitInt} BYN!</b>\n\n"
+            "⚠️ <b>Достигнут порог постоплаты {$limitInt} BYN (пауза)!</b>\n\n"
             . "🏢 Компания: <b>{$company}</b>" . ($unpStr !== '' ? " (УНП {$unpStr})" : '') . "\n"
-            . "📞 Спасённых звонков: <b>{$savedCallsCount}</b>\n"
+            . "📞 Обработанных звонков: <b>{$savedCallsCount}</b>\n"
             . "💳 Текущий счёт: <b>{$unpaidDebt} BYN</b>\n"
             . "📲 SMS со ссылкой оплаты в 1 клик отправлено руководителю ({$ownerPhone})."
         );

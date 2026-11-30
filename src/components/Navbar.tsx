@@ -135,7 +135,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   className="hidden lg:inline-flex items-center gap-1.5 min-h-[40px] px-4 rounded-full bg-[#F5F5F5] hover:bg-[#D8E738] border border-black/[0.08] text-[12.5px] font-semibold text-black transition-colors cursor-pointer whitespace-nowrap"
                 >
                   <PhoneCallingRoundedIcon size={15} aria-hidden="true" />
-                  <span>Демо-звонок</span>
+                  <span>Послушать демо</span>
                 </button>
               )}
 
@@ -158,7 +158,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 }}
                 className="min-h-[44px] sm:min-h-[40px] px-3.5 sm:px-5 rounded-full bg-black hover:bg-[#171717] text-white text-[12.5px] sm:text-[13px] font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
               >
-                <span>Подключить под ключ</span>
+                <span>Оставить заявку</span>
                 <ArrowRightUpIcon size={15} className="hidden sm:inline text-[#6BFF91]" aria-hidden="true" />
               </button>
             </div>
@@ -210,7 +210,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               className="w-full min-h-[44px] px-4 rounded-full bg-[#D8E738] hover:bg-[#CFDF2E] text-[13.5px] font-semibold text-black inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
             >
               <PhoneCallingRoundedIcon size={16} aria-hidden="true" />
-              <span>Демо-звонок</span>
+              <span>Послушать демо</span>
             </button>
             {!user && (
               <button
@@ -221,7 +221,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 }}
                 className="w-full min-h-[44px] px-4 rounded-full bg-black hover:bg-[#171717] text-[13.5px] font-semibold text-white transition-colors cursor-pointer"
               >
-                Подключить под ключ
+                Оставить заявку
               </button>
             )}
             {!user && (

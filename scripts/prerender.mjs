@@ -7,6 +7,7 @@ import puppeteer from 'puppeteer-core';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const DIST_DIR = path.resolve(__dirname, '../dist');
+const PUBLIC_DIR = path.resolve(__dirname, '../public');
 
 const ROUTES = [
   {
@@ -14,44 +15,183 @@ const ROUTES = [
     outputPath: path.join(DIST_DIR, 'index.html'),
     title: 'Voxi.by — Голосовой ИИ-администратор для бизнеса в Беларуси',
     description:
-      'Voxi.by — голосовой ИИ-администратор для автошкол, СТО, клиник и салонов по всей Беларуси. Снятие трубки с 1-го гудка, отклик на реплику ~0.5 сек, до 10 звонков одновременно. Тарифы в BYN без НДС через ЕРИП и bePaid.',
+      'Голосовой ИИ-администратор для бизнеса в Беларуси: приём звонков 24/7, запись в CRM и Telegram. Ваш номер А1, МТС, Белтелеком. 0,65 BYN/мин без НДС.',
     canonical: 'https://voxi.by/',
     ogTitle: 'Voxi.by — Голосовой ИИ-администратор для бизнеса в Беларуси',
     ogDescription:
-      'Голосовой телефонный ИИ-ассистент 24/7 (снятие с 1-го гудка, отклик на реплику ~0.5 сек). Подключаем ваш существующий номер МТС, А1 или Белтелеком. Посекундная оплата в BYN без НДС.',
+      'Голосовой ИИ-администратор 24/7 с естественным откликом ~1 сек. Подключаем ваш номер А1, МТС или Белтелеком. Посекундная оплата 0,65 BYN/мин без НДС.',
+    keepHomeFaqJsonLd: true,
+    priority: '1.0',
+    changefreq: 'weekly',
+  },
+  {
+    path: '/sto',
+    outputPath: path.join(DIST_DIR, 'sto/index.html'),
+    title: 'ИИ-администратор для СТО и автосервиса в Беларуси — Voxi.by',
+    description:
+      'Голосовой ИИ-администратор для СТО в Минске и РБ: запись на диагностику, ТО и ремонт 24/7, цены в BYN, CRM и Telegram. 0,65 BYN/мин без НДС.',
+    canonical: 'https://voxi.by/sto',
+    ogTitle: 'ИИ-администратор для СТО и автосервиса в Беларуси — Voxi.by',
+    ogDescription:
+      'Запись на диагностику, ТО и подъёмник 24/7 без пропущенных звонков. Посекундно 0,65 BYN/мин без НДС.',
+    priority: '0.85',
+    changefreq: 'weekly',
+  },
+  {
+    path: '/shinomontazh',
+    outputPath: path.join(DIST_DIR, 'shinomontazh/index.html'),
+    title: 'ИИ-администратор для шиномонтажа и детейлинга в РБ — Voxi.by',
+    description:
+      'Приём до 10 звонков одновременно в сезон шиномонтажа и запись на детейлинг 24/7 в Беларуси. Без абонплаты, 0,65 BYN/мин посекундно.',
+    canonical: 'https://voxi.by/shinomontazh',
+    ogTitle: 'ИИ-администратор для шиномонтажа и детейлинга в РБ — Voxi.by',
+    ogDescription:
+      'До 10 параллельных звонков в пик переобувки, запись по радиусу колёс и SMS-визитка клиенту.',
+    priority: '0.8',
+    changefreq: 'weekly',
+  },
+  {
+    path: '/stomatologiya',
+    outputPath: path.join(DIST_DIR, 'stomatologiya/index.html'),
+    title: 'Голосовой ИИ-администратор для стоматологии в Беларуси — Voxi.by',
+    description:
+      'Запись пациентов в стоматологию 24/7 без медицинских советов: цены в BYN, полисы ДМС, острая боль, передача в CRM и Telegram. 0,65 BYN/мин.',
+    canonical: 'https://voxi.by/stomatologiya',
+    ogTitle: 'Голосовой ИИ-администратор для стоматологии в Беларуси — Voxi.by',
+    ogDescription:
+      'Приём звонков пациентов 24/7, прейскурант в BYN и ДМС без медицинских рекомендаций.',
+    priority: '0.85',
+    changefreq: 'weekly',
+  },
+  {
+    path: '/klinika',
+    outputPath: path.join(DIST_DIR, 'klinika/index.html'),
+    title: 'Голосовой ИИ-администратор для медцентра и клиники в РБ — Voxi.by',
+    description:
+      'ИИ-администратор для частных медцентров, лабораторий и ветклиник Беларуси: запись к врачам 24/7, прайс в BYN, ДМС и перевод на регистратуру.',
+    canonical: 'https://voxi.by/klinika',
+    ogTitle: 'Голосовой ИИ-администратор для медцентра и клиники в РБ — Voxi.by',
+    ogDescription:
+      'Разгрузка регистратуры в утренний пик и круглосуточная запись на приём, УЗИ и анализы.',
+    priority: '0.85',
+    changefreq: 'weekly',
+  },
+  {
+    path: '/avtoshkola',
+    outputPath: path.join(DIST_DIR, 'avtoshkola/index.html'),
+    title: 'Голосовой ИИ-администратор для автошколы в Беларуси — Voxi.by',
+    description:
+      'ИИ-администратор для автошкол Минска и РБ: консультации по категории B, рассрочке, расписанию групп и запись на вводное занятие 24/7.',
+    canonical: 'https://voxi.by/avtoshkola',
+    ogTitle: 'Голосовой ИИ-администратор для автошколы в Беларуси — Voxi.by',
+    ogDescription:
+      'Автоматические консультации по ценам категории B, рассрочке и запись курсантов 24/7.',
+    priority: '0.85',
+    changefreq: 'weekly',
+  },
+  {
+    path: '/salon-krasoty',
+    outputPath: path.join(DIST_DIR, 'salon-krasoty/index.html'),
+    title: 'ИИ-администратор для салона красоты и барбершопа в РБ — Voxi.by',
+    description:
+      'Голосовой ИИ-администратор с записью в YCLIENTS для салонов красоты, барбершопов, студий маникюра и СПА в Беларуси. 0,65 BYN/мин без НДС.',
+    canonical: 'https://voxi.by/salon-krasoty',
+    ogTitle: 'ИИ-администратор для салона красоты и барбершопа в РБ — Voxi.by',
+    ogDescription:
+      'Проверка свободных окон и онлайн-запись к мастерам в YCLIENTS по телефону 24/7.',
+    priority: '0.85',
+    changefreq: 'weekly',
+  },
+  {
+    path: '/remont-okon-dverey',
+    outputPath: path.join(DIST_DIR, 'remont-okon-dverey/index.html'),
+    title: 'ИИ-администратор для окон ПВХ, ремонта и мебели на заказ в РБ — Voxi.by',
+    description:
+      'Приём заявок на замер окон ПВХ, натяжных потолков, кухонь на заказ и ремонта квартир в Беларуси 24/7. 0,65 BYN/мин без НДС.',
+    canonical: 'https://voxi.by/remont-okon-dverey',
+    ogTitle: 'ИИ-администратор для ремонта, окон ПВХ и мебели на заказ в РБ — Voxi.by',
+    ogDescription:
+      'Приём заявок на выезд замерщика и расчёт стоимости, пока мастера на объекте.',
+    priority: '0.8',
+    changefreq: 'weekly',
+  },
+  {
+    path: '/klining-uslugi',
+    outputPath: path.join(DIST_DIR, 'klining-uslugi/index.html'),
+    title: 'ИИ-администратор для клининга и химчистки мебели в Беларуси — Voxi.by',
+    description:
+      'Приём заказов на уборку квартир, химчистку диванов и ремонт техники 24/7 в Беларуси. Посекундная постоплата 0,65 BYN/мин без НДС.',
+    canonical: 'https://voxi.by/klining-uslugi',
+    ogTitle: 'ИИ-администратор для клининга и химчистки мебели в Беларуси — Voxi.by',
+    ogDescription:
+      'Сбор параметров уборки и химчистки, расчёт цены в BYN и передача заказа в Telegram.',
+    priority: '0.8',
+    changefreq: 'weekly',
+  },
+  {
+    path: '/nedvizhimost-otdyh',
+    outputPath: path.join(DIST_DIR, 'nedvizhimost-otdyh/index.html'),
+    title: 'ИИ-администратор для недвижимости, гостиниц и агроусадеб в РБ — Voxi.by',
+    description:
+      'Круглосуточный приём звонков для агентств недвижимости, посуточной аренды, баз отдыха и агроусадеб Беларуси. 0,65 BYN/мин без НДС.',
+    canonical: 'https://voxi.by/nedvizhimost-otdyh',
+    ogTitle: 'ИИ-администратор для недвижимости, гостиниц и агроусадеб в РБ — Voxi.by',
+    ogDescription:
+      'Приём вечерних и выходных звонков на бронирование домов, бань и просмотр объектов.',
+    priority: '0.8',
+    changefreq: 'weekly',
+  },
+  {
+    path: '/dostavka-torgovlya',
+    outputPath: path.join(DIST_DIR, 'dostavka-torgovlya/index.html'),
+    title: 'ИИ-администратор для доставки, цветов и интернет-магазинов в РБ — Voxi.by',
+    description:
+      'Голосовой ИИ-администратор для доставки еды, цветочных салонов, воды и интернет-магазинов Беларуси: до 10 звонков параллельно, 0,65 BYN/мин.',
+    canonical: 'https://voxi.by/dostavka-torgovlya',
+    ogTitle: 'ИИ-администратор для доставки, цветов и интернет-магазинов в РБ — Voxi.by',
+    ogDescription:
+      'Приём заказов в праздничные и вечерние пики без «занято», передача в CRM и Telegram.',
+    priority: '0.8',
+    changefreq: 'weekly',
   },
   {
     path: '/offer',
     outputPath: path.join(DIST_DIR, 'offer/index.html'),
     title: 'Публичный договор (оферта) — Voxi.by',
     description:
-      'Официальный публичный договор возмездного оказания услуг платформы Voxi.by (ст. 396, 405 ГК РБ). ИП Беляков К. О., УНП 193991846. Порядок расчетов через bePaid и ЕРИП.',
+      'Публичный договор возмездного оказания услуг Voxi.by (ст. 396, 405 ГК РБ). ИП Беляков К. О., УНП 193991846. Оплата через bePaid и ЕРИП.',
     canonical: 'https://voxi.by/offer',
     ogTitle: 'Публичный договор (оферта) — Voxi.by',
     ogDescription:
-      'Официальный публичный договор (оферта) возмездного оказания услуг голосового ИИ-администратора Voxi.by. ИП Беляков К. О., УНП 193991846.',
+      'Публичный договор возмездного оказания услуг платформы голосовых ИИ-администраторов Voxi.by. ИП Беляков К. О., УНП 193991846.',
+    priority: '0.5',
+    changefreq: 'monthly',
   },
   {
     path: '/privacy',
     outputPath: path.join(DIST_DIR, 'privacy/index.html'),
     title: 'Политика конфиденциальности (Закон РБ № 99-З) — Voxi.by',
     description:
-      'Политика обработки персональных данных клиентов Voxi.by во исполнение Закона Республики Беларусь от 07.05.2021 № 99-З. Оператор: ИП Беляков К. О.',
+      'Политика обработки персональных данных и перечень субпроцессоров Voxi.by по Закону РБ № 99-З. ИП Беляков К. О., УНП 193991846.',
     canonical: 'https://voxi.by/privacy',
     ogTitle: 'Политика обработки персональных данных — Voxi.by',
     ogDescription:
-      'Политика конфиденциальности Voxi.by в соответствии с Законом Республики Беларусь № 99-З «О защите персональных данных». Защита записей вызовов и изоляция аккаунтов.',
+      'Политика конфиденциальности, локализация БД в РБ и открытый список субпроцессоров Voxi.by.',
+    priority: '0.5',
+    changefreq: 'monthly',
   },
   {
     path: '/sla',
     outputPath: path.join(DIST_DIR, 'sla/index.html'),
-    title: 'Соглашение об уровне сервиса (SLA 99.9%) — Voxi.by',
+    title: 'Регламент доступности и отказоустойчивости (SLA) — Voxi.by',
     description:
-      'Соглашение об уровне качества обслуживания (SLA 99.9%) Voxi.by: 99.9% uptime, задержка голосового отклика 0.5 сек, автоматический SIP Failover на операторов РБ.',
+      'Регламент доступности и отказоустойчивости Voxi.by: целевой ориентир 99,5–99,9%, отклик ~1 сек, бесплатный возврат вызова на линию клиента при сбое.',
     canonical: 'https://voxi.by/sla',
-    ogTitle: 'Соглашение об уровне сервиса (SLA 99.9%) — Voxi.by',
+    ogTitle: 'Регламент доступности и отказоустойчивости (SLA) — Voxi.by',
     ogDescription:
-      'Регламент доступности сервиса Voxi.by: 99.9% uptime, задержка отклика 450–650 мс, резервное перенаправление на номера администратора.',
+      'Порядок работы при сбоях внешних облачных провайдеров, целевые показатели отклика и отказоустойчивости Voxi.by.',
+    priority: '0.5',
+    changefreq: 'monthly',
   },
 ];
 
@@ -106,7 +246,6 @@ function startStaticServer(baseDir) {
         const parsedUrl = new URL(req.url || '/', 'http://localhost');
         let pathname = decodeURIComponent(parsedUrl.pathname);
 
-        // Security check
         const targetPath = path.normalize(path.join(baseDir, pathname));
         if (!targetPath.startsWith(baseDir)) {
           res.statusCode = 403;
@@ -117,7 +256,6 @@ function startStaticServer(baseDir) {
         let filePath = targetPath;
         let isFile = fs.existsSync(filePath) && fs.statSync(filePath).isFile();
 
-        // If directory, check index.html
         if (!isFile && fs.existsSync(filePath) && fs.statSync(filePath).isDirectory()) {
           const tryIndex = path.join(filePath, 'index.html');
           if (fs.existsSync(tryIndex)) {
@@ -126,7 +264,6 @@ function startStaticServer(baseDir) {
           }
         }
 
-        // SPA fallback: any route without extension serves original index.html
         if (!isFile) {
           const originalIndex = path.join(baseDir, 'index.html');
           if (fs.existsSync(originalIndex)) {
@@ -174,12 +311,10 @@ function startStaticServer(baseDir) {
 function patchMetadata(html, routeConfig) {
   let patched = html;
 
-  // Replace title
   if (routeConfig.title) {
     patched = patched.replace(/<title>[\s\S]*?<\/title>/i, `<title>${routeConfig.title}</title>`);
   }
 
-  // Replace description
   if (routeConfig.description) {
     patched = patched.replace(
       /<meta\s+name=["']description["']\s+content=["'][\s\S]*?["']\s*\/?>/i,
@@ -187,7 +322,6 @@ function patchMetadata(html, routeConfig) {
     );
   }
 
-  // Replace canonical
   if (routeConfig.canonical) {
     patched = patched.replace(
       /<link\s+rel=["']canonical["']\s+href=["'][\s\S]*?["']\s*\/?>/i,
@@ -195,7 +329,6 @@ function patchMetadata(html, routeConfig) {
     );
   }
 
-  // Replace og:title
   if (routeConfig.ogTitle) {
     patched = patched.replace(
       /<meta\s+property=["']og:title["']\s+content=["'][\s\S]*?["']\s*\/?>/i,
@@ -207,7 +340,6 @@ function patchMetadata(html, routeConfig) {
     );
   }
 
-  // Replace og:description
   if (routeConfig.ogDescription) {
     patched = patched.replace(
       /<meta\s+property=["']og:description["']\s+content=["'][\s\S]*?["']\s*\/?>/i,
@@ -219,7 +351,6 @@ function patchMetadata(html, routeConfig) {
     );
   }
 
-  // Replace og:url
   if (routeConfig.canonical) {
     patched = patched.replace(
       /<meta\s+property=["']og:url["']\s+content=["'][\s\S]*?["']\s*\/?>/i,
@@ -227,7 +358,50 @@ function patchMetadata(html, routeConfig) {
     );
   }
 
+  // Strip homepage FAQPage JSON-LD from subpages so crawlers don't see duplicate FAQPage markup on legal/niche routes
+  if (!routeConfig.keepHomeFaqJsonLd) {
+    patched = patched.replace(
+      /<script\s+type=["']application\/ld\+json["']>([\s\S]*?)<\/script>/i,
+      (fullMatch, jsonText) => {
+        try {
+          const parsed = JSON.parse(jsonText);
+          if (Array.isArray(parsed['@graph'])) {
+            parsed['@graph'] = parsed['@graph'].filter((item) => item['@type'] !== 'FAQPage');
+            return `<script type="application/ld+json">${JSON.stringify(parsed)}</script>`;
+          }
+        } catch {
+          // leave untouched on parse error
+        }
+        return fullMatch;
+      }
+    );
+  }
+
   return patched;
+}
+
+function writeSitemapXml() {
+  const today = new Date().toISOString().slice(0, 10);
+  const urlEntries = ROUTES.map(
+    (r) => `  <url>
+    <loc>${r.canonical}</loc>
+    <lastmod>${today}</lastmod>
+    <changefreq>${r.changefreq || 'weekly'}</changefreq>
+    <priority>${r.priority || '0.7'}</priority>
+  </url>`
+  ).join('\n');
+
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+${urlEntries}
+</urlset>
+`;
+
+  fs.writeFileSync(path.join(DIST_DIR, 'sitemap.xml'), xml, 'utf-8');
+  if (fs.existsSync(PUBLIC_DIR)) {
+    fs.writeFileSync(path.join(PUBLIC_DIR, 'sitemap.xml'), xml, 'utf-8');
+  }
+  console.log(`🗺️ [SSG Prerender] Обновлён sitemap.xml (${ROUTES.length} URL, lastmod=${today})`);
 }
 
 async function runPrerender() {
@@ -245,11 +419,9 @@ async function runPrerender() {
   }
   console.log(`ℹ️ [SSG Prerender] Используем Chrome: ${chromePath}`);
 
-  // 1. Запуск локального сервера
   const staticServer = await startStaticServer(DIST_DIR);
   console.log(`📡 [SSG Prerender] Локальный сервер запущен на http://127.0.0.1:${staticServer.port}`);
 
-  // 2. Запуск Puppeteer
   const browser = await puppeteer.launch({
     executablePath: chromePath,
     headless: true,
@@ -269,20 +441,15 @@ async function runPrerender() {
     for (const route of ROUTES) {
       const url = `http://127.0.0.1:${staticServer.port}${route.path}`;
       const startTime = Date.now();
-      process.stdout.write(`  ⏳ Рендеринг маршрута ${route.path.padEnd(10)} -> `);
+      process.stdout.write(`  ⏳ Рендеринг маршрута ${route.path.padEnd(22)} -> `);
 
       await page.goto(url, { waitUntil: ['domcontentloaded', 'networkidle2'], timeout: 20000 });
-
-      // Ожидание монтирования React-приложения в контейнер #root
       await page.waitForSelector('#root > *', { timeout: 10000 });
-
-      // Небольшая задержка для завершения анимаций и расчётов разметки
-      await new Promise((r) => setTimeout(r, 400));
+      await new Promise((r) => setTimeout(r, 350));
 
       const rawHtml = await page.content();
       const finalHtml = patchMetadata(rawHtml, route);
 
-      // Создаем директорию назначения, если нужно
       const targetDir = path.dirname(route.outputPath);
       if (!fs.existsSync(targetDir)) {
         fs.mkdirSync(targetDir, { recursive: true });
@@ -295,6 +462,7 @@ async function runPrerender() {
     }
 
     await page.close();
+    writeSitemapXml();
     console.log('🎉 [SSG Prerender] Пререндеринг всех страниц успешно завершён!');
   } finally {
     await browser.close();

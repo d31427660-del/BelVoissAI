@@ -152,7 +152,7 @@ export const BillingTab: React.FC<BillingTabProps> = ({ user }) => {
     <tbody>
       <tr>
         <td class="center">1</td>
-        <td>Услуги доступа к облачному ИИ-перехватчику телефонных вызовов Voxi.by за ${esc(inv.periodYm)}</td>
+        <td>Услуги доступа к голосовому ИИ-администратору телефонных вызовов Voxi.by за ${esc(inv.periodYm)}</td>
         <td class="center">${inv.billableMinutes.toFixed(2)}</td>
         <td class="center">мин.</td>
         <td class="right">${FIXED_RATE_BYN.toFixed(2)}</td>
@@ -399,7 +399,7 @@ export const BillingTab: React.FC<BillingTabProps> = ({ user }) => {
           <div className="flex items-start gap-2.5 p-3.5 rounded-[14px] bg-[#F5F5F5]">
             <CheckCircleIcon size={16} className="text-[#15803D] shrink-0 mt-0.5" />
             <span>
-              При достижении порога <strong className="text-black">100 BYN</strong> внутри месяца вам придёт SMS с прямой ссылкой оплаты в 1 клик, чтобы перехват работал без пауз.
+              На отметке <strong className="text-black">80 BYN</strong> внутри месяца придёт мягкое SMS со ссылкой оплаты в 1 клик без остановки бота; защитная пауза включается только на <strong className="text-black">100 BYN</strong>.
             </span>
           </div>
           <div className="flex items-start gap-2.5 p-3.5 rounded-[14px] bg-[#F5F5F5]">
@@ -571,7 +571,7 @@ export const BillingTab: React.FC<BillingTabProps> = ({ user }) => {
                   <tbody>
                     <tr>
                       <td className="p-2.5">
-                        Услуги доступа к облачному ИИ-перехватчику телефонных вызовов Voxi.by ({selectedActInvoice.periodYm})
+                        Услуги доступа к голосовому ИИ-администратору телефонных вызовов Voxi.by ({selectedActInvoice.periodYm})
                       </td>
                       <td className="p-2.5 text-right font-mono">{selectedActInvoice.billableMinutes.toFixed(2)} мин</td>
                       <td className="p-2.5 text-right font-mono">{FIXED_RATE_BYN.toFixed(2)}</td>

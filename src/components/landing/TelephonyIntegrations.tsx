@@ -43,7 +43,7 @@ export const TelephonyIntegrations: React.FC = () => {
               <span className="font-mono text-[10px] sm:text-[11px] font-normal uppercase tracking-[0.09em] leading-[1.35] text-black pb-2 sm:pb-3">
                 ВАШ СУЩЕСТВУЮЩИЙ НОМЕР
                 <br />
-                ПОДКЛЮЧЕНИЕ ПОД КЛЮЧ — 0 BYN
+                ЗАПУСК ЗА 1–2 РАБОЧИХ ДНЯ
               </span>
             </div>
           </ScrollReveal>
@@ -109,7 +109,7 @@ export const TelephonyIntegrations: React.FC = () => {
               <span className="font-mono text-[10px] sm:text-[11px] font-normal uppercase tracking-[0.09em] leading-[1.35] text-black pb-2 sm:pb-3">
                 GOOGLE SHEETS · MAKE / WEBHOOK
                 <br />
-                ЗАКОН РБ № 99-З
+                ХРАНЕНИЕ ЗАЯВОК В РБ (90 ДНЕЙ)
               </span>
             </div>
           </ScrollReveal>
@@ -123,14 +123,14 @@ export const TelephonyIntegrations: React.FC = () => {
                 ВАРИАНТ 01 · ОБЫЧНАЯ SIM-КАРТА ИЛИ ГОРОДСКОЙ
               </span>{' '}
               <span className="font-mono text-[10.5px] font-semibold px-2.5 py-0.5 rounded-full bg-white border border-black/[0.1] text-black">
-                0 BYN / МЕС
+                ПОДХВАТ ПРОПУЩЕННЫХ
               </span>
             </div>
             <h3 className="font-display text-[20px] font-bold tracking-[-0.025em] text-black">
-              Подключаем ваш существующий номер через переадресацию под ключ
+              Условная переадресация без облачной АТС
             </h3>
             <p className="text-[13.5px] text-[#404040] leading-relaxed">
-              Подходит для любых тарифов ИП и компаний без облачной АТС. Инженер Voxi.by выдаёт готовый код переадресации «если не ответили за 10–12 сек» или после 18:00 на выделенный многоканальный шлюз Voxi (А1 ВАТС). Переадресованный вызов оплачивается вами своему оператору по тарифу вашей SIM-карты.
+              Подходит для обычных SIM-карт ИП и малого бизнеса. В рабочее время сначала 10–12 секунд звонит ваш телефон (чтобы сотрудник мог ответить сам), а если трубку не взяли, линия занята или наступило нерабочее время — звонок сразу принимает многоканальный шлюз Voxi. Переадресованный вызов оплачивается вами своему мобильному оператору по тарифу вашей SIM-карты.
             </p>
           </div>
 
@@ -140,14 +140,14 @@ export const TelephonyIntegrations: React.FC = () => {
                 ВАРИАНТ 02 · КОРПОРАТИВНАЯ ОБЛАЧНАЯ ТЕЛЕФОНИЯ
               </span>{' '}
               <span className="font-mono text-[10.5px] font-semibold px-2.5 py-0.5 rounded-full bg-[#6BFF91] text-black">
-                0 BYN / МЕС
+                С 1-ГО ГУДКА · SIP
               </span>
             </div>
             <h3 className="font-display text-[20px] font-bold tracking-[-0.025em] text-white">
-              Прямое интернет-подключение корпоративной облачной АТС
+              Прямое SIP-подключение корпоративной облачной АТС
             </h3>
             <p className="text-[13.5px] text-white/75 leading-relaxed">
-              Доступно юрлицам и ИП на бизнес-тарифах с подключённой услугой «Виртуальная АТС» у А1, «Облачная АТС» у МТС, а также с номерами Unitalk и IMS «Белтелеком». Плата оператору за переадресацию отсутствует — вы платите только за время диалога (до 10 параллельных звонков на номер).
+              Доступно юрлицам и ИП на бизнес-тарифах с подключённой услугой «Виртуальная АТС» у А1, «Облачная АТС» у МТС, а также с номерами Unitalk и IMS «Белтелеком». Ответ происходит с 1-го гудка (менее 1 сек), плата оператору за переадресацию отсутствует — вы платите только за время диалога (до 10 параллельных звонков на номер).
             </p>
           </div>
         </div>

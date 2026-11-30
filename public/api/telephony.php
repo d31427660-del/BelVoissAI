@@ -392,8 +392,13 @@ if ($action === 'sync_assistant') {
     $vapiPayload = [
         'name' => mb_substr((string)($config['name'] ?? 'Voxi AI Assistant'), 0, 40),
         'firstMessage' => (string)($config['firstMessage'] ?? 'Здравствуйте! Чем могу вам помочь?'),
-        'maxDurationSeconds' => 210, // Жёсткий потолок 3.5 минуты на разговор (защита от зависших линий)
+        'endCallMessage' => 'Время автоматической консультации подошло к концу. Я уже передала ваш контакт администратору компании — мы перезвоним вам в ближайшие минуты. Всего доброго!',
+        'maxDurationSeconds' => defined('VOXI_MAX_CALL_DURATION_SEC') ? VOXI_MAX_CALL_DURATION_SEC : 300, // Потолок 5 минут на разговор (достаточно для клиник и автошкол + защита от зависших линий)
         'silenceTimeoutSeconds' => 20,
+        'artifactPlan' => [
+            'recordingEnabled' => false,
+            'videoRecordingEnabled' => false,
+        ],
         'backgroundSound' => 'office',
         'backchannelingEnabled' => true,
         'backgroundDenoisingEnabled' => true,

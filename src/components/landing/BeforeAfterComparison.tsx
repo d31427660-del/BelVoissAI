@@ -37,7 +37,7 @@ export const BeforeAfterComparison: React.FC = () => {
       );
     } else {
       VoiceSimulator.speak(
-        'Здравствуйте! СТО «Минск-Моторс», голосовой ИИ-ассистент Анна, разговор записывается. На завтра у нас есть свободный подъемник в 10:30 и в 18:30. Записать вас?',
+        'Здравствуйте! Вам отвечает голосовой ассистент Анна, разговор записывается. На завтра свободен второй бокс в десять тридцать и в восемнадцать тридцать. Записать вас?',
         'anna',
         () => setPlayingSide('voxi'),
         () => setPlayingSide(null)
@@ -58,7 +58,7 @@ export const BeforeAfterComparison: React.FC = () => {
           </span>
           <div className="h-px flex-1 bg-black/[0.08]" aria-hidden="true" />
           <span className="font-mono text-[11px] tracking-[0.11em] uppercase text-[#737373] shrink-0">
-            ДО 10 ЗВОНКОВ ПАРАЛЛЕЛЬНО · 99,9% ДОСТУПНОСТЬ
+            ДО 10 ЗВОНКОВ ПАРАЛЛЕЛЬНО · РЕЗЕРВИРОВАНИЕ ЛИНИИ
           </span>
         </div>
 
@@ -71,7 +71,7 @@ export const BeforeAfterComparison: React.FC = () => {
           </h2>
 
           <p className="max-w-sm text-[15px] sm:text-[16px] leading-relaxed text-[#525252]">
-            По внутренней оценке Voxi.by на пилотных проектах в РБ, до 30% звонков в сфере услуг приходится на часы пик, обед и время после 18:30, а отложенный перезвон снижает доходимость до записи на 35–45%.
+            В сфере услуг значительная часть звонков приходится на часы пик, обед и вечер после 18:30: когда клиенту нужна срочная запись, он редко ждёт утреннего перезвона и набирает следующий номер из выдачи.
           </p>
         </div>
 
@@ -89,7 +89,7 @@ export const BeforeAfterComparison: React.FC = () => {
                     <span className="editorial-mono text-black font-semibold">ДО · БЕЗ VOXI.BY</span>
                   </div>
                   <span className="font-mono text-[11px] uppercase tracking-wider px-3 py-1 rounded-full bg-[#FE432A]/12 text-[#C82A14] font-semibold">
-                    −35–45% лидов · внутр. оценка
+                    Потеря вечерних и пиковых звонков
                   </span>
                 </div>
 
@@ -182,10 +182,10 @@ export const BeforeAfterComparison: React.FC = () => {
 
                 <div>
                   <h3 className="font-display text-[26px] sm:text-[32px] font-bold leading-[1.08] tracking-[-0.03em] text-white">
-                    Снятие трубки с 1-го гудка и отклик в диалоге ~0.5 сек
+                    Подхват занятой и вечерней линии с живым откликом ~1 сек
                   </h3>
                   <p className="mt-3 text-[15px] leading-relaxed text-white/70">
-                    ИИ-ассистент принимает до 10 одновременных звонков на номер (расширяется для сетей) при целевой доступности 99,9%. При техработах или занятости всех линий вызов автоматически уходит на резервный телефон сотрудника.
+                    ИИ-администратор принимает до 10 одновременных звонков на номер (по прямому SIP — с 1-го гудка, по переадресации SIM — сразу при занятости/вечером или через 10–12 сек неответа). Если внешний облачный ИИ-сервис временно недоступен, вызов не теряется и не тарифицируется — он автоматически остаётся на вашем основном или резервном телефоне.
                   </p>
                 </div>
 
@@ -197,9 +197,9 @@ export const BeforeAfterComparison: React.FC = () => {
                     </span>
                     <div className="text-[13px] sm:text-[14px] text-white/80 leading-snug">
                       <strong className="font-semibold text-white block">
-                        Снятие трубки с первого гудка
+                        Мгновенный ответ без очереди
                       </strong>
-                      Представляется голосовым ИИ-ассистентом вашей компании и предупреждает о записи. Пауза перед ответом на реплику — ~0.5 сек.
+                      Представляется голосовым ассистентом компании, предупреждает о записи и подсказывает, как соединиться с менеджером. Естественная пауза ответа — ~1 сек.
                     </div>
                   </li>
                   <li className="flex items-start gap-3.5 rounded-[18px] bg-white/[0.06] p-4 border border-white/[0.08]">
@@ -210,7 +210,7 @@ export const BeforeAfterComparison: React.FC = () => {
                       <strong className="font-semibold text-white block">
                         Консультация в BYN и подбор окна
                       </strong>
-                      Уточнил услугу, проверил расписание и предложил удобный слот на завтра в 18:30.
+                      Уточнил услугу, проверил расписание и предложил удобный слот на завтра в 18:30 (запас разговора — до 5 минут).
                     </div>
                   </li>
                   <li className="flex items-start gap-3.5 rounded-[18px] bg-white/[0.06] p-4 border border-white/[0.08]">
@@ -240,12 +240,12 @@ export const BeforeAfterComparison: React.FC = () => {
                 >
                   {playingSide === 'voxi' ? <PauseIcon size={15} /> : <PlayIcon size={15} />}
                   <span>
-                    {playingSide === 'voxi' ? 'Остановить' : 'Послушать ответ Voxi.by'}
+                    {playingSide === 'voxi' ? 'Остановить' : 'Послушать пример ответа'}
                   </span>
                 </button>
                 <span className="editorial-mono text-[#6BFF91] flex items-center gap-1.5">
                   <CheckCircleIcon size={14} />
-                  <span>ОТКЛИК НА ФРАЗУ ~0.5 СЕК</span>
+                  <span>ЕСТЕСТВЕННАЯ ПАУЗА ~1 СЕК</span>
                 </span>
               </div>
             </div>
