@@ -84,17 +84,30 @@ export const Navbar: React.FC<NavbarProps> = ({
           </span>
         </a>
 
-        {/* Center: Clean Section Navigation (flex-spaced so it never collides with right CTAs) */}
+        {/* Center: Clean Section Navigation (shown from lg:1024px+ so tablet 768-1023px never clips right CTAs) */}
         {currentView === 'landing' && (
           <nav
             aria-label="Навигация по разделам"
-            className="hidden md:flex items-center gap-0.5 lg:gap-1"
+            className="hidden lg:flex items-center gap-0.5 xl:gap-1"
           >
             {NAV_LINKS.map((link) => (
               <a
                 key={link.href}
-                href={link.href}
-                className="px-3 py-2 rounded-full text-[13.5px] font-medium text-[#525252] hover:text-black hover:bg-[#F5F5F5] transition-colors whitespace-nowrap"
+                href={`/${link.href}`}
+                onClick={(e) => {
+                  const target = document.querySelector(link.href);
+                  if (target) {
+                    e.preventDefault();
+                    target.scrollIntoView({ behavior: 'smooth' });
+                  } else if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+                    e.preventDefault();
+                    setCurrentView('landing');
+                    setTimeout(() => {
+                      document.querySelector(link.href)?.scrollIntoView({ behavior: 'smooth' });
+                    }, 80);
+                  }
+                }}
+                className="px-2.5 xl:px-3 py-2 rounded-full text-[13px] xl:text-[13.5px] font-medium text-[#525252] hover:text-black hover:bg-[#F5F5F5] transition-colors whitespace-nowrap"
               >
                 {link.label}
               </a>
@@ -102,7 +115,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           </nav>
         )}
 
-        {/* Right: Sign In + Primary CTA + Mobile Menu Toggle */}
+        {/* Right: Sign In + Primary CTA + Mobile/Tablet Menu Toggle */}
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           {user ? (
             <div className="flex items-center gap-1.5 sm:gap-2">
@@ -132,7 +145,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                     setMobileMenuOpen(false);
                     onOpenVoiceTest();
                   }}
-                  className="hidden lg:inline-flex items-center gap-1.5 min-h-[40px] px-4 rounded-full bg-[#F5F5F5] hover:bg-[#D8E738] border border-black/[0.08] text-[12.5px] font-semibold text-black transition-colors cursor-pointer whitespace-nowrap"
+                  className="hidden xl:inline-flex items-center gap-1.5 min-h-[40px] px-4 rounded-full bg-[#F5F5F5] hover:bg-[#D8E738] border border-black/[0.08] text-[12.5px] font-semibold text-black transition-colors cursor-pointer whitespace-nowrap"
                 >
                   <PhoneCallingRoundedIcon size={15} aria-hidden="true" />
                   <span>Послушать демо</span>
@@ -171,7 +184,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               aria-controls="mobile-nav-menu"
               aria-label={mobileMenuOpen ? 'Закрыть меню навигации' : 'Открыть меню навигации'}
               onClick={() => setMobileMenuOpen((prev) => !prev)}
-              className="md:hidden w-11 h-11 rounded-full border border-black/[0.12] bg-white hover:bg-[#F5F5F5] text-black inline-flex items-center justify-center transition-colors cursor-pointer shrink-0"
+              className="lg:hidden w-11 h-11 rounded-full border border-black/[0.12] bg-white hover:bg-[#F5F5F5] text-black inline-flex items-center justify-center transition-colors cursor-pointer shrink-0"
             >
               {mobileMenuOpen ? <CloseCircleIcon size={20} aria-hidden="true" /> : <HamburgerMenuIcon size={20} aria-hidden="true" />}
             </button>
@@ -179,19 +192,32 @@ export const Navbar: React.FC<NavbarProps> = ({
         </div>
       </div>
 
-      {/* Mobile Navigation Drawer */}
+      {/* Mobile & Tablet Navigation Drawer */}
       {currentView === 'landing' && mobileMenuOpen && (
         <nav
           id="mobile-nav-menu"
           aria-label="Мобильная навигация по разделам"
-          className="md:hidden border-t border-black/[0.08] bg-white px-4 py-3 shadow-lg"
+          className="lg:hidden border-t border-black/[0.08] bg-white px-4 py-3 shadow-lg"
         >
           <ul className="flex flex-col gap-1">
             {NAV_LINKS.map((link) => (
               <li key={link.href}>
                 <a
-                  href={link.href}
-                  onClick={() => setMobileMenuOpen(false)}
+                  href={`/${link.href}`}
+                  onClick={(e) => {
+                    setMobileMenuOpen(false);
+                    const target = document.querySelector(link.href);
+                    if (target) {
+                      e.preventDefault();
+                      target.scrollIntoView({ behavior: 'smooth' });
+                    } else if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+                      e.preventDefault();
+                      setCurrentView('landing');
+                      setTimeout(() => {
+                        document.querySelector(link.href)?.scrollIntoView({ behavior: 'smooth' });
+                      }, 80);
+                    }
+                  }}
                   className="flex items-center justify-between min-h-[44px] px-3.5 rounded-[12px] text-[15px] font-medium text-black hover:bg-[#F5F5F5] transition-colors"
                 >
                   <span>{link.label}</span>
