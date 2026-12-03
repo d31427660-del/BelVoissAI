@@ -58,7 +58,7 @@ export interface AgentConfig {
   // Direct Caller Notifications (Priority 1)
   callerNotification?: CallerNotificationConfig;
   systemPrompt: string;
-  vapiAssistantId?: string;
+  sipRegistrationId?: string;
   yclientsConfig?: YclientsSlotConfig;
   autoFollowUp?: {
     isEnabled: boolean;
@@ -111,13 +111,6 @@ export interface WebhookSettings {
   secretKey: string;
   isEnabled: boolean;
   sendFormat: 'json_standard' | 'bitrix24' | 'amocrm';
-}
-
-export interface VapiSettings {
-  apiKey: string;
-  assistantId?: string;
-  isConnected: boolean;
-  selectedModel: string;
 }
 
 export interface TranscriptMessage {

@@ -19,7 +19,7 @@ import {
   DEFAULT_TELEGRAM_SETTINGS,
   DEFAULT_WEBHOOK_SETTINGS,
 } from './lib/mockData';
-import { generateSystemPrompt, syncWithVapiApi } from './lib/vapiService';
+import { generateSystemPrompt, syncVoiceSipLine } from './lib/voiceEngineService';
 import { adaptGreetingForVoice, ensureMandatoryGreetingNotice, isMockCompanyOrTest } from './lib/botDialogueEngine';
 import {
   getIspDbStatus,
@@ -172,8 +172,6 @@ export function App() {
   const [sipSettings, setSipSettings] = useState<SipSettings>(DEFAULT_SIP_SETTINGS);
   const [telegramSettings, setTelegramSettings] = useState<TelegramSettings>(DEFAULT_TELEGRAM_SETTINGS);
   const [webhookSettings, setWebhookSettings] = useState<WebhookSettings>(DEFAULT_WEBHOOK_SETTINGS);
-
-  const vapiApiKey = '';
 
   // Open AuthModal automatically if user clicked a password-reset link from email
   useEffect(() => {
@@ -673,12 +671,12 @@ export function App() {
                   if (agentWithPrompt.companyName && agentWithPrompt.companyName !== user.companyName) {
                     setUser(prev => prev ? { ...prev, companyName: agentWithPrompt.companyName } : prev);
                   }
-                  // Фоновая синхронизация с телефонным шлюзом Vapi.ai (если на сервере задан VAPI_API_KEY)
+                  // Фоновая синхронизация SIP-линии в Voximplant.ru (если заданы ключи администратора)
                   if (agentWithPrompt.companyName?.trim()) {
-                    syncWithVapiApi(vapiApiKey, agentWithPrompt, sipSettings)
+                    syncVoiceSipLine(agentWithPrompt, sipSettings)
                       .then((res) => {
-                        if (res.success && res.assistantId && res.assistantId !== agentWithPrompt.vapiAssistantId) {
-                          setAgent((prev) => ({ ...prev, vapiAssistantId: res.assistantId }));
+                        if (res.success && res.sipRegistrationId && res.sipRegistrationId !== agentWithPrompt.sipRegistrationId) {
+                          setAgent((prev) => ({ ...prev, sipRegistrationId: res.sipRegistrationId }));
                         }
                       })
                       .catch(() => {});
@@ -699,8 +697,6 @@ export function App() {
                   await ispSaveIntegrations({ webhookSettings: nextWh });
                   setWebhookSettings(nextWh);
                 }}
-                vapiApiKey={vapiApiKey}
-                onSaveVapiApiKey={() => {}}
                 callLogs={callLogs}
                 onCallCompleted={handleRecordCompletedCall}
                 onOpenVoiceTest={() => setIsVoiceTestModalOpen(true)}

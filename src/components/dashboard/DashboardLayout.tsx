@@ -27,8 +27,6 @@ interface DashboardLayoutProps {
   onSaveTelegram: (settings: TelegramSettings) => Promise<void> | void;
   webhookSettings: WebhookSettings;
   onSaveWebhook: (settings: WebhookSettings) => Promise<void> | void;
-  vapiApiKey: string;
-  onSaveVapiApiKey: (key: string) => void;
   callLogs: CallLog[];
   onCallCompleted?: (log: CallLog) => void;
   onOpenVoiceTest: () => void;

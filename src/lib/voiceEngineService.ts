@@ -3,8 +3,8 @@ import { YclientsService } from './yclientsService';
 
 export function generateSystemPrompt(config: Partial<AgentConfig>): string {
   const voiceName = config.voice === 'maxim' ? 'Максим' : 'Анна';
-  const formalityNote = config.formality === 'formal' 
-    ? 'Общайся строго вежливо, в уважительном деловом тоне, обращаясь на "Вы".' 
+  const formalityNote = config.formality === 'formal'
+    ? 'Общайся строго вежливо, в уважительном деловом тоне, обращаясь на "Вы".'
     : 'Общайся доброжелательно, приветливо, тепло и заботливо, обращаясь на уважительное "Вы".';
 
   const yclientsBlock = config.yclientsConfig && config.yclientsConfig.isEnabled
@@ -21,7 +21,7 @@ export function generateSystemPrompt(config: Partial<AgentConfig>): string {
   return `Ты — ${voiceName}, профессиональный, быстрый и тактичный голосовой телефонный ИИ-администратор компании "${config.companyName || 'Компания'}"${businessActivityStr ? ` (${businessActivityStr})` : ''} в городе ${config.city || 'Минск'}, Беларусь.
 
 ### ТВОЯ ЦЕЛЬ:
-1. Принять входящий звонок (естественная задержка ответа на реплику — около 1 секунды) и в начале разговора обязательно представиться голосовым ассистентом компании, предупредить клиента о записи разговора, а также сообщить, что для связи с человеком достаточно сказать «соедините с менеджером».
+1. Принять входящий звонок (естественная задержка ответа на реплику — около 0.6–0.8 секунды) и в начале разговора обязательно представиться голосовым ассистентом компании, предупредить клиента о записи разговора, а также сообщить, что для связи с человеком достаточно сказать «соедините с менеджером».
 2. Выслушать потребность звонящего (на русском языке, а также понимать белорусские слова, улицы и фамилии, отвечая по-русски), предоставить точную информацию только по услугам, ценам и графику работы.
 3. Если компания — медицинский центр или стоматология: НИКОГДА не давай медицинских советов, не ставь диагнозы и не рекомендуй лекарства; при сложных симптомах или медицинских вопросах сразу переводи вызов на администратора клиники.
 4. Мягко подвести клиента к целевому действию и зафиксировать только данные для записи: имя, контактный телефон, выбранную услугу и удобное время (без сбора диагнозов и лишних персональных данных).
@@ -51,28 +51,27 @@ ${yclientsBlock}
 `;
 }
 
-// Map voices to realistic TTS / Vapi Voice IDs
-export const VOICE_PROFILES: Record<VoiceId, { name: string; gender: 'female' | 'male'; description: string; vapiVoiceId: string }> = {
+// Голосовые профили Yandex AI Studio Realtime (LiveTTS RU)
+export const VOICE_PROFILES: Record<VoiceId, { name: string; gender: 'female' | 'male'; description: string; yandexVoiceId: string }> = {
   anna: {
     name: 'Анна',
     gender: 'female',
-    description: 'Теплый, заботливый и четкий женский голос администратора. Идеально для автошкол, медцентров и салонов.',
-    vapiVoiceId: '21m00Tcm4TlvDq8ikWAM' // Rachel / ElevenLabs style
+    description: 'Теплый, заботливый и четкий женский голос администратора (LiveTTS Марина). Идеально для автошкол, медцентров и салонов.',
+    yandexVoiceId: 'marina',
   },
   maxim: {
     name: 'Максим',
     gender: 'male',
-    description: 'Спокойный, уверенный мужской голос мастера-консультанта. Идеально для СТО, автосервисов и B2B.',
-    vapiVoiceId: 'ErXwobaYiN019PkySvjV' // Antoni
-  }
+    description: 'Спокойный, уверенный мужской голос мастера-консультанта (LiveTTS Кирилл). Идеально для СТО, автосервисов и B2B.',
+    yandexVoiceId: 'kirill',
+  },
 };
 
-export async function syncWithVapiApi(
-  apiKey: string,
+export async function syncVoiceSipLine(
   config: AgentConfig,
   sipSettings?: Partial<SipSettings>,
   options?: { adminToken?: string; userId?: string }
-): Promise<{ success: boolean; assistantId?: string; webhookUrl?: string; message: string; payload?: unknown }> {
+): Promise<{ success: boolean; sipRegistrationId?: string; webhookUrl?: string; message: string }> {
   try {
     const adminToken = options?.adminToken || (typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('voxi_admin_token') || '' : '');
     const res = await fetch('/api/telephony', {
@@ -84,7 +83,6 @@ export async function syncWithVapiApi(
       },
       body: JSON.stringify({
         action: 'sync_assistant',
-        apiKey: apiKey?.trim() || '',
         config,
         sipSettings: sipSettings || {},
         ...(adminToken ? { adminToken } : {}),
@@ -95,14 +93,14 @@ export async function syncWithVapiApi(
     if (res.ok && data?.ok) {
       return {
         success: true,
-        assistantId: data.assistantId,
+        sipRegistrationId: data.sipRegistrationId,
         webhookUrl: data.webhookUrl,
-        message: data.message || 'Ассистент успешно синхронизирован с Vapi.ai!',
+        message: data.message || 'SIP-линия ВАТС успешно подключена к Yandex Realtime API!',
       };
     }
     return {
       success: false,
-      message: data?.error || `Ошибка синхронизации с Vapi (HTTP ${res.status})`,
+      message: data?.error || `Ошибка синхронизации SIP-линии (HTTP ${res.status})`,
     };
   } catch (err: any) {
     return {
@@ -144,8 +142,6 @@ export async function testSipNode(params: {
 
 export async function testFallbackPhone(params: {
   fallbackPhone: string;
-  assistantId?: string;
-  vapiApiKey?: string;
 }): Promise<{ ok: boolean; message: string }> {
   try {
     const adminToken = typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('voxi_admin_token') || '' : '';
@@ -198,6 +194,6 @@ export async function sendTestTelegramCard(params: {
     }
     return { ok: false, message: data?.error || `Ошибка отправки в Telegram (HTTP ${res.status})` };
   } catch (err: any) {
-    return { ok: false, message: err?.message || 'Сетевая ошибка при обращении к Telegram шлюзу' };
+    return { ok: false, message: err?.message || 'Сетевая ошибка при отправке в Telegram' };
   }
 }

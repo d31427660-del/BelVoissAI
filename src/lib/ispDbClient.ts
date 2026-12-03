@@ -530,7 +530,7 @@ export async function ispAdminUpdateClientSip(
     sipServer?: string;
     sipLogin?: string;
     sipPassword?: string;
-    vapiAssistantId?: string;
+    sipRegistrationId?: string;
   }
 ): Promise<boolean> {
   try {

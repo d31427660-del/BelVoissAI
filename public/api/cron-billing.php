@@ -14,13 +14,13 @@ require_once __DIR__ . '/bootstrap.php';
 $isCli = (PHP_SAPI === 'cli');
 $providedHeader = trim((string)($_SERVER['HTTP_X_CRON_SECRET'] ?? ''));
 $expectedCron = trim((string)voxi_env(['CRON_SECRET'], ''));
-$expectedVapi = trim((string)($VOXI_CONFIG['vapi_webhook_secret'] ?? ''));
+$expectedVoiceSecret = trim((string)($VOXI_CONFIG['voice_webhook_secret'] ?? ''));
 
 $authorized = $isCli;
 if (!$authorized && $providedHeader !== '') {
     if ($expectedCron !== '' && hash_equals($expectedCron, $providedHeader)) {
         $authorized = true;
-    } elseif ($expectedVapi !== '' && hash_equals($expectedVapi, $providedHeader)) {
+    } elseif ($expectedVoiceSecret !== '' && hash_equals($expectedVoiceSecret, $providedHeader)) {
         $authorized = true;
     }
 }

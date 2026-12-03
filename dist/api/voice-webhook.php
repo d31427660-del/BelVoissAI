@@ -9,119 +9,305 @@ if (strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET')) !== 'POST') {
     voxi_json(['error' => 'Method Not Allowed'], 405);
 }
 
-// Криптографическая проверка секрета вебхука Vapi
-$expectedSecret = trim((string)($VOXI_CONFIG['vapi_webhook_secret'] ?? ''));
+// Криптографическая проверка секрета голосового вебхука Voximplant -> hoster.by
+$expectedSecret = trim((string)($VOXI_CONFIG['voice_webhook_secret'] ?? ''));
 if ($expectedSecret === '') {
-    voxi_json(['error' => 'VAPI_WEBHOOK_SECRET is not configured on server'], 503);
+    voxi_json(['error' => 'VOXI_VOICE_WEBHOOK_SECRET is not configured on server'], 503);
 }
 
-$headerSecret = trim((string)($_SERVER['HTTP_X_VAPI_SECRET'] ?? ''));
+$headerSecret = trim((string)($_SERVER['HTTP_X_VOXI_VOICE_SECRET'] ?? ''));
 $authHeader = trim((string)($_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? ''));
 if ($headerSecret === '' && preg_match('/^Bearer\s+(.+)$/i', $authHeader, $m)) {
     $headerSecret = trim($m[1]);
 }
 if ($headerSecret === '' || !hash_equals($expectedSecret, $headerSecret)) {
-    voxi_json(['error' => 'Unauthorized webhook secret'], 401);
+    voxi_json(['error' => 'Unauthorized voice webhook secret'], 401);
 }
 
 $payload = voxi_read_json_body();
 $msg = isset($payload['message']) && is_array($payload['message']) ? $payload['message'] : $payload;
 $msgType = strtolower(trim((string)($msg['type'] ?? 'end-of-call-report')));
 
-$callObj = isset($msg['call']) && is_array($msg['call']) ? $msg['call'] : [];
-$assistantId = trim((string)($callObj['assistantId'] ?? $msg['assistantId'] ?? ''));
-$meta = isset($callObj['assistant']['metadata']) && is_array($callObj['assistant']['metadata'])
-    ? $callObj['assistant']['metadata']
-    : (isset($msg['metadata']) && is_array($msg['metadata']) ? $msg['metadata'] : []);
-$userId = trim((string)($meta['userId'] ?? $payload['userId'] ?? ''));
-$callerNumber = trim((string)($callObj['customer']['number'] ?? $msg['callerNumber'] ?? '+375 (29) 000-00-00'));
+$sipRegId = trim((string)($msg['sipRegistrationId'] ?? ''));
+$destination = trim((string)($msg['destination'] ?? ''));
+$toUri = trim((string)($msg['toURI'] ?? ''));
+$userId = trim((string)($msg['userId'] ?? ''));
+$callerNumber = trim((string)($msg['callerNumber'] ?? '+375 (29) 000-00-00'));
+
+/**
+ * Извлекает имя SIP-пользователя из URI вида sip:user_105@sip.mts.by:5060
+ */
+function voxi_extract_sip_username(string $uriOrDest): string
+{
+    $val = trim($uriOrDest);
+    if ($val === '') {
+        return '';
+    }
+    $val = preg_replace('/^<|>$/', '', $val) ?? $val;
+    $val = preg_replace('/^sips?:/i', '', $val) ?? $val;
+    if (str_contains($val, '@')) {
+        $val = explode('@', $val, 2)[0];
+    }
+    if (str_contains($val, ';')) {
+        $val = explode(';', $val, 2)[0];
+    }
+    return trim($val);
+}
+
+/**
+ * Быстрое извлечение резюме звонка и параметров лида через YandexGPT Lite (РФ — белый список НЦЗПД),
+ * если во время диалога не сработал явный вызов функции book_appointment.
+ *
+ * @param list<array{speaker: string, text: string, time?: string}> $transcript
+ * @return array{summary?: string, clientName?: string, service?: string, preferredDate?: string, preferredTime?: string, estimatedPriceByn?: float}
+ */
+function voxi_extract_lead_with_yandex_gpt(array $cfg, array $transcript, string $companyName): array
+{
+    $apiKey = trim((string)($cfg['yandex_api_key'] ?? ''));
+    $iamToken = trim((string)($cfg['yandex_iam_token'] ?? ''));
+    $folderId = trim((string)($cfg['yandex_folder_id'] ?? ''));
+    if ($folderId === '' || ($apiKey === '' && $iamToken === '') || count($transcript) === 0) {
+        return [];
+    }
+
+    $lines = [];
+    foreach (array_slice($transcript, 0, 24) as $turn) {
+        $who = ($turn['speaker'] ?? '') === 'caller' ? 'Абонент' : 'ИИ-администратор';
+        $txt = trim((string)($turn['text'] ?? ''));
+        if ($txt !== '') {
+            $lines[] = "{$who}: {$txt}";
+        }
+    }
+    if (count($lines) === 0) {
+        return [];
+    }
+
+    $authHeader = $apiKey !== '' ? "Api-Key {$apiKey}" : "Bearer {$iamToken}";
+    $body = [
+        'modelUri' => "gpt://{$folderId}/yandexgpt-lite/latest",
+        'completionOptions' => [
+            'stream' => false,
+            'temperature' => 0.1,
+            'maxTokens' => '250',
+        ],
+        'messages' => [
+            [
+                'role' => 'system',
+                'text' => 'Извлеки из телефонного диалога строго JSON-объект без markdown-обёртки с полями: '
+                    . '{"summary": "краткое резюме на русском в 1-2 предложения", "clientName": "имя клиента или пустая строка", '
+                    . '"service": "интересующая услуга или пустая строка", "preferredDate": "дата или пустая строка", '
+                    . '"preferredTime": "время или пустая строка", "estimatedPriceByn": число_в_BYN_или_0}.',
+            ],
+            [
+                'role' => 'user',
+                'text' => "Компания: {$companyName}\nДиалог:\n" . implode("\n", $lines),
+            ],
+        ],
+    ];
+
+    $ch = curl_init('https://llm.api.cloud.yandex.net/foundationModels/v1/completion');
+    curl_setopt_array($ch, [
+        CURLOPT_POST => true,
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_TIMEOUT => 4,
+        CURLOPT_CONNECTTIMEOUT => 2,
+        CURLOPT_IPRESOLVE => CURL_IPRESOLVE_V4,
+        CURLOPT_HTTPHEADER => [
+            "Authorization: {$authHeader}",
+            "x-folder-id: {$folderId}",
+            'Content-Type: application/json',
+        ],
+        CURLOPT_POSTFIELDS => json_encode($body, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+    ]);
+    $raw = @curl_exec($ch);
+    $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    unset($ch);
+
+    if (!is_string($raw) || $code < 200 || $code >= 300) {
+        return [];
+    }
+    $decoded = json_decode($raw, true);
+    $text = trim((string)($decoded['result']['alternatives'][0]['message']['text'] ?? ''));
+    $text = preg_replace('/^```(?:json)?|```$/m', '', $text) ?? $text;
+    $parsed = json_decode(trim($text), true);
+    return is_array($parsed) ? $parsed : [];
+}
 
 $pdo = null;
 if (voxi_is_db_configured($VOXI_CONFIG)) {
     try {
         $pdo = voxi_get_pdo($VOXI_CONFIG);
-        if ($userId === '' && $assistantId !== '') {
-            $stmtAsst = $pdo->prepare('SELECT user_id FROM assistants WHERE vapi_assistant_id = ? LIMIT 1');
-            $stmtAsst->execute([$assistantId]);
-            $foundAsst = $stmtAsst->fetch();
-            if (is_array($foundAsst) && !empty($foundAsst['user_id'])) {
-                $userId = (string)$foundAsst['user_id'];
+        if ($userId === '') {
+            // 1. Поиск по ID SIP-регистрации Voximplant
+            if ($sipRegId !== '') {
+                $stmt = $pdo->prepare('SELECT user_id FROM assistants WHERE vox_sip_registration_id = ? LIMIT 1');
+                $stmt->execute([$sipRegId]);
+                $row = $stmt->fetch();
+                if (is_array($row) && !empty($row['user_id'])) {
+                    $userId = (string)$row['user_id'];
+                }
+            }
+            // 2. Поиск по SIP-логину внутреннего номера ВАТС клиента (Схема 1)
+            if ($userId === '') {
+                $candidates = array_values(array_filter(array_unique([
+                    voxi_extract_sip_username($toUri),
+                    voxi_extract_sip_username($destination),
+                    $destination,
+                ])));
+                foreach ($candidates as $cand) {
+                    $stmtSip = $pdo->prepare('SELECT user_id, sip_caller_id FROM integrations WHERE sip_login = ? OR sip_caller_id = ? LIMIT 1');
+                    $stmtSip->execute([$cand, $cand]);
+                    $sipRow = $stmtSip->fetch();
+                    if (is_array($sipRow) && !empty($sipRow['user_id'])) {
+                        $userId = (string)$sipRow['user_id'];
+                        break;
+                    }
+                }
             }
         }
     } catch (Throwable $dbErr) {
-        error_log('[voxi][vapi-webhook] DB connection error: ' . $dbErr->getMessage());
+        error_log('[voxi][voice-webhook] DB connection error: ' . $dbErr->getMessage());
     }
 }
 
 // ============================================================================
-// 1. АНТИСПАМ (<= 3 перехватов в час с одного номера) И ПРОВЕРКА ЛИМИТА 100 BYN НА СТАРТЕ
+// 1. ПРЕДВАРИТЕЛЬНАЯ ПРОВЕРКА ДО СНЯТИЯ ТРУБКИ И ВЫДАЧА КОНФИГА В YANDEX REALTIME API
 // ============================================================================
-if ($msgType === 'assistant-request' || ($msgType === 'status-update' && strtolower((string)($msg['status'] ?? '')) === 'in-progress')) {
-    if ($pdo instanceof PDO && $userId !== '') {
-        $stmtU = $pdo->prepare('SELECT billing_status FROM users WHERE id = ? LIMIT 1');
-        $stmtU->execute([$userId]);
-        $uRow = $stmtU->fetch();
-        $isSuspended = is_array($uRow) && ((string)($uRow['billing_status'] ?? 'active')) === 'suspended';
-
-        // Проверяем антиспам по последним 7 цифрам номера за последние 60 минут
-        // (короткие обрывы связи < 15 сек и автоответчики НЕ блокируют живого клиента)
-        $callerDigits = preg_replace('/\D+/', '', $callerNumber) ?? '';
-        $tailDigits = strlen($callerDigits) >= 7 ? substr($callerDigits, -7) : $callerDigits;
-        $recentCallsFromCaller = 0;
-        if ($tailDigits !== '') {
-            $stmtSpam = $pdo->prepare(
-                "SELECT COUNT(*) FROM call_logs
-                 WHERE user_id = ?
-                   AND caller_number LIKE ?
-                   AND duration_seconds >= 15
-                   AND status != 'voicemail_detected'
-                   AND call_timestamp >= DATE_SUB(NOW(), INTERVAL 1 HOUR)"
-            );
-            $stmtSpam->execute([$userId, '%' . $tailDigits . '%']);
-            $recentCallsFromCaller = (int)$stmtSpam->fetchColumn();
-        }
-
-        if ($isSuspended || $recentCallsFromCaller >= 5) {
-            $reason = $isSuspended ? 'credit_limit_suspended' : 'antispam_hourly_limit_exceeded';
-            // Если был controlUrl у активного звонка — принудительно завершаем звонок в Vapi, не тратя минуты ИИ
-            $controlUrl = trim((string)($callObj['monitor']['controlUrl'] ?? ''));
-            if ($controlUrl !== '' && str_starts_with($controlUrl, 'https://')) {
-                $chEnd = curl_init($controlUrl);
-                curl_setopt_array($chEnd, [
-                    CURLOPT_POST => true,
-                    CURLOPT_RETURNTRANSFER => true,
-                    CURLOPT_TIMEOUT => 3,
-                    CURLOPT_HTTPHEADER => ['Content-Type: application/json'],
-                    CURLOPT_POSTFIELDS => json_encode(['type' => 'end-call']),
-                ]);
-                @curl_exec($chEnd);
-                unset($chEnd);
-            }
-            if ($msgType === 'assistant-request') {
-                voxi_json(['error' => "Call blocked ({$reason})"], 429);
-            }
-            voxi_json(['received' => true, 'blocked' => true, 'reason' => $reason], 200);
-        }
+if ($msgType === 'assistant-request') {
+    if (!($pdo instanceof PDO) || $userId === '') {
+        voxi_json(['allow' => false, 'reason' => 'client_not_matched'], 200);
     }
 
-    if ($msgType !== 'end-of-call-report') {
-        voxi_json(['received' => true, 'status' => 'ok'], 200);
+    $stmtU = $pdo->prepare('SELECT billing_status FROM users WHERE id = ? LIMIT 1');
+    $stmtU->execute([$userId]);
+    $uRow = $stmtU->fetch();
+    if (!is_array($uRow)) {
+        voxi_json(['allow' => false, 'reason' => 'user_not_found'], 200);
     }
+
+    $stmtA = $pdo->prepare('SELECT * FROM assistants WHERE user_id = ? LIMIT 1');
+    $stmtA->execute([$userId]);
+    $aRow = $stmtA->fetch();
+    if (!is_array($aRow) || (int)($aRow['is_active'] ?? 1) !== 1) {
+        voxi_json(['allow' => false, 'reason' => 'assistant_paused'], 200);
+    }
+
+    $isSuspended = ((string)($uRow['billing_status'] ?? 'active')) === 'suspended';
+
+    // Антиспам: не более 5 состоявшихся разговоров (>=15 сек) в час с одного номера
+    $callerDigits = preg_replace('/\D+/', '', $callerNumber) ?? '';
+    $tailDigits = strlen($callerDigits) >= 7 ? substr($callerDigits, -7) : $callerDigits;
+    $recentCallsFromCaller = 0;
+    if ($tailDigits !== '') {
+        $stmtSpam = $pdo->prepare(
+            "SELECT COUNT(*) FROM call_logs
+             WHERE user_id = ?
+               AND caller_number LIKE ?
+               AND duration_seconds >= 15
+               AND status != 'voicemail_detected'
+               AND call_timestamp >= DATE_SUB(NOW(), INTERVAL 1 HOUR)"
+        );
+        $stmtSpam->execute([$userId, '%' . $tailDigits . '%']);
+        $recentCallsFromCaller = (int)$stmtSpam->fetchColumn();
+    }
+
+    if ($isSuspended || $recentCallsFromCaller >= 5) {
+        $reason = $isSuspended ? 'credit_limit_suspended' : 'antispam_hourly_limit_exceeded';
+        voxi_json(['allow' => false, 'reason' => $reason], 200);
+    }
+
+    $stmtInt = $pdo->prepare('SELECT * FROM integrations WHERE user_id = ? LIMIT 1');
+    $stmtInt->execute([$userId]);
+    $intRow = $stmtInt->fetch();
+    $sipJson = (is_array($intRow) && !empty($intRow['sip_json']))
+        ? (json_decode((string)$intRow['sip_json'], true) ?: [])
+        : [];
+
+    $targetPhoneRaw = (string)($sipJson['transferPhone'] ?? $sipJson['fallbackPhone'] ?? $aRow['phone'] ?? '');
+    $fallbackDigits = preg_replace('/\D+/', '', $targetPhoneRaw) ?? '';
+    $forwardingNumber = (strlen($fallbackDigits) === 12 && str_starts_with($fallbackDigits, '375'))
+        ? '+' . $fallbackDigits
+        : '';
+
+    $voiceProfile = strtolower((string)($aRow['voice'] ?? 'anna'));
+    $ycVoice = in_array($voiceProfile, ['maxim', 'dmitry'], true) ? 'kirill' : 'marina';
+    $ycRole = in_array($voiceProfile, ['maxim', 'dmitry'], true) ? 'neutral' : 'friendly';
+
+    $tools = [
+        [
+            'type' => 'function',
+            'name' => 'check_available_slots',
+            'description' => 'Проверяет реальные свободные окна для записи клиента на выбранную дату (сегодня, завтра или YYYY-MM-DD). Всегда вызывай перед подтверждением времени.',
+            'parameters' => [
+                'type' => 'object',
+                'properties' => [
+                    'date' => ['type' => 'string', 'description' => 'Желаемая дата YYYY-MM-DD либо "сегодня" / "завтра"'],
+                    'service' => ['type' => 'string', 'description' => 'Название услуги'],
+                ],
+                'required' => ['date'],
+            ],
+        ],
+        [
+            'type' => 'function',
+            'name' => 'book_appointment',
+            'description' => 'Создаёт запись клиента в расписании (YCLIENTS / Google Calendar) после подтверждения даты, времени и имени клиента.',
+            'parameters' => [
+                'type' => 'object',
+                'properties' => [
+                    'date' => ['type' => 'string', 'description' => 'Дата записи YYYY-MM-DD или "завтра"'],
+                    'time' => ['type' => 'string', 'description' => 'Выбранное время ЧЧ:ММ, например 15:00'],
+                    'clientName' => ['type' => 'string', 'description' => 'Имя звонящего клиента'],
+                    'clientPhone' => ['type' => 'string', 'description' => 'Контактный телефон (+375...)'],
+                    'service' => ['type' => 'string', 'description' => 'Выбранная услуга из прайса'],
+                ],
+                'required' => ['date', 'time', 'clientName'],
+            ],
+        ],
+    ];
+
+    if ($forwardingNumber !== '') {
+        $tools[] = [
+            'type' => 'function',
+            'name' => 'transfer_to_manager',
+            'description' => 'Переводит телефонный звонок на живого специалиста или менеджера компании по просьбе клиента либо в сложной ситуации.',
+            'parameters' => [
+                'type' => 'object',
+                'properties' => [
+                    'reason' => ['type' => 'string', 'description' => 'Причина перевода на сотрудника'],
+                ],
+            ],
+        ];
+    }
+
+    $maxDurationSec = defined('VOXI_MAX_CALL_DURATION_SEC') ? VOXI_MAX_CALL_DURATION_SEC : 300;
+    $realtimeModel = trim((string)($VOXI_CONFIG['yandex_realtime_model'] ?? 'speech-realtime-250923')) ?: 'speech-realtime-250923';
+
+    voxi_json([
+        'allow' => true,
+        'userId' => $userId,
+        'sipRegistrationId' => (string)($aRow['vox_sip_registration_id'] ?? $sipRegId),
+        'assistant' => [
+            'name' => (string)($aRow['name'] ?? 'Voxi AI'),
+            'firstMessage' => (string)($aRow['first_message'] ?? 'Здравствуйте! Разговор записывается. Чем могу вам помочь?'),
+            'endCallMessage' => 'Время автоматической консультации подошло к концу. Я передала ваш контакт администратору компании — мы перезвоним вам в ближайшие минуты. Всего доброго!',
+            'systemPrompt' => (string)($aRow['system_prompt'] ?? ''),
+            'voice' => $ycVoice,
+            'role' => $ycRole,
+            'realtimeModel' => $realtimeModel,
+            'maxDurationSeconds' => $maxDurationSec,
+            'forwardingPhoneNumber' => $forwardingNumber,
+            'tools' => $tools,
+        ],
+    ], 200);
 }
 
 // ============================================================================
-// 2. ЖИВЫЕ ДЕЙСТВИЯ ВО ВРЕМЯ ЗВОНКА (TOOL-CALLS: ПРОВЕРКА ОКОН И ЗАПИСЬ В YCLIENTS / GOOGLE CALENDAR)
+// 2. ЖИВЫЕ ДЕЙСТВИЯ ВО ВРЕМЯ ЗВОНКА (TOOL-CALLS: YCLIENTS / GOOGLE CALENDAR)
 // ============================================================================
 if ($msgType === 'tool-calls' || $msgType === 'function-call') {
     $toolCallList = [];
     if (!empty($msg['toolCallList']) && is_array($msg['toolCallList'])) {
         $toolCallList = $msg['toolCallList'];
-    } elseif (!empty($msg['toolWithToolCallList']) && is_array($msg['toolWithToolCallList'])) {
-        foreach ($msg['toolWithToolCallList'] as $item) {
-            if (!empty($item['toolCall']) && is_array($item['toolCall'])) {
-                $toolCallList[] = $item['toolCall'];
-            }
-        }
     } elseif (!empty($msg['functionCall']) && is_array($msg['functionCall'])) {
         $toolCallList[] = [
             'id' => (string)($msg['functionCall']['id'] ?? 'fn-1'),
@@ -132,7 +318,6 @@ if ($msgType === 'tool-calls' || $msgType === 'function-call') {
         ];
     }
 
-    // Достаём настройки календаря клиента из БД
     $ycConfig = [];
     if ($pdo instanceof PDO && $userId !== '') {
         $stmtA = $pdo->prepare('SELECT config_json FROM assistants WHERE user_id = ? LIMIT 1');
@@ -171,7 +356,7 @@ if ($msgType === 'tool-calls' || $msgType === 'function-call') {
                         ? "На дату {$isoDate} свободны окна: " . implode(', ', $slots) . '. Предложи клиенту 2–3 удобных варианта.'
                         : "На дату {$isoDate} свободных окон не осталось. Предложи проверить следующий день.";
                 } else {
-                    $resultStr = "Расписание временно обновляется. Предложи клиенту удобное время (например, 11:00, 14:30 или 17:30) для фиксации заявки.";
+                    $resultStr = 'Расписание временно обновляется. Предложи клиенту удобное время (например, 11:00, 14:30 или 17:30) для фиксации заявки.';
                 }
             } else {
                 $resultStr = "На дату {$isoDate} доступны стандартные окна по графику работы: 10:00, 12:00, 14:30, 16:30, 18:30. Предложи клиенту удобное время.";
@@ -211,72 +396,38 @@ if ($msgType === 'tool-calls' || $msgType === 'function-call') {
     voxi_json(['results' => $results], 200);
 }
 
-// Игнорируем прочие промежуточные события
-if ($msgType !== 'end-of-call-report' && $msgType !== 'call.completed' && empty($payload['callLog'])) {
+if ($msgType !== 'end-of-call-report' && $msgType !== 'call.completed') {
     voxi_json(['received' => true, 'ignoredType' => $msgType], 200);
 }
 
 // ============================================================================
-// 3. ЗАВЕРШЕНИЕ ЗВОНКА: БИЛЛИНГ 0.65 BYN/МИН + ФОНОВЫЕ УВЕДОМЛЕНИЯ (TELEGRAM / CRM / SMS)
+// 3. ЗАВЕРШЕНИЕ ЗВОНКА: БИЛЛИНГ 0.65 BYN/МИН + СВОДКА YANDEXGPT + TELEGRAM / CRM / SMS
 // ============================================================================
-$analysis = isset($msg['analysis']) && is_array($msg['analysis']) ? $msg['analysis'] : [];
-$structured = isset($analysis['structuredData']) && is_array($analysis['structuredData'])
-    ? $analysis['structuredData']
-    : (isset($msg['capturedData']) && is_array($msg['capturedData']) ? $msg['capturedData'] : []);
-
-$callId = mb_substr(trim((string)($callObj['id'] ?? $msg['callId'] ?? $msg['id'] ?? ('vapi-' . time() . '-' . random_int(100, 999)))), 0, 64);
-$callerName = trim((string)($structured['clientName'] ?? $callObj['customer']['name'] ?? $msg['callerName'] ?? 'Клиент'));
-$durationSec = (int)round((float)($msg['durationSeconds'] ?? $callObj['durationSeconds'] ?? 0));
-if ($durationSec <= 0 && !empty($callObj['startedAt']) && !empty($callObj['endedAt'])) {
-    $durationSec = max(0, strtotime((string)$callObj['endedAt']) - strtotime((string)$callObj['startedAt']));
-}
-// Жёсткое ограничение тарифицируемой длительности — не более 300 секунд (5 минут)
+$structured = isset($msg['capturedData']) && is_array($msg['capturedData']) ? $msg['capturedData'] : [];
+$callId = mb_substr(trim((string)($msg['callId'] ?? $msg['id'] ?? ('vox-' . time() . '-' . random_int(100, 999)))), 0, 64);
+$durationSec = (int)round((float)($msg['durationSeconds'] ?? 0));
 $maxDurationSec = defined('VOXI_MAX_CALL_DURATION_SEC') ? VOXI_MAX_CALL_DURATION_SEC : 300;
 $durationSec = min($maxDurationSec, max(0, $durationSec));
-
-$endedReason = strtolower((string)($msg['endedReason'] ?? $callObj['endedReason'] ?? ''));
-$summary = trim((string)($analysis['summary'] ?? $msg['summary'] ?? 'Звонок обработан голосовым ИИ-администратором Voxi.by.'));
-$service = trim((string)($structured['service'] ?? 'Консультация и запись'));
-$preferredDate = trim((string)($structured['preferredDate'] ?? ''));
-$preferredTime = trim((string)($structured['preferredTime'] ?? ''));
-$dealValueByn = max(0.0, (float)($structured['estimatedPriceByn'] ?? $msg['dealValueByn'] ?? 0));
-
-$status = 'consultation';
-if (str_contains($endedReason, 'voicemail')) {
-    $status = 'voicemail_detected';
-} elseif (str_contains($endedReason, 'forward') || str_contains($endedReason, 'transfer')) {
-    $status = 'forwarded';
-} elseif (!empty($structured['service']) || !empty($structured['preferredDate']) || !empty($structured['clientName']) || $dealValueByn > 0) {
-    $status = 'lead_captured';
-}
+$endedReason = strtolower((string)($msg['endedReason'] ?? ''));
 
 $transcript = [];
-$rawMessages = $msg['artifact']['messages'] ?? $msg['messages'] ?? $msg['transcript'] ?? [];
+$rawMessages = $msg['transcript'] ?? $msg['messages'] ?? [];
 if (is_array($rawMessages)) {
     foreach ($rawMessages as $m) {
         if (!is_array($m)) {
             continue;
         }
-        $role = strtolower((string)($m['role'] ?? $m['speaker'] ?? ''));
-        if ($role === 'system' || $role === 'tool_calls' || $role === 'tool_call_result') {
-            continue;
-        }
-        $text = trim((string)($m['message'] ?? $m['content'] ?? $m['text'] ?? ''));
-        if ($text === '') {
+        $role = strtolower((string)($m['speaker'] ?? $m['role'] ?? ''));
+        $text = trim((string)($m['text'] ?? $m['message'] ?? $m['content'] ?? ''));
+        if ($text === '' || $role === 'system') {
             continue;
         }
         $transcript[] = [
-            'speaker' => ($role === 'user' || $role === 'caller' || $role === 'customer') ? 'caller' : 'assistant',
+            'speaker' => ($role === 'caller' || $role === 'user' || $role === 'customer') ? 'caller' : 'assistant',
             'text' => $text,
             'time' => (string)($m['time'] ?? date('H:i')),
         ];
     }
-} elseif (is_string($rawMessages) && trim($rawMessages) !== '') {
-    $transcript[] = [
-        'speaker' => 'assistant',
-        'text' => trim($rawMessages),
-        'time' => date('H:i'),
-    ];
 }
 
 if (!($pdo instanceof PDO) || $userId === '') {
@@ -298,17 +449,49 @@ try {
         ? (json_decode((string)$agentRow['config_json'], true) ?: [])
         : [];
 
-    $niche = (string)($agentRow['niche'] ?? $meta['niche'] ?? $userRow['niche'] ?? 'auto_service');
+    $niche = (string)($agentRow['niche'] ?? $userRow['niche'] ?? 'auto_service');
     $companyName = (string)($agentRow['company_name'] ?? $userRow['company_name'] ?? 'Компания');
     $companyAddress = (string)($agentRow['address'] ?? '');
     $companyPhone = (string)($agentRow['phone'] ?? '');
 
-    // Короткие сбросы (до 5 сек включительно) и автоответчики — 0 BYN; далее честная посекундная тарификация без мин. порога 15 сек
-    $isFreeShortOrVoicemail = ($status === 'voicemail_detected' || $durationSec <= 5);
+    $isFreeShortOrVoicemail = (str_contains($endedReason, 'voicemail') || $durationSec <= 5);
     $rate = VOXI_FIXED_RATE_PER_MINUTE;
     $exactMinutes = $isFreeShortOrVoicemail ? 0.0 : ($durationSec / 60.0);
     $usedMinutes = $isFreeShortOrVoicemail ? 0.0 : round($exactMinutes, 2);
     $costByn = $isFreeShortOrVoicemail ? 0.0 : round($exactMinutes * $rate, 2);
+
+    // Мгновенно отпускаем сценарий VoxEngine (200 OK), чтобы закрытие сессии занимало <30 мс
+    voxi_finish_http_response([
+        'received' => true,
+        'callId' => $callId,
+        'userId' => $userId,
+        'usedMinutes' => $usedMinutes,
+        'costByn' => $costByn,
+    ], 200);
+
+    // В фоновом режиме (уже после ответа шлюзу) при необходимости дополняем сводку через YandexGPT Lite
+    if (!$isFreeShortOrVoicemail && empty($structured['summary']) && count($transcript) > 0) {
+        $extracted = voxi_extract_lead_with_yandex_gpt($VOXI_CONFIG, $transcript, $companyName);
+        if (!empty($extracted)) {
+            $structured = array_merge($extracted, array_filter($structured, static fn($v) => $v !== null && $v !== ''));
+        }
+    }
+
+    $callerName = trim((string)($structured['clientName'] ?? $msg['callerName'] ?? 'Клиент'));
+    $summary = trim((string)($structured['summary'] ?? $msg['summary'] ?? 'Звонок обработан голосовым ИИ-администратором Voxi.by.'));
+    $service = trim((string)($structured['service'] ?? 'Консультация и запись'));
+    $preferredDate = trim((string)($structured['preferredDate'] ?? ''));
+    $preferredTime = trim((string)($structured['preferredTime'] ?? ''));
+    $dealValueByn = max(0.0, (float)($structured['estimatedPriceByn'] ?? $msg['dealValueByn'] ?? 0));
+
+    $status = 'consultation';
+    if (str_contains($endedReason, 'voicemail')) {
+        $status = 'voicemail_detected';
+    } elseif (str_contains($endedReason, 'forward') || str_contains($endedReason, 'transfer')) {
+        $status = 'forwarded';
+    } elseif (!empty($structured['service']) || !empty($structured['preferredDate']) || ($callerName !== '' && $callerName !== 'Клиент') || $dealValueByn > 0) {
+        $status = 'lead_captured';
+    }
 
     $capturedData = array_merge($structured, [
         'clientName' => $callerName,
@@ -352,16 +535,6 @@ try {
         }
     }
     $pdo->commit();
-
-    // Мгновенно отпускаем Vapi (200 OK), а рассылку в Telegram, CRM и SMS доделываем в фоне
-    voxi_finish_http_response([
-        'received' => true,
-        'callId' => $callId,
-        'userId' => $userId,
-        'usedMinutes' => $usedMinutes,
-        'costByn' => $costByn,
-        'status' => $status,
-    ], 200);
 
     if (!$alreadySaved && !$isFreeShortOrVoicemail) {
         $stmtInt = $pdo->prepare('SELECT * FROM integrations WHERE user_id = ? LIMIT 1');
@@ -496,6 +669,6 @@ try {
     if ($pdo instanceof PDO && $pdo->inTransaction()) {
         $pdo->rollBack();
     }
-    error_log('[voxi][vapi-webhook] error: ' . $e->getMessage());
-    voxi_json(['error' => 'Webhook processing failed'], 500);
+    error_log('[voxi][voice-webhook] error: ' . $e->getMessage());
+    exit;
 }

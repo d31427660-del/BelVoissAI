@@ -117,37 +117,37 @@ export const TelephonyIntegrations: React.FC = () => {
 
         {/* Clear 2-Way Connection Guide for Non-Technical Business Owners */}
         <div className="mt-14 lg:mt-16 grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div className="rounded-[24px] bg-[#F5F5F5] border border-black/[0.08] p-6 sm:p-7 space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-mono text-[10.5px] uppercase tracking-[0.11em] text-[#525252]">
-                ВАРИАНТ 01 · ОБЫЧНАЯ SIM-КАРТА ИЛИ ГОРОДСКОЙ
-              </span>{' '}
-              <span className="font-mono text-[10.5px] font-semibold px-2.5 py-0.5 rounded-full bg-white border border-black/[0.1] text-black">
-                ПОДХВАТ ПРОПУЩЕННЫХ
-              </span>
-            </div>
-            <h3 className="font-display text-[20px] font-bold tracking-[-0.025em] text-black">
-              Условная переадресация без облачной АТС
-            </h3>
-            <p className="text-[13.5px] text-[#404040] leading-relaxed">
-              Подходит для обычных SIM-карт ИП и малого бизнеса. В рабочее время сначала 10–12 секунд звонит ваш телефон (чтобы сотрудник мог ответить сам), а если трубку не взяли, линия занята или наступило нерабочее время — звонок сразу принимает многоканальный шлюз Voxi. Переадресованный вызов оплачивается вами своему мобильному оператору по тарифу вашей SIM-карты.
-            </p>
-          </div>
-
           <div className="rounded-[24px] bg-[#0A0A0A] text-white border border-black p-6 sm:p-7 space-y-2.5">
             <div className="flex items-center justify-between gap-2">
               <span className="font-mono text-[10.5px] uppercase tracking-[0.11em] text-white/65">
-                ВАРИАНТ 02 · КОРПОРАТИВНАЯ ОБЛАЧНАЯ ТЕЛЕФОНИЯ
+                ОСНОВНОЙ СПОСОБ · ВИРТУАЛЬНАЯ АТС КЛИЕНТА
               </span>{' '}
               <span className="font-mono text-[10.5px] font-semibold px-2.5 py-0.5 rounded-full bg-[#6BFF91] text-black">
-                С 1-ГО ГУДКА · SIP
+                0 BYN ПЕРЕАДРЕСАЦИЯ · SIP
               </span>
             </div>
             <h3 className="font-display text-[20px] font-bold tracking-[-0.025em] text-white">
-              Прямое SIP-подключение корпоративной облачной АТС
+              Внутренний добавочный номер вашей облачной АТС
             </h3>
             <p className="text-[13.5px] text-white/75 leading-relaxed">
-              Доступно юрлицам и ИП на бизнес-тарифах с подключённой услугой «Виртуальная АТС» у А1, «Облачная АТС» у МТС, а также с номерами Unitalk и IMS «Белтелеком». Ответ происходит с 1-го гудка (менее 1 сек), плата оператору за переадресацию отсутствует — вы платите только за время диалога (до 10 параллельных звонков на номер).
+              Подходит юрлицам и ИП с услугой «Виртуальная АТС» у А1, «Облачная АТС» у МТС, а также с номерами Unitalk и Битрикс24. Инженер подключает ИИ как внутренний добавочный номер (с 1-го гудка или после 10–12 сек неответа менеджеров) — плата оператору за переадресацию 0 BYN, до 10 одновременных звонков.
+            </p>
+          </div>
+
+          <div className="rounded-[24px] bg-[#F5F5F5] border border-black/[0.08] p-6 sm:p-7 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-mono text-[10.5px] uppercase tracking-[0.11em] text-[#525252]">
+                ГОРОДСКИЕ БЕЛТЕЛЕКОМ И ОБЫЧНЫЕ SIM-КАРТЫ
+              </span>{' '}
+              <span className="font-mono text-[10.5px] font-semibold px-2.5 py-0.5 rounded-full bg-white border border-black/[0.1] text-black">
+                ЧЕРЕЗ ПЕРЕАДРЕСАЦИЮ
+              </span>
+            </div>
+            <h3 className="font-display text-[20px] font-bold tracking-[-0.025em] text-black">
+              Подключение через выделенную SIP-линию А1 / МТС / Unitalk
+            </h3>
+            <p className="text-[13.5px] text-[#404040] leading-relaxed">
+              Если ваш рекламный номер работает на городском «Белтелеком» (017 и области) или обычной SIM-карте без облачной АТС, менять его не нужно: настраивается условная переадресация (по занятости, вечером или через 10–12 секунд неответа) на вашу виртуальную SIP-линию А1, МТС или Unitalk.
             </p>
           </div>
         </div>

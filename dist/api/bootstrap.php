@@ -381,7 +381,7 @@ function voxi_ensure_schema(PDO $pdo, string $dbName): void
 {
     $markerFile = rtrim(sys_get_temp_dir(), DIRECTORY_SEPARATOR)
         . DIRECTORY_SEPARATOR
-        . 'voxi_schema_v7_' . substr(hash('sha256', $dbName), 0, 16) . '.ok';
+        . 'voxi_schema_v8_' . substr(hash('sha256', $dbName), 0, 16) . '.ok';
 
     if (is_file($markerFile) && (time() - (int)@filemtime($markerFile)) < 3600) {
         return;
@@ -446,7 +446,7 @@ function voxi_ensure_schema(PDO $pdo, string $dbName): void
           `first_message` TEXT DEFAULT NULL,
           `system_prompt` TEXT DEFAULT NULL,
           `config_json` LONGTEXT DEFAULT NULL,
-          `vapi_assistant_id` VARCHAR(128) DEFAULT NULL,
+          `vox_sip_registration_id` VARCHAR(128) DEFAULT NULL,
           `is_active` TINYINT(1) NOT NULL DEFAULT 1,
           `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
           `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -605,6 +605,7 @@ function voxi_ensure_schema(PDO $pdo, string $dbName): void
     $allMigrated = voxi_ensure_column($pdo, 'users', 'reset_token_expires_at', 'DATETIME DEFAULT NULL') && $allMigrated;
     $allMigrated = voxi_ensure_column($pdo, 'payment_orders', 'invoice_id', 'CHAR(36) DEFAULT NULL') && $allMigrated;
     $allMigrated = voxi_ensure_column($pdo, 'payment_orders', 'order_kind', "VARCHAR(24) NOT NULL DEFAULT 'invoice_payment'") && $allMigrated;
+    $allMigrated = voxi_ensure_column($pdo, 'assistants', 'vox_sip_registration_id', 'VARCHAR(128) DEFAULT NULL') && $allMigrated;
 
     if ($allMigrated) {
         @file_put_contents($markerFile, (string)time());
@@ -1038,6 +1039,120 @@ function voxi_finish_http_response(array $payload, int $status = 200): void
         @ob_end_flush();
         @flush();
     }
+}
+
+/**
+ * Проверка наличия реквизитов авторизации Voximplant Platform API.
+ */
+function voxi_voximplant_is_configured(array $cfg): bool
+{
+    $accountId = trim((string)($cfg['voximplant_account_id'] ?? ''));
+    if ($accountId === '') {
+        return false;
+    }
+    $apiKey = trim((string)($cfg['voximplant_api_key'] ?? ''));
+    $keyId = trim((string)($cfg['voximplant_key_id'] ?? ''));
+    $privKey = trim((string)($cfg['voximplant_private_key'] ?? ''));
+    return $apiKey !== '' || ($keyId !== '' && $privKey !== '');
+}
+
+/**
+ * Генерация JWT RS256 токена сервисного аккаунта Voximplant на чистом PHP (без Composer).
+ */
+function voxi_voximplant_build_jwt(string $accountId, string $keyId, string $privateKeyRaw): ?string
+{
+    $pem = str_replace('\\n', "\n", trim($privateKeyRaw));
+    if (!str_contains($pem, 'BEGIN')) {
+        $decoded = base64_decode($pem, true);
+        if (is_string($decoded) && str_contains($decoded, 'BEGIN')) {
+            $pem = $decoded;
+        }
+    }
+    $b64url = static fn(string $data): string => rtrim(strtr(base64_encode($data), '+/', '-_'), '=');
+    $now = time();
+    $header = $b64url((string)json_encode(['alg' => 'RS256', 'typ' => 'JWT', 'kid' => $keyId]));
+    $payload = $b64url((string)json_encode([
+        'iss' => (int)$accountId,
+        'iat' => $now - 10,
+        'exp' => $now + 300,
+    ]));
+    $signingInput = "{$header}.{$payload}";
+    $signature = '';
+    $pkey = @openssl_pkey_get_private($pem);
+    if ($pkey === false) {
+        return null;
+    }
+    $ok = @openssl_sign($signingInput, $signature, $pkey, OPENSSL_ALGO_SHA256);
+    if (!$ok) {
+        return null;
+    }
+    return "{$signingInput}." . $b64url($signature);
+}
+
+/**
+ * Вызов метода Voximplant Management API (CreateSipRegistration, UpdateSipRegistration, BindSipRegistration, GetSipRegistrations).
+ *
+ * @return array{ok: bool, status: int, data: array<string, mixed>, error: ?string}
+ */
+function voxi_voximplant_api_request(array $cfg, string $method, array $params = []): array
+{
+    $baseUrl = rtrim(trim((string)($cfg['voximplant_api_url'] ?? 'https://api.voximplant.com/platform_api')), '/');
+    $accountId = trim((string)($cfg['voximplant_account_id'] ?? ''));
+    $apiKey = trim((string)($cfg['voximplant_api_key'] ?? ''));
+    $keyId = trim((string)($cfg['voximplant_key_id'] ?? ''));
+    $privKey = trim((string)($cfg['voximplant_private_key'] ?? ''));
+
+    if ($accountId === '') {
+        return ['ok' => false, 'status' => 400, 'data' => [], 'error' => 'VOXIMPLANT_ACCOUNT_ID не задан в .env'];
+    }
+
+    $params['account_id'] = $accountId;
+    $headers = ['Accept: application/json'];
+
+    if ($keyId !== '' && $privKey !== '') {
+        $jwt = voxi_voximplant_build_jwt($accountId, $keyId, $privKey);
+        if ($jwt === null) {
+            return ['ok' => false, 'status' => 500, 'data' => [], 'error' => 'Не удалось подписать JWT сервисного ключа Voximplant (проверьте VOXIMPLANT_PRIVATE_KEY)'];
+        }
+        $headers[] = "Authorization: Bearer {$jwt}";
+    } elseif ($apiKey !== '') {
+        $params['api_key'] = $apiKey;
+    } else {
+        return ['ok' => false, 'status' => 400, 'data' => [], 'error' => 'Не задан VOXIMPLANT_API_KEY или сервисный ключ (VOXIMPLANT_KEY_ID + VOXIMPLANT_PRIVATE_KEY)'];
+    }
+
+    $ch = curl_init("{$baseUrl}/" . rawurlencode($method));
+    curl_setopt_array($ch, [
+        CURLOPT_POST => true,
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_TIMEOUT => 10,
+        CURLOPT_CONNECTTIMEOUT => 5,
+        CURLOPT_IPRESOLVE => CURL_IPRESOLVE_V4,
+        CURLOPT_HTTPHEADER => $headers,
+        CURLOPT_POSTFIELDS => http_build_query($params),
+    ]);
+    $raw = @curl_exec($ch);
+    $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    $curlErr = curl_error($ch);
+    unset($ch);
+
+    if ($raw === false) {
+        return ['ok' => false, 'status' => 502, 'data' => [], 'error' => 'Ошибка соединения с Voximplant API: ' . $curlErr];
+    }
+
+    $decoded = json_decode((string)$raw, true);
+    if (!is_array($decoded)) {
+        return ['ok' => false, 'status' => $httpCode ?: 502, 'data' => [], 'error' => "Некорректный ответ Voximplant API (HTTP {$httpCode})"];
+    }
+
+    if (!empty($decoded['error'])) {
+        $errMsg = is_array($decoded['error'])
+            ? (string)($decoded['error']['msg'] ?? json_encode($decoded['error'], JSON_UNESCAPED_UNICODE))
+            : (string)$decoded['error'];
+        return ['ok' => false, 'status' => $httpCode ?: 400, 'data' => $decoded, 'error' => $errMsg];
+    }
+
+    return ['ok' => ($httpCode >= 200 && $httpCode < 300), 'status' => $httpCode, 'data' => $decoded, 'error' => null];
 }
 
 require_once __DIR__ . '/billing_helpers.php';

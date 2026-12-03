@@ -17,7 +17,7 @@ import {
 } from '@solar-icons/react/bold-duotone';
 import { CallLog, AgentConfig, TelegramSettings, WebhookSettings, VoiceId } from '../../types';
 import { VoiceSimulator } from '../../lib/speechSynth';
-import { sendTestTelegramCard } from '../../lib/vapiService';
+import { sendTestTelegramCard } from '../../lib/voiceEngineService';
 import { YclientsService } from '../../lib/yclientsService';
 import { FieldLabel } from './FieldHelp';
 

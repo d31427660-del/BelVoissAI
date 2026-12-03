@@ -4,7 +4,7 @@ declare(strict_types=1);
 /**
  * Общие серверные функции проверки свободных окон и записи в YCLIENTS / Google Calendar.
  * Используются как при проверке из #admin (/api/calendar), так и прямо во время живого
- * телефонного разговора через вебхук tool-calls Vapi (/api/vapi-webhook).
+ * телефонного разговора через голосовой вебхук (/api/voice-webhook).
  */
 
 function voxi_calendar_http_json(string $url, string $method = 'GET', array $headers = [], ?array $payload = null): array

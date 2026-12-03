@@ -11,7 +11,7 @@ import {
   AltArrowDownIcon as ChevronDown
 } from '@solar-icons/react/bold-duotone';
 import { AgentConfig, SipSettings, UserSession } from '../../types';
-import { testSipNode, testFallbackPhone } from '../../lib/vapiService';
+import { testSipNode, testFallbackPhone } from '../../lib/voiceEngineService';
 import { CopyButton } from '@/components/motion';
 import { ispUpdateNumberRentalMode } from '../../lib/ispDbClient';
 import { FieldLabel } from './FieldHelp';
@@ -201,11 +201,11 @@ export const PhoneTab: React.FC<PhoneTabProps> = ({
                 localSip.byoSipMode ? 'bg-[#6BFF91] text-black' : 'bg-[#D8E738] text-black'
               }`}
             >
-              {localSip.byoSipMode ? 'Свой SIP · 0 BYN/мес' : 'Переадресация А1 ВАТС · 0 BYN/мес'}
+              {localSip.byoSipMode ? 'Внутренний SIP ВАТС · 0 BYN/мес' : 'Переадресация на ваш SIP-номер · 0 BYN/мес'}
             </span>
           </div>
           <p className="text-[13px] text-[#525252] mt-1">
-            Выберите способ приёма входящих звонков (А1, МТС, Белтелеком) и номер для перевода на менеджера.
+            Подключение через внутреннюю SIP-линию Виртуальной АТС (А1, МТС, Unitalk, Битрикс24) и номер для перевода на менеджера.
           </p>
         </div>
 
@@ -252,7 +252,7 @@ export const PhoneTab: React.FC<PhoneTabProps> = ({
               Входящая телефонная линия
             </h2>
             <p className="text-[12px] text-[#737373]">
-              Готовый шлюз А1 ВАТС через простую переадресацию или прямая SIP-линия
+              Внутренний добавочный Виртуальной АТС клиента (Схема 1 — без оплаты за переадресацию)
             </p>
           </div>
         </div>
@@ -260,35 +260,6 @@ export const PhoneTab: React.FC<PhoneTabProps> = ({
         {/* Mode Switcher */}
         <fieldset className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
           <legend className="visually-hidden">Режим телефонной линии</legend>
-
-          <label
-            className={`p-4 sm:p-5 rounded-[18px] text-left transition-colors border cursor-pointer select-none ${
-              !localSip.byoSipMode
-                ? 'bg-[#0A0A0A] text-white border-black'
-                : 'bg-[#F5F5F5] text-black border-black/[0.08] hover:bg-[#EBEBEB]'
-            }`}
-          >
-            <input
-              type="radio"
-              name="sipRentalMode"
-              checked={!localSip.byoSipMode}
-              onChange={() => void handleSelectRentalMode(false)}
-              className="visually-hidden"
-            />
-            <div className="flex items-center justify-between mb-1.5 gap-2">
-              <span className="font-display text-[14.5px] font-bold">Переадресация на шлюз Voxi (А1 ВАТС)</span>
-              <span
-                className={`text-[10.5px] px-2.5 py-0.5 rounded-full font-mono font-bold whitespace-nowrap shrink-0 ${
-                  !localSip.byoSipMode ? 'bg-[#D8E738] text-black' : 'bg-white text-black border border-black/[0.08]'
-                }`}
-              >
-                0 BYN/мес
-              </span>
-            </div>
-            <p className={`text-[12px] leading-relaxed ${!localSip.byoSipMode ? 'text-white/70' : 'text-[#525252]'}`}>
-              Не нужно оформлять SIP у оператора. Включите переадресацию за 10 секунд по USSD-коду.
-            </p>
-          </label>
 
           <label
             className={`p-4 sm:p-5 rounded-[18px] text-left transition-colors border cursor-pointer select-none ${
@@ -305,17 +276,46 @@ export const PhoneTab: React.FC<PhoneTabProps> = ({
               className="visually-hidden"
             />
             <div className="flex items-center justify-between mb-1.5 gap-2">
-              <span className="font-display text-[14.5px] font-bold">Свой SIP-номер</span>
+              <span className="font-display text-[14.5px] font-bold">Виртуальная АТС клиента (SIP)</span>
               <span
                 className={`text-[10.5px] px-2.5 py-0.5 rounded-full font-mono font-bold whitespace-nowrap shrink-0 ${
                   localSip.byoSipMode ? 'bg-[#6BFF91] text-black' : 'bg-white text-black border border-black/[0.08]'
                 }`}
               >
-                0 BYN/мес
+                0 BYN за вызов
               </span>
             </div>
             <p className={`text-[12px] leading-relaxed ${localSip.byoSipMode ? 'text-white/70' : 'text-[#525252]'}`}>
-              Для компаний с Виртуальной АТС А1, МТС или Белтелеком — оплата только за минуты.
+              Внутренний добавочный номер ВАТС А1, МТС, Unitalk или Битрикс24 — звонок идёт по интернету без доплат оператору.
+            </p>
+          </label>
+
+          <label
+            className={`p-4 sm:p-5 rounded-[18px] text-left transition-colors border cursor-pointer select-none ${
+              !localSip.byoSipMode
+                ? 'bg-[#0A0A0A] text-white border-black'
+                : 'bg-[#F5F5F5] text-black border-black/[0.08] hover:bg-[#EBEBEB]'
+            }`}
+          >
+            <input
+              type="radio"
+              name="sipRentalMode"
+              checked={!localSip.byoSipMode}
+              onChange={() => void handleSelectRentalMode(false)}
+              className="visually-hidden"
+            />
+            <div className="flex items-center justify-between mb-1.5 gap-2">
+              <span className="font-display text-[14.5px] font-bold">Переадресация с городского / SIM на свой SIP</span>
+              <span
+                className={`text-[10.5px] px-2.5 py-0.5 rounded-full font-mono font-bold whitespace-nowrap shrink-0 ${
+                  !localSip.byoSipMode ? 'bg-[#D8E738] text-black' : 'bg-white text-black border border-black/[0.08]'
+                }`}
+              >
+                Для Белтелеком / SIM
+              </span>
+            </div>
+            <p className={`text-[12px] leading-relaxed ${!localSip.byoSipMode ? 'text-white/70' : 'text-[#525252]'}`}>
+              Если основной номер на городском Белтелеком или обычной SIM — переадресация на вашу SIP-линию А1 / МТС / Unitalk.
             </p>
           </label>
         </fieldset>

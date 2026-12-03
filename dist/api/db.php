@@ -37,7 +37,7 @@ function voxi_load_workspace_bundle(PDO $pdo, array $userRow): array
             'knowledgeBase' => (string)($agentRow['knowledge_base'] ?? ''),
             'firstMessage' => (string)($agentRow['first_message'] ?? ''),
             'systemPrompt' => (string)($agentRow['system_prompt'] ?? ''),
-            'vapiAssistantId' => $agentRow['vapi_assistant_id'] ?: ($extra['vapiAssistantId'] ?? null),
+            'sipRegistrationId' => $agentRow['vox_sip_registration_id'] ?: ($extra['sipRegistrationId'] ?? null),
             'isActive' => (bool)$agentRow['is_active'],
             'updatedAt' => (string)$agentRow['updated_at'],
         ]);
@@ -296,7 +296,7 @@ if ($action === 'admin_data') {
 
     $stmtUsers = $pdo->query(
         'SELECT u.*, a.city AS agent_city, a.phone AS agent_phone, a.voice AS agent_voice, a.is_active AS agent_active,
-                a.vapi_assistant_id,
+                a.vox_sip_registration_id,
                 i.sip_provider, i.sip_caller_id, i.sip_server, i.sip_login, i.sip_status, i.sip_json
          FROM users u
          LEFT JOIN assistants a ON a.user_id = u.id
@@ -368,7 +368,7 @@ if ($action === 'admin_data') {
             'assignedDid' => $assignedDid,
             'sipServer' => (string)($u['sip_server'] ?: 'sip.a1.by:5060'),
             'sipLogin' => (string)($u['sip_login'] ?? ''),
-            'vapiAssistantId' => (string)($u['vapi_assistant_id'] ?? ''),
+            'sipRegistrationId' => (string)($u['vox_sip_registration_id'] ?? ''),
             'isActive' => !isset($u['agent_active']) || (bool)$u['agent_active'],
             'createdAt' => !empty($u['created_at']) ? date('d.m.Y', strtotime((string)$u['created_at'])) : date('d.m.Y'),
             'contractNumber' => 'ДГ-' . date('Y') . '/' . substr($uid, 0, 4),
@@ -616,7 +616,7 @@ if ($action === 'admin_update_client_sip') {
     $sipServer = mb_substr(trim((string)($body['sipServer'] ?? 'sip.a1.by:5060')), 0, 191);
     $sipLogin = mb_substr(trim((string)($body['sipLogin'] ?? '')), 0, 191);
     $sipPassword = trim((string)($body['sipPassword'] ?? ''));
-    $vapiAssistantId = mb_substr(trim((string)($body['vapiAssistantId'] ?? '')), 0, 128);
+    $sipRegistrationId = mb_substr(trim((string)($body['sipRegistrationId'] ?? '')), 0, 128);
 
     $stmtInt = $pdo->prepare('SELECT * FROM integrations WHERE user_id = ? LIMIT 1');
     $stmtInt->execute([$targetClientId]);
@@ -665,9 +665,9 @@ if ($action === 'admin_update_client_sip') {
         json_encode($sipJson, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
     ]);
 
-    if ($vapiAssistantId !== '') {
-        $pdo->prepare('UPDATE assistants SET vapi_assistant_id = ?, updated_at = NOW() WHERE user_id = ?')
-            ->execute([$vapiAssistantId, $targetClientId]);
+    if ($sipRegistrationId !== '') {
+        $pdo->prepare('UPDATE assistants SET vox_sip_registration_id = ?, updated_at = NOW() WHERE user_id = ?')
+            ->execute([$sipRegistrationId, $targetClientId]);
     }
 
     voxi_json([
@@ -676,7 +676,7 @@ if ($action === 'admin_update_client_sip') {
         'assignedDid' => $assignedDid,
         'sipServer' => $sipServer,
         'sipLogin' => $sipLogin,
-        'vapiAssistantId' => $vapiAssistantId,
+        'sipRegistrationId' => $sipRegistrationId,
     ]);
 }
 
@@ -1105,7 +1105,7 @@ if ($action === 'admin_save_client_workspace') {
         $kb = (string)($agent['knowledgeBase'] ?? '');
         $firstMsg = (string)($agent['firstMessage'] ?? '');
         $sysPrompt = (string)($agent['systemPrompt'] ?? '');
-        $vapiId = !empty($agent['vapiAssistantId']) ? mb_substr((string)$agent['vapiAssistantId'], 0, 128) : null;
+        $sipRegId = !empty($agent['sipRegistrationId']) ? mb_substr((string)$agent['sipRegistrationId'], 0, 128) : null;
         $isSuspended = ((string)($targetUser['billing_status'] ?? 'active')) === 'suspended';
         $isActive = $isSuspended ? 0 : (!isset($agent['isActive']) || (bool)$agent['isActive'] ? 1 : 0);
         $agent['id'] = $agentId;
@@ -1117,13 +1117,13 @@ if ($action === 'admin_save_client_workspace') {
                    name = ?, niche = ?, voice = ?, speech_rate = ?, formality = ?,
                    company_name = ?, city = ?, address = ?, phone = ?, working_hours = ?,
                    pricing_and_services = ?, knowledge_base = ?, first_message = ?, system_prompt = ?,
-                   config_json = ?, vapi_assistant_id = ?, is_active = ?, updated_at = NOW()
+                   config_json = ?, vox_sip_registration_id = ?, is_active = ?, updated_at = NOW()
                  WHERE user_id = ?'
             )->execute([
                 $name, $niche, $voice, $speechRate, $formality,
                 $companyName, $city, $address, $phone, $workingHours,
                 $pricing, $kb, $firstMsg, $sysPrompt,
-                $configJson, $vapiId, $isActive, $targetClientId,
+                $configJson, $sipRegId, $isActive, $targetClientId,
             ]);
         } else {
             $pdo->prepare(
@@ -1131,13 +1131,13 @@ if ($action === 'admin_save_client_workspace') {
                    id, user_id, name, niche, voice, speech_rate, formality,
                    company_name, city, address, phone, working_hours,
                    pricing_and_services, knowledge_base, first_message, system_prompt,
-                   config_json, vapi_assistant_id, is_active
+                   config_json, vox_sip_registration_id, is_active
                  ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
             )->execute([
                 $agentId, $targetClientId, $name, $niche, $voice, $speechRate, $formality,
                 $companyName, $city, $address, $phone, $workingHours,
                 $pricing, $kb, $firstMsg, $sysPrompt,
-                $configJson, $vapiId, $isActive,
+                $configJson, $sipRegId, $isActive,
             ]);
         }
 
@@ -1378,7 +1378,7 @@ if ($action === 'save_agent') {
     $kb = (string)($agent['knowledgeBase'] ?? '');
     $firstMsg = (string)($agent['firstMessage'] ?? '');
     $sysPrompt = (string)($agent['systemPrompt'] ?? '');
-    $vapiId = !empty($agent['vapiAssistantId']) ? mb_substr((string)$agent['vapiAssistantId'], 0, 128) : null;
+    $sipRegId = !empty($agent['sipRegistrationId']) ? mb_substr((string)$agent['sipRegistrationId'], 0, 128) : null;
     $isSuspended = ((string)($authUser['billing_status'] ?? 'active')) === 'suspended';
     $isActive = $isSuspended ? 0 : (!isset($agent['isActive']) || (bool)$agent['isActive'] ? 1 : 0);
     if ($isSuspended) {
@@ -1405,7 +1405,7 @@ if ($action === 'save_agent') {
                first_message = ?,
                system_prompt = ?,
                config_json = ?,
-               vapi_assistant_id = ?,
+               vox_sip_registration_id = ?,
                is_active = ?,
                updated_at = NOW()
              WHERE user_id = ?'
@@ -1414,7 +1414,7 @@ if ($action === 'save_agent') {
             $name, $niche, $voice, $speechRate, $formality,
             $companyName, $city, $address, $phone, $workingHours,
             $pricing, $kb, $firstMsg, $sysPrompt,
-            $configJson, $vapiId, $isActive,
+            $configJson, $sipRegId, $isActive,
             $userId,
         ]);
     } else {
@@ -1423,14 +1423,14 @@ if ($action === 'save_agent') {
                id, user_id, name, niche, voice, speech_rate, formality,
                company_name, city, address, phone, working_hours,
                pricing_and_services, knowledge_base, first_message, system_prompt,
-               config_json, vapi_assistant_id, is_active
+               config_json, vox_sip_registration_id, is_active
              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
         );
         $stmt->execute([
             $agentId, $userId, $name, $niche, $voice, $speechRate, $formality,
             $companyName, $city, $address, $phone, $workingHours,
             $pricing, $kb, $firstMsg, $sysPrompt,
-            $configJson, $vapiId, $isActive,
+            $configJson, $sipRegId, $isActive,
         ]);
     }
 
@@ -1557,7 +1557,7 @@ if ($action === 'record_call') {
     $transcriptJson = json_encode($log['transcript'] ?? [], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 
     // Браузерный эндпоинт record_call сохраняет только тестовые/демо журналы звонков.
-    // Реальное списание боевых минут выполняется исключительно серверным vapi-webhook.php.
+    // Реальное списание боевых минут выполняется исключительно серверным voice-webhook.php.
     $usedMinutes = 0.0;
     $costByn = 0.0;
 

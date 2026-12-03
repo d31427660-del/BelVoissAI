@@ -25,7 +25,7 @@ export interface PlatformClient {
   assignedDid?: string;
   sipServer?: string;
   sipLogin?: string;
-  vapiAssistantId?: string;
+  sipRegistrationId?: string;
   isActive: boolean;
   createdAt: string;
   contractNumber: string;

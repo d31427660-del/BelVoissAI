@@ -234,49 +234,17 @@ if ($action === 'test_fallback') {
     }
 
     $e164 = '+' . $digits;
-    $vapiKey = trim((string)($body['vapiApiKey'] ?? ($VOXI_CONFIG['vapi_api_key'] ?? '')));
-    $assistantId = trim((string)($body['assistantId'] ?? ''));
-    $synced = false;
-
-    if ($vapiKey !== '' && $assistantId !== '' && !str_starts_with($assistantId, 'asst_mock_')) {
-        $ch = curl_init('https://api.vapi.ai/assistant/' . rawurlencode($assistantId));
-        curl_setopt_array($ch, [
-            CURLOPT_CUSTOMREQUEST => 'PATCH',
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_TIMEOUT => 6,
-            CURLOPT_HTTPHEADER => [
-                "Authorization: Bearer {$vapiKey}",
-                'Content-Type: application/json',
-            ],
-            CURLOPT_POSTFIELDS => json_encode(['forwardingPhoneNumber' => $e164]),
-        ]);
-        $resp = curl_exec($ch);
-        $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        unset($ch);
-        if ($resp !== false && $code >= 200 && $code < 300) {
-            $synced = true;
-        }
-    }
-
     voxi_json([
         'ok' => true,
         'e164' => $e164,
-        'syncedWithVapi' => $synced,
-        'message' => $synced
-            ? "✓ Номер {$fallbackPhoneRaw} проверен и прописан в голосовом шлюзе Vapi (forwardingPhoneNumber: {$e164})."
-            : "✓ Номер {$fallbackPhoneRaw} ({$e164}) прошёл проверку формата E.164 РБ и сохранён для переадресации.",
+        'message' => "✓ Номер {$fallbackPhoneRaw} ({$e164}) прошёл проверку формата E.164 РБ и активен для SIP-перевода на менеджера.",
     ]);
 }
 
-// --- 4. Промышленная синхронизация ИИ-ассистента и BYO-SIP транка с Vapi.ai ---
+// --- 4. Привязка и синхронизация внутренней SIP-линии ВАТС клиента (Схема 1) с Voximplant.ru + Yandex Realtime API ---
 if ($action === 'sync_assistant') {
     if (!$isAdmin) {
-        voxi_json(['ok' => false, 'error' => 'Публикация конфигурации на линию доступна только администратору платформы'], 403);
-    }
-
-    $vapiKey = trim((string)($body['apiKey'] ?? ''));
-    if ($vapiKey === '') {
-        $vapiKey = trim((string)($VOXI_CONFIG['vapi_api_key'] ?? ''));
+        voxi_json(['ok' => false, 'error' => 'Подключение и синхронизация SIP-линии доступны только администратору платформы'], 403);
     }
 
     $config = isset($body['config']) && is_array($body['config']) ? $body['config'] : [];
@@ -286,288 +254,120 @@ if ($action === 'sync_assistant') {
         voxi_json(['ok' => false, 'error' => 'Не передана конфигурация ассистента'], 400);
     }
 
-    if ($vapiKey === '') {
-        voxi_json([
-            'ok' => false,
-            'configured' => false,
-            'error' => 'На сервере не задан VAPI_API_KEY (в .env). Добавьте ключ Vapi.ai для публикации голосового ассистента на телефонную линию.',
-        ], 400);
-    }
-
-    $voice = strtolower((string)($config['voice'] ?? 'anna'));
-    // Многоязычные быстрые голоса ElevenLabs Flash v2.5 (русская речь без акцента, ~75 мс синтез)
-    $voiceId = in_array($voice, ['maxim', 'dmitry'], true)
-        ? 'onwK4e9ZLuTAKqWW03F9' // Daniel (глубокий естественный мужской голос на Flash v2.5 RU)
-        : 'Xb7hH8MSUJpSbSDYk0k2'; // Alice (тёплый чёткий женский голос администратора на Flash v2.5 RU)
-
     $siteUrl = voxi_public_site_base_url();
-    $webhookUrl = "{$siteUrl}/api/vapi-webhook";
-    $webhookSecret = trim((string)($VOXI_CONFIG['vapi_webhook_secret'] ?? ''));
-
-    $targetPhoneRaw = (string)($sip['transferPhone'] ?? $sip['fallbackPhone'] ?? $config['phone'] ?? '');
-    $fallbackDigits = preg_replace('/\D+/', '', $targetPhoneRaw) ?? '';
-    $forwardingNumber = (strlen($fallbackDigits) === 12 && str_starts_with($fallbackDigits, '375'))
-        ? '+' . $fallbackDigits
-        : null;
-
+    $webhookUrl = "{$siteUrl}/api/voice-webhook";
     $userId = trim((string)($body['userId'] ?? ($authUser['id'] ?? '')));
 
-    // Инструменты реального времени во время телефонного разговора (YCLIENTS / Google Calendar + перевод вызова)
-    $serverInfo = ['url' => $webhookUrl];
-    if ($webhookSecret !== '') {
-        $serverInfo['secret'] = $webhookSecret;
-    }
+    $sipHostRaw = trim((string)($sip['sipServer'] ?? ''));
+    $sipLogin = trim((string)($sip['sipLogin'] ?? ''));
+    $sipPassword = trim((string)($sip['sipPassword'] ?? ''));
 
-    $tools = [
-        [
-            'type' => 'function',
-            'async' => false,
-            'server' => $serverInfo,
-            'messages' => [
-                [
-                    'type' => 'request-start',
-                    'content' => 'Секунду, проверю свободные окошки в расписании...',
-                ],
-            ],
-            'function' => [
-                'name' => 'check_available_slots',
-                'description' => 'Проверяет реальные свободные окна для записи клиента на выбранную дату (например, сегодня, завтра, послезавтра или YYYY-MM-DD). Всегда вызывай перед подтверждением времени.',
-                'parameters' => [
-                    'type' => 'object',
-                    'properties' => [
-                        'date' => [
-                            'type' => 'string',
-                            'description' => 'Желаемая дата в формате YYYY-MM-DD либо слово "сегодня" / "завтра"',
-                        ],
-                        'service' => [
-                            'type' => 'string',
-                            'description' => 'Название услуги, которая интересует клиента',
-                        ],
-                    ],
-                    'required' => ['date'],
-                ],
-            ],
-        ],
-        [
-            'type' => 'function',
-            'async' => false,
-            'server' => $serverInfo,
-            'messages' => [
-                [
-                    'type' => 'request-start',
-                    'content' => 'Записываю вас в расписание, буквально секунду...',
-                ],
-            ],
-            'function' => [
-                'name' => 'book_appointment',
-                'description' => 'Создаёт реальную запись клиента в расписании (YCLIENTS / Google Calendar) после того, как клиент подтвердил дату, время и назвал своё имя.',
-                'parameters' => [
-                    'type' => 'object',
-                    'properties' => [
-                        'date' => ['type' => 'string', 'description' => 'Дата записи YYYY-MM-DD или "завтра"'],
-                        'time' => ['type' => 'string', 'description' => 'Выбранное время ЧЧ:ММ, например 15:00'],
-                        'clientName' => ['type' => 'string', 'description' => 'Имя звонящего клиента'],
-                        'clientPhone' => ['type' => 'string', 'description' => 'Контактный телефон клиента (+375...)'],
-                        'service' => ['type' => 'string', 'description' => 'Выбранная услуга из прайса'],
-                    ],
-                    'required' => ['date', 'time', 'clientName'],
-                ],
-            ],
-        ],
-    ];
-
-    if ($forwardingNumber !== null) {
-        $tools[] = [
-            'type' => 'transferCall',
-            'destinations' => [
-                [
-                    'type' => 'number',
-                    'number' => $forwardingNumber,
-                    'message' => 'Соединяю вас со специалистом компании, пожалуйста, оставайтесь на линии.',
-                ],
-            ],
-        ];
-    }
-
-    $vapiPayload = [
-        'name' => mb_substr((string)($config['name'] ?? 'Voxi AI Assistant'), 0, 40),
-        'firstMessage' => (string)($config['firstMessage'] ?? 'Здравствуйте! Чем могу вам помочь?'),
-        'endCallMessage' => 'Время автоматической консультации подошло к концу. Я уже передала ваш контакт администратору компании — мы перезвоним вам в ближайшие минуты. Всего доброго!',
-        'maxDurationSeconds' => defined('VOXI_MAX_CALL_DURATION_SEC') ? VOXI_MAX_CALL_DURATION_SEC : 300, // Потолок 5 минут на разговор (достаточно для клиник и автошкол + защита от зависших линий)
-        'silenceTimeoutSeconds' => 20,
-        'artifactPlan' => [
-            'recordingEnabled' => false,
-            'videoRecordingEnabled' => false,
-        ],
-        'backgroundSound' => 'office',
-        'backchannelingEnabled' => true,
-        'backgroundDenoisingEnabled' => true,
-        'startSpeakingPlan' => [
-            'waitSeconds' => 0.4,
-            'smartEndpointingEnabled' => true,
-        ],
-        'stopSpeakingPlan' => [
-            'numWords' => 2,
-            'voiceSeconds' => 0.2,
-            'backoffSeconds' => 1.0,
-        ],
-        'transcriber' => [
-            'provider' => 'deepgram',
-            'model' => 'nova-2',
-            'language' => 'ru',
-            'smartFormat' => true,
-        ],
-        'model' => [
-            'provider' => 'openai',
-            'model' => 'gpt-4o-mini',
-            'temperature' => 0.3,
-            'fallbackModels' => ['gpt-4o'],
-            'tools' => $tools,
-            'messages' => [
-                [
-                    'role' => 'system',
-                    'content' => (string)($config['systemPrompt'] ?? ''),
-                ],
-            ],
-        ],
-        'voice' => [
-            'provider' => '11labs',
-            'voiceId' => $voiceId,
-            'model' => 'eleven_flash_v2_5',
-            'language' => 'ru',
-            'stability' => 0.55,
-            'similarityBoost' => 0.78,
-            'fallbackPlan' => [
-                'voices' => [
-                    [
-                        'provider' => 'cartesia',
-                        'voiceId' => '79a125e8-cd45-4c13-8a67-188112f4dd22',
-                    ],
-                ],
-            ],
-        ],
-        'serverUrl' => $webhookUrl,
-        'serverMessages' => ['status-update', 'tool-calls', 'end-of-call-report'],
-        'metadata' => [
-            'userId' => $userId,
-            'companyName' => (string)($config['companyName'] ?? ''),
-            'niche' => (string)($config['niche'] ?? 'auto_service'),
-        ],
-    ];
-
-    if ($webhookSecret !== '') {
-        $vapiPayload['serverUrlSecret'] = $webhookSecret;
-    }
-    if ($forwardingNumber !== null) {
-        $vapiPayload['forwardingPhoneNumber'] = $forwardingNumber;
-    }
-
-    $existingId = trim((string)($config['vapiAssistantId'] ?? ''));
-    $isUpdate = $existingId !== '' && !str_starts_with($existingId, 'asst_mock_');
-
-    $url = $isUpdate
-        ? 'https://api.vapi.ai/assistant/' . rawurlencode($existingId)
-        : 'https://api.vapi.ai/assistant';
-
-    $ch = curl_init($url);
-    curl_setopt_array($ch, [
-        CURLOPT_CUSTOMREQUEST => $isUpdate ? 'PATCH' : 'POST',
-        CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_TIMEOUT => 12,
-        CURLOPT_CONNECTTIMEOUT => 5,
-        CURLOPT_IPRESOLVE => CURL_IPRESOLVE_V4,
-        CURLOPT_HTTPHEADER => [
-            "Authorization: Bearer {$vapiKey}",
-            'Content-Type: application/json',
-            'Accept: application/json',
-        ],
-        CURLOPT_POSTFIELDS => json_encode($vapiPayload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
-    ]);
-    $raw = curl_exec($ch);
-    $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
-    $curlErr = curl_error($ch);
-    unset($ch);
-
-    if ($raw === false) {
-        voxi_json(['ok' => false, 'error' => 'Ошибка соединения с Vapi.ai: ' . $curlErr], 502);
-    }
-
-    $decoded = json_decode((string)$raw, true);
-    if ($httpCode >= 200 && $httpCode < 300 && !empty($decoded['id'])) {
-        $newAssistantId = (string)$decoded['id'];
-        if ($pdo instanceof PDO && $userId !== '') {
-            try {
-                $stmt = $pdo->prepare('UPDATE assistants SET vapi_assistant_id = ?, updated_at = NOW() WHERE user_id = ?');
-                $stmt->execute([$newAssistantId, $userId]);
-            } catch (Throwable) {
-                // ignore
+    // Подтягиваем ранее сохранённый пароль из БД, если поле пароля не менялось в форме
+    if ($sipPassword === '' && $pdo instanceof PDO && $userId !== '') {
+        try {
+            $stmtOld = $pdo->prepare('SELECT sip_json FROM integrations WHERE user_id = ? LIMIT 1');
+            $stmtOld->execute([$userId]);
+            $oldRow = $stmtOld->fetch();
+            if (is_array($oldRow) && !empty($oldRow['sip_json'])) {
+                $oldSip = json_decode((string)$oldRow['sip_json'], true);
+                if (is_array($oldSip) && !empty($oldSip['sipPassword'])) {
+                    $sipPassword = trim((string)$oldSip['sipPassword']);
+                }
             }
+        } catch (Throwable) {
+            // ignore
         }
-
-        // Если переданы реквизиты исходящего BYO-SIP транка — регистрируем credential в Vapi
-        $sipTrunkSynced = false;
-        $sipHostRaw = trim((string)($sip['sipServer'] ?? ''));
-        $sipLogin = trim((string)($sip['sipLogin'] ?? ''));
-        $sipPassword = trim((string)($sip['sipPassword'] ?? ''));
-        if ($sipHostRaw !== '' && $sipLogin !== '' && $sipPassword !== '') {
-            $gwHost = explode(':', preg_replace('/^sips?:\/\//i', '', $sipHostRaw) ?? $sipHostRaw)[0];
-            $credPayload = [
-                'provider' => 'byo-sip-trunk',
-                'name' => mb_substr('Voxi-' . ($config['companyName'] ?? $userId), 0, 38),
-                'gateways' => [
-                    [
-                        'ip' => $gwHost,
-                        'inboundEnabled' => false,
-                        'outboundEnabled' => true,
-                    ],
-                ],
-                'outboundLeadingPlusEnabled' => true,
-                'outboundAuthenticationPlan' => [
-                    'authUsername' => $sipLogin,
-                    'authPassword' => $sipPassword,
-                ],
-            ];
-            $chCred = curl_init('https://api.vapi.ai/credential');
-            curl_setopt_array($chCred, [
-                CURLOPT_POST => true,
-                CURLOPT_RETURNTRANSFER => true,
-                CURLOPT_TIMEOUT => 7,
-                CURLOPT_HTTPHEADER => [
-                    "Authorization: Bearer {$vapiKey}",
-                    'Content-Type: application/json',
-                ],
-                CURLOPT_POSTFIELDS => json_encode($credPayload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
-            ]);
-            $credRaw = @curl_exec($chCred);
-            $credCode = (int)curl_getinfo($chCred, CURLINFO_HTTP_CODE);
-            unset($chCred);
-            $sipTrunkSynced = ($credRaw !== false && $credCode >= 200 && $credCode < 300);
-        }
-
-        voxi_json([
-            'ok' => true,
-            'success' => true,
-            'assistantId' => $newAssistantId,
-            'sipTrunkSynced' => $sipTrunkSynced,
-            'webhookUrl' => $webhookUrl,
-            'message' => "✓ Ассистент опубликован в Vapi.ai (ID: {$newAssistantId}, голос ElevenLabs Flash v2.5 RU, лимит 3.5 мин, живая запись в календарь активна).",
-        ]);
     }
 
-    $errMsg = (string)($decoded['message'] ?? $decoded['error'] ?? "HTTP {$httpCode}");
-    if ($httpCode === 401 || $httpCode === 403) {
+    if (!voxi_voximplant_is_configured($VOXI_CONFIG)) {
         voxi_json([
             'ok' => false,
             'success' => false,
             'configured' => false,
-            'error' => "Шлюз Vapi.ai не авторизован ({$errMsg}). Проверьте приватный VAPI_API_KEY в .env.",
-        ], 200);
+            'error' => 'В .env не заданы VOXIMPLANT_ACCOUNT_ID и ключ API (VOXIMPLANT_API_KEY или сервисный ключ). Сценарий сохранён в MySQL — добавьте ключи Voximplant.ru для вывода на телефонную линию.',
+        ], 400);
     }
+
+    if ($sipHostRaw === '' || $sipLogin === '' || $sipPassword === '') {
+        voxi_json([
+            'ok' => false,
+            'success' => false,
+            'error' => 'Укажите SIP-сервер, SIP-логин и пароль внутреннего номера ВАТС клиента (Схема 1 — А1, МТС, Unitalk, Битрикс24).',
+        ], 400);
+    }
+
+    $sipProxy = preg_replace('/^sips?:\/\//i', '', $sipHostRaw) ?? $sipHostRaw;
+    $sipProxy = trim($sipProxy, '/');
+    $existingRegId = preg_replace('/\D+/', '', trim((string)($config['sipRegistrationId'] ?? ''))) ?? '';
+    $appId = trim((string)($VOXI_CONFIG['voximplant_application_id'] ?? ''));
+    $ruleId = trim((string)($VOXI_CONFIG['voximplant_rule_id'] ?? ''));
+
+    if ($existingRegId !== '') {
+        $updParams = [
+            'sip_registration_id' => $existingRegId,
+            'sip_username' => $sipLogin,
+            'proxy' => $sipProxy,
+            'password' => $sipPassword,
+        ];
+        if ($appId !== '') {
+            $updParams['application_id'] = $appId;
+        }
+        if ($ruleId !== '') {
+            $updParams['rule_id'] = $ruleId;
+        }
+        $voxRes = voxi_voximplant_api_request($VOXI_CONFIG, 'UpdateSipRegistration', $updParams);
+        $finalRegId = $existingRegId;
+    } else {
+        $createParams = [
+            'sip_username' => $sipLogin,
+            'proxy' => $sipProxy,
+            'password' => $sipPassword,
+        ];
+        $voxRes = voxi_voximplant_api_request($VOXI_CONFIG, 'CreateSipRegistration', $createParams);
+        $finalRegId = (string)($voxRes['data']['sip_registration_id'] ?? '');
+
+        if ($voxRes['ok'] && $finalRegId !== '' && $appId !== '') {
+            $bindParams = [
+                'sip_registration_id' => $finalRegId,
+                'application_id' => $appId,
+                'bind' => 'true',
+            ];
+            if ($ruleId !== '') {
+                $bindParams['rule_id'] = $ruleId;
+            }
+            voxi_voximplant_api_request($VOXI_CONFIG, 'BindSipRegistration', $bindParams);
+        }
+    }
+
+    if (!$voxRes['ok'] || $finalRegId === '') {
+        voxi_json([
+            'ok' => false,
+            'success' => false,
+            'error' => 'Ошибка регистрации SIP-линии в Voximplant.ru: ' . ($voxRes['error'] ?? 'неизвестная ошибка'),
+        ], 502);
+    }
+
+    if ($pdo instanceof PDO && $userId !== '') {
+        try {
+            $pdo->prepare('UPDATE assistants SET vox_sip_registration_id = ?, updated_at = NOW() WHERE user_id = ?')
+                ->execute([$finalRegId, $userId]);
+            $pdo->prepare("UPDATE integrations SET sip_status = 'connected', updated_at = NOW() WHERE user_id = ?")
+                ->execute([$userId]);
+        } catch (Throwable) {
+            // ignore
+        }
+    }
+
+    $voice = strtolower((string)($config['voice'] ?? 'anna'));
+    $ycVoiceLabel = in_array($voice, ['maxim', 'dmitry'], true) ? 'Кирилл (LiveTTS RU)' : 'Марина (LiveTTS RU)';
+
     voxi_json([
-        'ok' => false,
-        'success' => false,
-        'error' => "Ошибка Vapi API: {$errMsg}",
-    ], 502);
+        'ok' => true,
+        'success' => true,
+        'sipRegistrationId' => $finalRegId,
+        'webhookUrl' => $webhookUrl,
+        'message' => "✓ Внутренняя SIP-линия ВАТС подключена в Voximplant.ru (Reg ID: {$finalRegId}) и связана с Yandex Realtime API ({$ycVoiceLabel}, потолок 5 мин).",
+    ]);
 }
 
 voxi_json(['ok' => false, 'error' => 'Unknown telephony action'], 400);

@@ -22,7 +22,7 @@ flowchart TB
         API_AUTH["/api/db?action=...\n(Регистрация, вход, сессии, настройки, звонки)"]
         API_PAY["/api/bepaid-checkout & /api/bepaid-webhook\n(Платежи картами РБ, ЕРИП, сверка с заказами)"]
         API_VOICE["/api/tts & /api/chat\n(Yandex SpeechKit v1 + YandexGPT Lite)"]
-        API_VAPI["/api/telephony & /api/vapi-webhook\n(End-of-Call отчеты, списание баланса минут)"]
+        API_TEL["/api/telephony & /api/voice-webhook\n(SIP-привязка ВАТС, довызовный фильтр, списание минут)"]
         API_NOTIF["/api/dispatch-webhook & /api/calendar\n(YCLIENTS / Google Calendar, CRM-лиды)"]
     end
 
@@ -35,10 +35,10 @@ flowchart TB
         T_CONF[("assistants & integrations\n(промты, SIP, Telegram, CRM)")]
     end
 
-    subgraph ExternalServices["Внешние провайдеры и телефония"]
+    subgraph ExternalServices["Внешние провайдеры (РБ и белый список НЦЗПД — РФ)"]
         BEPAID["Шлюз bePaid.by\n(Интернет-эквайринг + ЕРИП)"]
-        YANDEX["Yandex Cloud\n(SpeechKit TTS + YandexGPT Lite)"]
-        VAPI_SVC["Vapi.ai Voice Engine\n(SIP Trunking МТС / А1 / Белтелеком)"]
+        YANDEX["Yandex AI Studio\n(Realtime API Speech-to-Speech + SpeechKit)"]
+        VOX_SVC["Voximplant.ru SIP Engine\n(Внутренний SIP ВАТС А1 / МТС / Unitalk)"]
         CRM_SVC["CRM клиентов\n(Битрикс24 / amoCRM / Telegram Bot)"]
     end
 
@@ -48,7 +48,7 @@ flowchart TB
     BOOT --> API_AUTH
     BOOT --> API_PAY
     BOOT --> API_VOICE
-    BOOT --> API_VAPI
+    BOOT --> API_TEL
     BOOT --> API_NOTIF
 
     API_AUTH <--> T_USERS
@@ -58,8 +58,9 @@ flowchart TB
     API_PAY <--> T_TX
     API_PAY <--> BEPAID
     API_VOICE <--> YANDEX
-    API_VAPI <--> T_CALLS
-    API_VAPI <--> VAPI_SVC
+    API_TEL <--> T_CALLS
+    API_TEL <--> VOX_SVC
+    VOX_SVC <--> YANDEX
     API_NOTIF --> CRM_SVC
 ```
 
@@ -90,9 +91,10 @@ flowchart TB
    - Вебхук проверяет HTTP Basic Auth шлюза, статус `successful`, тип транзакции `payment`/`capture`.
    - Количество минут начисляется строго из серверного заказа, сверяется сумма в копейках и валюта (`BYN`).
    - Идемпотентность гарантируется блокировкой `SELECT ... FOR UPDATE` и уникальным индексом `external_uid`.
-6. **Защита телефонного вебхука (Vapi.ai)**:
-   - Обязательная криптографическая проверка секретного ключа `VAPI_WEBHOOK_SECRET` через `hash_equals()`.
+6. **Защита телефонного вебхука (Voximplant.ru -> hoster.by)**:
+   - Обязательная криптографическая проверка секретного ключа `VOXI_VOICE_WEBHOOK_SECRET` через `hash_equals()`.
    - Запросы без корректного секрета немедленно отклоняются кодом 401.
+   - Обработка речи выполняется строго в юрисдикциях с надлежащим уровнем защиты ПДн (Приказ НЦЗПД РБ № 14: РБ `hoster.by` + РФ `Voximplant.ru` и `Yandex AI Studio Realtime API`, без серверов в США).
 
 ---
 
@@ -113,8 +115,8 @@ flowchart TB
 │   │   ├── db.php              # REST-эндпоинты (аутентификация, профиль, звонки, админка)
 │   │   ├── bepaid-checkout.php # Создание защищенного заказа и редирект в bePaid
 │   │   ├── bepaid-webhook.php  # Обработка уведомлений bePaid (карты РБ, ЕРИП, возвраты)
-│   │   ├── telephony.php       # WebRTC-симулятор звонка для тестов из браузера
-│   │   ├── vapi-webhook.php    # Прием End-of-Call отчетов Vapi и списание минут
+│   │   ├── telephony.php       # Привязка внутренних SIP-линий ВАТС в Voximplant.ru
+│   │   ├── voice-webhook.php   # Довызовный фильтр, слоты YCLIENTS и списание минут
 │   │   ├── tts.php             # Прокси-синтез Yandex SpeechKit TTS v1 с кешированием
 │   │   ├── chat.php            # Генерация промтов и реплик через YandexGPT Lite
 │   │   ├── calendar.php        # Интеграция с YCLIENTS и Google Calendar
@@ -135,7 +137,7 @@ flowchart TB
 │   │   ├── calendarSlotService.ts # Логика проверки свободных слотов онлайн-записи
 │   │   ├── callerNotificationService.ts # Отправка SMS / Viber визиток клиенту
 │   │   ├── speechSynth.ts      # Синтез и воспроизведение аудио
-│   │   └── vapiService.ts      # Генерация системных промтов ассистента
+│   │   └── voiceEngineService.ts # Генерация системных промтов и синхронизация SIP-линий
 │   └── components/
 │       ├── Navbar.tsx          # Шапка лендинга с навигацией и кнопкой входа
 │       ├── Footer.tsx          # Футер с реквизитами ИП в Минске и правовыми ссылками
@@ -243,9 +245,12 @@ YANDEX_FOLDER_ID=b1g_folder_id_here
 # Мастер-панель администратора
 ADMIN_MASTER_PIN=SecretAdminPin9876!
 
-# Телефония Vapi.ai
-VAPI_API_KEY=vapi_private_key_here
-VAPI_WEBHOOK_SECRET=vapi_strong_webhook_secret_here
+# Облачный SIP-шлюз Voximplant.ru + защита /api/voice-webhook
+VOXIMPLANT_ACCOUNT_ID=1234567
+VOXIMPLANT_APPLICATION_ID=7654321
+VOXIMPLANT_RULE_ID=987654
+VOXIMPLANT_API_KEY=voximplant_api_key_here
+VOXI_VOICE_WEBHOOK_SECRET=voxi_strong_webhook_secret_here
 
 # Почта SMTP для сброса паролей
 SMTP_HOST=mail.voxi.by
@@ -274,7 +279,7 @@ mysqldump -u voxi_prod_user -p'StrongPassword_2026_Secure!' voxi_prod_db | gzip 
 
 ### 2. Ротация секретных ключей
 - **Смена ADMIN_MASTER_PIN**: обновляется в файле `.env`. Действующие сессии администратора немедленно инвалидируются.
-- **Смена VAPI_WEBHOOK_SECRET**: обновляется одновременно в настройках ассистента в личном кабинете Vapi.ai и в файле `.env`.
+- **Смена VOXI_VOICE_WEBHOOK_SECRET**: обновляется одновременно в разделе `Secrets` (`voxi_webhook_secret`) в панели Voximplant.ru и в файле `.env`.
 - **Смена пароля БД**: обновляется в ISPmanager и в файле `.env`.
 
 ### 3. Мониторинг работоспособности

@@ -9,7 +9,7 @@ import {
   CloseCircleIcon as X
 } from '@solar-icons/react/bold-duotone';
 import { AgentConfig, VoiceId } from '../../types';
-import { generateSystemPrompt } from '../../lib/vapiService';
+import { generateSystemPrompt } from '../../lib/voiceEngineService';
 import { requestAiPromptImprovement, adaptGreetingForVoice, isMockCompanyOrTest } from '../../lib/botDialogueEngine';
 import { VoiceSimulator } from '../../lib/speechSynth';
 import { FieldLabel, AutoGrowTextarea } from './FieldHelp';

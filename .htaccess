@@ -36,7 +36,7 @@ Options -Indexes
 <IfModule mod_headers.c>
   Header always set Permissions-Policy "microphone=(self), camera=(), geolocation=()"
   Header always set X-Frame-Options "DENY"
-  Header always set Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; media-src 'self' blob: data: https:; connect-src 'self' https://api.vapi.ai wss://*.vapi.ai https://*.bepaid.by; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self' https://checkout.bepaid.by; frame-ancestors 'none'; upgrade-insecure-requests"
+  Header always set Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; media-src 'self' blob: data: https:; connect-src 'self' https://*.bepaid.by; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self' https://checkout.bepaid.by; frame-ancestors 'none'; upgrade-insecure-requests"
   Header always set X-Content-Type-Options "nosniff"
   Header always set Referrer-Policy "strict-origin-when-cross-origin"
   Header always set Strict-Transport-Security "max-age=63072000; includeSubDomains; preload"
@@ -84,13 +84,13 @@ Options -Indexes
 
   # Запросы к API -> dist/api/<file>.php (или api/<file>.php, если в корне)
   RewriteCond %{DOCUMENT_ROOT}/dist/api/$1.php -f
-  RewriteRule ^api/(db|chat|tts|pay|bepaid-checkout|bepaid-webhook|cron-billing|dispatch-webhook|telephony|calendar|vapi-webhook|telegram-webhook)/?$ dist/api/$1.php [QSA,L]
+  RewriteRule ^api/(db|chat|tts|pay|bepaid-checkout|bepaid-webhook|cron-billing|dispatch-webhook|telephony|calendar|voice-webhook|telegram-webhook)/?$ dist/api/$1.php [QSA,L]
 
   RewriteCond %{DOCUMENT_ROOT}/api/$1.php -f
-  RewriteRule ^api/(db|chat|tts|pay|bepaid-checkout|bepaid-webhook|cron-billing|dispatch-webhook|telephony|calendar|vapi-webhook|telegram-webhook)/?$ api/$1.php [QSA,L]
+  RewriteRule ^api/(db|chat|tts|pay|bepaid-checkout|bepaid-webhook|cron-billing|dispatch-webhook|telephony|calendar|voice-webhook|telegram-webhook)/?$ api/$1.php [QSA,L]
 
   # Запрет доступа к служебным файлам исходников (.git, src, public, node_modules, scripts, архивам и секретам)
-  RewriteRule ^(\.git|src|public|node_modules|database|scripts|\.env|\.env\.example|package\.json|package-lock\.json|tsconfig\.json|vite\.config\.ts) - [F,L]
+  RewriteRule ^(\.git|src|public|voximplant|node_modules|database|scripts|\.env|\.env\.example|package\.json|package-lock\.json|tsconfig\.json|vite\.config\.ts) - [F,L]
   RewriteRule \.(zip|tar|gz|sql|bak|log)$ - [NC,F,L]
 
   # Если запрос уже идет к файлу внутри dist/

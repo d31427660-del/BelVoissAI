@@ -35,7 +35,7 @@ import {
 } from '../../lib/ispDbClient';
 import { AgentConfig, CallLog, SipSettings, TelegramSettings, WebhookSettings } from '../../types';
 import { DEFAULT_AGENT_CONFIG, DEFAULT_SIP_SETTINGS, DEFAULT_TELEGRAM_SETTINGS, DEFAULT_WEBHOOK_SETTINGS } from '../../lib/mockData';
-import { generateSystemPrompt, syncWithVapiApi } from '../../lib/vapiService';
+import { generateSystemPrompt, syncVoiceSipLine } from '../../lib/voiceEngineService';
 import { BusinessSpherePicker } from '../BusinessSpherePicker';
 import { resolveNicheForSphereLabel } from '../../lib/belarusSpheres';
 import { SimpleAgentTab } from '../dashboard/SimpleAgentTab';
@@ -90,7 +90,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onExitToLanding }) => {
   const [sipFormServer, setSipFormServer] = useState<string>('sip.a1.by:5060');
   const [sipFormLogin, setSipFormLogin] = useState<string>('');
   const [sipFormPassword, setSipFormPassword] = useState<string>('');
-  const [sipFormVapiId, setSipFormVapiId] = useState<string>('');
+  const [sipFormRegId, setSipFormRegId] = useState<string>('');
 
   // Create Turnkey Client Modal State
   const [isCreateModalOpen, setIsCreateModalOpen] = useState<boolean>(false);
@@ -116,7 +116,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onExitToLanding }) => {
   const [configuringClient, setConfiguringClient] = useState<PlatformClient | null>(null);
   const [configSubTab, setConfigSubTab] = useState<'agent' | 'phone' | 'integrations' | 'tester'>('agent');
   const [isLoadingWorkspace, setIsLoadingWorkspace] = useState<boolean>(false);
-  const [isSyncingVapi, setIsSyncingVapi] = useState<boolean>(false);
+  const [isSyncingSipLine, setIsSyncingSipLine] = useState<boolean>(false);
   const [clientAgent, setClientAgent] = useState<AgentConfig>(DEFAULT_AGENT_CONFIG);
   const [clientSip, setClientSip] = useState<SipSettings>(DEFAULT_SIP_SETTINGS);
   const [clientTg, setClientTg] = useState<TelegramSettings>(DEFAULT_TELEGRAM_SETTINGS);
@@ -358,9 +358,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onExitToLanding }) => {
     showToast('Сценарий и прайс-лист клиента сохранены в MySQL');
   };
 
-  const handlePublishToVapi = async () => {
-    if (!configuringClient || isSyncingVapi) return;
-    setIsSyncingVapi(true);
+  const handlePublishVoiceSipLine = async () => {
+    if (!configuringClient || isSyncingSipLine) return;
+    setIsSyncingSipLine(true);
     try {
       await ispAdminSaveClientWorkspace(adminToken, configuringClient.id, {
         agent: clientAgent,
@@ -368,15 +368,15 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onExitToLanding }) => {
         telegramSettings: clientTg,
         webhookSettings: clientWh,
       });
-      const res = await syncWithVapiApi('', clientAgent, clientSip, {
+      const res = await syncVoiceSipLine(clientAgent, clientSip, {
         adminToken,
         userId: configuringClient.id,
       });
-      if (res.success && res.assistantId) {
-        const nextAgent: AgentConfig = { ...clientAgent, vapiAssistantId: res.assistantId };
+      if (res.success && res.sipRegistrationId) {
+        const nextAgent: AgentConfig = { ...clientAgent, sipRegistrationId: res.sipRegistrationId };
         setClientAgent(nextAgent);
         setConfiguringClient((prev) =>
-          prev ? { ...prev, vapiAssistantId: res.assistantId } : null
+          prev ? { ...prev, sipRegistrationId: res.sipRegistrationId } : null
         );
         await ispAdminSaveClientWorkspace(adminToken, configuringClient.id, { agent: nextAgent }).catch(() => {});
         await loadAdminData();
@@ -385,7 +385,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onExitToLanding }) => {
         showToast(res.message);
       }
     } finally {
-      setIsSyncingVapi(false);
+      setIsSyncingSipLine(false);
     }
   };
 
@@ -410,7 +410,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onExitToLanding }) => {
       sipServer: sipFormServer.trim() || 'sip.a1.by:5060',
       sipLogin: sipFormLogin.trim(),
       sipPassword: sipFormPassword.trim(),
-      vapiAssistantId: sipFormVapiId.trim(),
+      sipRegistrationId: sipFormRegId.trim(),
     });
     if (!ok) {
       showToast('Не удалось сохранить настройки линии А1');
@@ -865,8 +865,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onExitToLanding }) => {
                     Настройка под ключ: {configuringClient.companyName}
                   </h2>
                   <div className="text-xs text-slate-400 font-mono">
-                    УНП {configuringClient.unp || '—'} • {configuringClient.email} • {configuringClient.phone} • Vapi ID:{' '}
-                    <span className="text-emerald-300">{clientAgent.vapiAssistantId || 'ещё не опубликован'}</span>
+                    УНП {configuringClient.unp || '—'} • {configuringClient.email} • {configuringClient.phone} • SIP Reg ID:{' '}
+                    <span className="text-emerald-300">{clientAgent.sipRegistrationId || 'ещё не привязан'}</span>
                   </div>
                 </div>
 
@@ -881,12 +881,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onExitToLanding }) => {
                   </button>
                   <button
                     type="button"
-                    disabled={isSyncingVapi}
-                    onClick={() => void handlePublishToVapi()}
+                    disabled={isSyncingSipLine}
+                    onClick={() => void handlePublishVoiceSipLine()}
                     className="px-5 py-2.5 rounded-full bg-emerald-400 hover:bg-emerald-300 text-black text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                   >
                     <BotIcon size={16} />
-                    <span>{isSyncingVapi ? 'Публикация в Vapi…' : 'Опубликовать на линию Vapi.ai'}</span>
+                    <span>{isSyncingSipLine ? 'Синхронизация SIP…' : 'Подключить SIP-линию (Yandex Realtime)'}</span>
                   </button>
                 </div>
               </div>
@@ -1253,7 +1253,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onExitToLanding }) => {
                                         setSipFormServer(client.sipServer || 'sip.a1.by:5060');
                                         setSipFormLogin(client.sipLogin || '');
                                         setSipFormPassword('');
-                                        setSipFormVapiId(client.vapiAssistantId || '');
+                                        setSipFormRegId(client.sipRegistrationId || '');
                                       }}
                                       className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-blue-300 border border-slate-700 font-medium text-xs transition-colors cursor-pointer"
                                     >
@@ -1504,8 +1504,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onExitToLanding }) => {
                       <li>• Настройка под ключ и ежемесячная абонплата: <strong>0.00 BYN</strong></li>
                       <li>• Единая ставка перехвата: <strong>0.65 BYN / мин</strong> (посекундная тарификация, без НДС)</li>
                       <li>• Защитный порог постоплаты: <strong>100.00 BYN</strong> (авто-пауза + SMS со ссылкой оплаты в 1 клик)</li>
-                      <li>• Лимит длительности разговора в Vapi: <strong>3.5 минуты (210 сек)</strong></li>
-                      <li>• Антиспам: не более <strong>3 перехватов в час</strong> с одного телефонного номера</li>
+                      <li>• Потолок длительности одного диалога (Yandex Realtime API): <strong>5 минут (300 сек)</strong></li>
+                      <li>• Антиспам: не более <strong>5 состоявшихся звонков в час</strong> с одного телефонного номера</li>
                       <li>• Оператор: <strong>ИП Беляков Кирилл Олегович (УНП 193991846)</strong></li>
                     </ul>
                   </div>
@@ -1587,12 +1587,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onExitToLanding }) => {
                   />
                 </div>
                 <div>
-                  <label className="block text-zinc-300 mb-1">Vapi Assistant ID:</label>
+                  <label className="block text-zinc-300 mb-1">SIP Reg ID (Voximplant):</label>
                   <input
                     type="text"
-                    value={sipFormVapiId}
-                    onChange={(e) => setSipFormVapiId(e.target.value)}
-                    placeholder="asst_..."
+                    value={sipFormRegId}
+                    onChange={(e) => setSipFormRegId(e.target.value)}
+                    placeholder="Авто при синхронизации"
                     className="w-full bg-black/60 border border-white/10 rounded-xl px-3 py-2 text-xs font-mono text-white"
                   />
                 </div>
