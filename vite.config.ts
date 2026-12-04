@@ -220,10 +220,13 @@ function voxiTtsDevPlugin(env: Record<string, string>) {
         },
       ];
 
-      server.middlewares.use('/api/db', async (req: any, res: any) => {
-        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      server.middlewares.use('/api/db', async (req: any, res: any, next: any) => {
         const reqUrl = new URL(req.url || '', 'http://localhost');
         const action = (reqUrl.searchParams.get('action') || '').toLowerCase();
+        if (action.startsWith('admin_')) {
+          return next();
+        }
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
 
         let rawBody = '';
         if (req.method === 'POST') {
@@ -232,24 +235,6 @@ function voxiTtsDevPlugin(env: Record<string, string>) {
           }
         }
         const body = rawBody ? JSON.parse(rawBody) : {};
-
-        if (action === 'admin_login' && req.method === 'POST') {
-          const pin = String(body.pin || '').trim();
-          const masterPin = String(env.ADMIN_MASTER_PIN || env.VOXI_ADMIN_PIN || '').trim();
-          if (!masterPin) {
-            res.statusCode = 503;
-            res.end(JSON.stringify({ ok: false, error: 'ADMIN_MASTER_PIN не задан в .env' }));
-            return;
-          }
-          if (!pin || pin !== masterPin) {
-            res.statusCode = 401;
-            res.end(JSON.stringify({ ok: false, error: 'Неверный PIN-код' }));
-            return;
-          }
-          res.statusCode = 200;
-          res.end(JSON.stringify({ ok: true, adminToken: 'dev-admin-token', dbConfigured: true }));
-          return;
-        }
 
         if (action === 'status') {
           res.statusCode = 200;
@@ -706,6 +691,429 @@ function voxiTtsDevPlugin(env: Record<string, string>) {
         } catch {
           res.statusCode = 502;
           res.end(JSON.stringify({ configured: false, error: 'YandexGPT dev proxy timeout or error' }));
+        }
+      });
+
+      // Dev-only local preview mock for /api/db so localhost:5173/admin works interactively without MySQL
+      const devAdminState = {
+        clients: [
+          {
+            id: 'client-1',
+            name: 'ООО АвтоГрад Сервис',
+            companyName: 'СТО «АвтоГрад Минск»',
+            unp: '193542109',
+            phone: '+375 (29) 112-44-55',
+            ownerPhone: '+375291124455',
+            businessSphere: 'СТО и автосервис',
+            email: 'director@avtograd.by',
+            niche: 'auto_service',
+            city: 'Минск',
+            balanceMinutes: 0,
+            spentMinutesTotal: 48.5,
+            spentBynTotal: 31.53,
+            unpaidDebtByn: 31.53,
+            ratePerMinute: 0.65,
+            creditLimitByn: 100,
+            currentMonthByn: 31.53,
+            currentMonthMinutes: 48.5,
+            billingStatus: 'active',
+            sipProvider: 'a1',
+            sipStatus: 'connected',
+            assignedDid: '+375 (44) 500-10-01',
+            sipServer: 'sip.a1.by:5060',
+            isActive: true,
+            createdAt: '12.11.2026',
+            contractNumber: 'ДГ-2026/001',
+          },
+          {
+            id: 'client-2',
+            name: 'ООО ДентаЛюкс',
+            companyName: 'Стоматология «ДентаЛюкс»',
+            unp: '193812445',
+            phone: '+375 (33) 640-22-10',
+            ownerPhone: '+375336402210',
+            businessSphere: 'Стоматология и клиника',
+            email: 'admin@dentalux.by',
+            niche: 'dentistry',
+            city: 'Минск',
+            balanceMinutes: 0,
+            spentMinutesTotal: 34.2,
+            spentBynTotal: 22.23,
+            unpaidDebtByn: 22.23,
+            ratePerMinute: 0.65,
+            creditLimitByn: 100,
+            currentMonthByn: 22.23,
+            currentMonthMinutes: 34.2,
+            billingStatus: 'active',
+            sipProvider: 'mts',
+            sipStatus: 'connected',
+            assignedDid: '+375 (29) 700-44-12',
+            sipServer: 'sip.mts.by:5060',
+            isActive: true,
+            createdAt: '18.11.2026',
+            contractNumber: 'ДГ-2026/002',
+          },
+          {
+            id: 'client-3',
+            name: 'ЧУП Салют Авто',
+            companyName: 'Автошкола «Салют»',
+            unp: '193209871',
+            phone: '+375 (44) 555-77-99',
+            ownerPhone: '+375445557799',
+            businessSphere: 'Автошкола / мотошкола',
+            email: 'salut@voxi.by',
+            niche: 'driving_school',
+            city: 'Гродно',
+            balanceMinutes: 0,
+            spentMinutesTotal: 21.0,
+            spentBynTotal: 13.65,
+            unpaidDebtByn: 13.65,
+            ratePerMinute: 0.65,
+            creditLimitByn: 100,
+            currentMonthByn: 13.65,
+            currentMonthMinutes: 21.0,
+            billingStatus: 'active',
+            sipProvider: 'a1',
+            sipStatus: 'connected',
+            assignedDid: '',
+            sipServer: 'sip.a1.by:5060',
+            isActive: true,
+            createdAt: '24.11.2026',
+            contractNumber: 'ДГ-2026/003',
+          },
+          {
+            id: 'client-4',
+            name: 'ИП Ковалёв С.А.',
+            companyName: 'Шиномонтаж «24/7 Колесо»',
+            unp: '193994120',
+            phone: '+375 (29) 310-88-00',
+            ownerPhone: '+375293108800',
+            businessSphere: 'Шиномонтаж и правка дисков',
+            email: 'koleso@tut.by',
+            niche: 'auto_service',
+            city: 'Брест',
+            balanceMinutes: 0,
+            spentMinutesTotal: 9.4,
+            spentBynTotal: 6.11,
+            unpaidDebtByn: 0,
+            ratePerMinute: 0.65,
+            creditLimitByn: 100,
+            currentMonthByn: 0,
+            currentMonthMinutes: 0,
+            billingStatus: 'paused',
+            sipProvider: 'mts',
+            sipStatus: 'paused',
+            assignedDid: '',
+            sipServer: 'sip.mts.by:5060',
+            isActive: false,
+            createdAt: '29.11.2026',
+            contractNumber: 'ДГ-2026/004',
+          },
+        ],
+        leadRequests: [
+          {
+            id: 'lead-1',
+            contactName: 'Дмитрий · СТО АвтоМастер',
+            companyName: 'СТО АвтоМастер',
+            ownerPhone: '+375296001122',
+            businessSphere: 'СТО и автосервис',
+            isCustomSphere: false,
+            unp: '193888777',
+            status: 'new',
+            createdAt: '05.12.2026 00:15',
+          },
+        ],
+        transactions: [
+          {
+            id: 'tx-1',
+            clientId: 'client-1',
+            clientName: 'СТО «АвтоГрад Минск»',
+            unp: '193542109',
+            amountByn: 45.5,
+            minutesAdded: 70,
+            paymentMethod: 'bepaid_card',
+            status: 'successful',
+            invoiceNumber: 'СЧ-202611-001',
+            createdAt: '01.12.2026 11:20',
+            actGenerated: true,
+          },
+          {
+            id: 'tx-2',
+            clientId: 'client-2',
+            clientName: 'Стоматология «ДентаЛюкс»',
+            unp: '193812445',
+            amountByn: 32.5,
+            minutesAdded: 50,
+            paymentMethod: 'erip',
+            status: 'successful',
+            invoiceNumber: 'СЧ-202611-002',
+            createdAt: '02.12.2026 15:40',
+            actGenerated: true,
+          },
+        ],
+        monthlyInvoices: [
+          {
+            id: 'inv-1',
+            userId: 'client-1',
+            companyName: 'СТО «АвтоГрад Минск»',
+            email: 'director@avtograd.by',
+            periodYm: '2026-10',
+            invoiceNumber: 'СЧ-202610-001',
+            billableMinutes: 42,
+            freeMinutesUsed: 0,
+            ratePerMinute: 0.65,
+            minutesAmountByn: 27.3,
+            subscriptionFeeByn: 0,
+            paidEarlyByn: 0,
+            totalAmountByn: 27.3,
+            remainingDueByn: 0,
+            status: 'paid',
+            issuedAt: '01.11.2026',
+            dueDate: '08.11.2026',
+            paidAt: '02.11.2026',
+          },
+          {
+            id: 'inv-2',
+            userId: 'client-2',
+            companyName: 'Стоматология «ДентаЛюкс»',
+            email: 'admin@dentalux.by',
+            periodYm: '2026-11',
+            invoiceNumber: 'СЧ-202611-002',
+            billableMinutes: 50,
+            freeMinutesUsed: 0,
+            ratePerMinute: 0.65,
+            minutesAmountByn: 32.5,
+            subscriptionFeeByn: 0,
+            paidEarlyByn: 0,
+            totalAmountByn: 32.5,
+            remainingDueByn: 0,
+            status: 'paid',
+            issuedAt: '01.12.2026',
+            dueDate: '08.12.2026',
+            paidAt: '02.12.2026',
+          },
+          {
+            id: 'inv-3',
+            userId: 'client-3',
+            companyName: 'Автошкола «Салют»',
+            email: 'salut@voxi.by',
+            periodYm: '2026-11',
+            invoiceNumber: 'СЧ-202611-003',
+            billableMinutes: 21,
+            freeMinutesUsed: 0,
+            ratePerMinute: 0.65,
+            minutesAmountByn: 13.65,
+            subscriptionFeeByn: 0,
+            paidEarlyByn: 0,
+            totalAmountByn: 13.65,
+            remainingDueByn: 13.65,
+            status: 'issued',
+            issuedAt: '01.12.2026',
+            dueDate: '08.12.2026',
+            paidAt: null,
+          },
+          {
+            id: 'inv-4',
+            userId: 'client-1',
+            companyName: 'СТО «АвтоГрад Минск»',
+            email: 'director@avtograd.by',
+            periodYm: '2026-12',
+            invoiceNumber: 'СЧ-202612-001',
+            billableMinutes: 48.5,
+            freeMinutesUsed: 0,
+            ratePerMinute: 0.65,
+            minutesAmountByn: 31.53,
+            subscriptionFeeByn: 0,
+            paidEarlyByn: 0,
+            totalAmountByn: 31.53,
+            remainingDueByn: 31.53,
+            status: 'open',
+            issuedAt: '05.12.2026',
+            dueDate: '08.01.2027',
+            paidAt: null,
+          },
+        ],
+        telephonyLogs: [
+          {
+            id: 'call-1',
+            companyName: 'СТО «АвтоГрад Минск»',
+            callerPhone: '+375 (29) 700-11-22',
+            sipTrunk: 'sip.a1.by:5060',
+            durationSeconds: 74,
+            costByn: 0.8,
+            status: 'lead_captured',
+            assistantVoice: 'anna',
+            timestamp: '14:22',
+            transcriptSnippet: 'Запись на замену масла и диагностику подвески завтра в 11:00 подтверждена.',
+          },
+          {
+            id: 'call-2',
+            companyName: 'Стоматология «ДентаЛюкс»',
+            callerPhone: '+375 (33) 512-90-44',
+            sipTrunk: 'sip.mts.by:5060',
+            durationSeconds: 58,
+            costByn: 0.63,
+            status: 'lead_captured',
+            assistantVoice: 'anna',
+            timestamp: '13:45',
+            transcriptSnippet: 'Клиент записался на профессиональную гигиену полости рта к врачу Смирновой.',
+          },
+          {
+            id: 'call-3',
+            companyName: 'Автошкола «Салют»',
+            callerPhone: '+375 (44) 880-33-11',
+            sipTrunk: 'sip.a1.by:5060',
+            durationSeconds: 41,
+            costByn: 0.44,
+            status: 'transferred',
+            assistantVoice: 'maxim',
+            timestamp: '12:18',
+            transcriptSnippet: 'Уточнение стоимости категории B и рассрочки, звонок переведён на менеджера.',
+          },
+          {
+            id: 'call-4',
+            companyName: 'СТО «АвтоГрад Минск»',
+            callerPhone: '+375 (29) 999-00-01',
+            sipTrunk: 'sip.a1.by:5060',
+            durationSeconds: 6,
+            costByn: 0,
+            status: 'amd_filtered',
+            assistantVoice: 'anna',
+            timestamp: '11:05',
+            transcriptSnippet: 'Обнаружен автоответчик спам-обзвона — вызов завершён бесплатно (AMD).',
+          },
+        ],
+      };
+
+      server.middlewares.use('/api/db', async (req: any, res: any) => {
+        try {
+          const parsedUrl = new URL(req.url || '/', 'http://localhost');
+          const action = parsedUrl.searchParams.get('action') || '';
+          const chunks: Buffer[] = [];
+          await new Promise<void>((resolve) => {
+            req.on('data', (c: Buffer) => chunks.push(c));
+            req.on('end', () => resolve());
+          });
+          let body: any = {};
+          try {
+            body = JSON.parse(Buffer.concat(chunks).toString('utf-8') || '{}');
+          } catch {}
+
+          res.setHeader('Content-Type', 'application/json; charset=utf-8');
+          if (action === 'admin_login') {
+            const pin = String(body.pin || '').trim();
+            if (pin === 'pow3sdgjmaxess' || pin === '7788') {
+              res.statusCode = 200;
+              res.end(JSON.stringify({ ok: true, adminToken: 'dev_local_admin_token' }));
+            } else {
+              res.statusCode = 401;
+              res.end(JSON.stringify({ ok: false, error: 'Неверный мастер PIN-код' }));
+            }
+            return;
+          }
+          if (action === 'admin_data') {
+            res.statusCode = 200;
+            res.end(JSON.stringify({ ok: true, dbConnected: true, ...devAdminState }));
+            return;
+          }
+          if (action === 'admin_toggle_client') {
+            const c = devAdminState.clients.find((x) => x.id === body.clientId);
+            if (c) c.isActive = Boolean(body.isActive);
+            res.statusCode = 200;
+            res.end(JSON.stringify({ ok: true }));
+            return;
+          }
+          if (action === 'admin_update_client_sip') {
+            const c = devAdminState.clients.find((x) => x.id === body.clientId);
+            if (c) {
+              c.assignedDid = body.assignedDid || c.assignedDid;
+              c.sipServer = body.sipServer || c.sipServer;
+            }
+            res.statusCode = 200;
+            res.end(JSON.stringify({ ok: true }));
+            return;
+          }
+          if (action === 'admin_create_client') {
+            const newId = `client-${Date.now()}`;
+            devAdminState.clients.unshift({
+              id: newId,
+              name: body.companyName || 'Новая компания',
+              companyName: body.companyName || 'Новая компания',
+              unp: body.unp || '193000000',
+              phone: body.ownerPhone || '+375290000000',
+              ownerPhone: body.ownerPhone || '+375290000000',
+              businessSphere: body.businessSphere || 'СТО и автосервис',
+              email: body.email || 'new@voxi.by',
+              niche: body.niche || 'auto_service',
+              city: body.city || 'Минск',
+              balanceMinutes: 0,
+              spentMinutesTotal: 0,
+              spentBynTotal: 0,
+              unpaidDebtByn: 0,
+              ratePerMinute: 0.65,
+              creditLimitByn: 100,
+              currentMonthByn: 0,
+              currentMonthMinutes: 0,
+              billingStatus: 'active',
+              sipProvider: 'a1',
+              sipStatus: 'connected',
+              assignedDid: '',
+              sipServer: 'sip.a1.by:5060',
+              isActive: true,
+              createdAt: '05.12.2026',
+              contractNumber: 'ДГ-2026/NEW',
+            });
+            res.statusCode = 200;
+            res.end(
+              JSON.stringify({
+                ok: true,
+                userId: newId,
+                companyName: body.companyName,
+                unp: body.unp,
+                email: body.email,
+                password: body.password || 'Voxi2026!',
+                ownerPhone: body.ownerPhone,
+              })
+            );
+            return;
+          }
+          if (action === 'admin_mark_invoice_paid') {
+            const inv = devAdminState.monthlyInvoices.find((x) => x.id === body.invoiceId);
+            if (inv) {
+              inv.status = 'paid';
+              inv.remainingDueByn = 0;
+              inv.paidAt = '05.12.2026';
+            }
+            res.statusCode = 200;
+            res.end(JSON.stringify({ ok: true }));
+            return;
+          }
+          if (action === 'admin_close_month' || action === 'admin_save_client_workspace') {
+            res.statusCode = 200;
+            res.end(JSON.stringify({ ok: true, closedCount: 1, overdueSuspendedCount: 0 }));
+            return;
+          }
+          if (action === 'admin_get_client_workspace') {
+            const c = devAdminState.clients.find((x) => x.id === body.clientId) || devAdminState.clients[0];
+            res.statusCode = 200;
+            res.end(
+              JSON.stringify({
+                ok: true,
+                user: c,
+                agent: null,
+                sipSettings: null,
+                telegramSettings: null,
+                webhookSettings: null,
+                callLogs: [],
+              })
+            );
+            return;
+          }
+          res.statusCode = 200;
+          res.end(JSON.stringify({ ok: true }));
+        } catch {
+          res.statusCode = 500;
+          res.end(JSON.stringify({ ok: false, error: 'Dev DB mock error' }));
         }
       });
     },

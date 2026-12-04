@@ -42,6 +42,7 @@ import { SimpleAgentTab } from '../dashboard/SimpleAgentTab';
 import { PhoneTab } from '../dashboard/PhoneTab';
 import { LeadsTab } from '../dashboard/LeadsTab';
 import { LiveBotTester } from '../dashboard/LiveBotTester';
+import { AdminOverviewBento } from './AdminOverviewBento';
 
 interface AdminPanelProps {
   onExitToLanding: () => void;
@@ -76,6 +77,11 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onExitToLanding }) => {
     return Boolean(sessionStorage.getItem('voxi_admin_auth') === 'true' && sessionStorage.getItem('voxi_admin_token'));
   });
   const [clientSearch, setClientSearch] = useState<string>('');
+  const [clientStatusFilter, setClientStatusFilter] = useState<'all' | 'active' | 'paused'>('all');
+  const [telephonyFilter, setTelephonyFilter] = useState<'all' | 'lead_captured' | 'transferred' | 'amd_filtered'>('all');
+  const [isCloseMonthConfirmOpen, setIsCloseMonthConfirmOpen] = useState<boolean>(false);
+  const [isClosingMonth, setIsClosingMonth] = useState<boolean>(false);
+  const globalSearchRef = React.useRef<HTMLInputElement | null>(null);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
   const [dataError, setDataError] = useState<string | null>(null);
   const [dbDiag, setDbDiag] = useState<{
@@ -179,10 +185,16 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onExitToLanding }) => {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        globalSearchRef.current?.focus();
+        return;
+      }
       if (e.key !== 'Escape') return;
       setSelectedClientForSip(null);
       setIsCreateModalOpen(false);
       setActPreviewData(null);
+      setIsCloseMonthConfirmOpen(false);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -446,15 +458,22 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onExitToLanding }) => {
   };
 
   const handleCloseMonth = async () => {
-    const res = await ispAdminCloseMonth(adminToken);
-    if (!res.ok) {
-      showToast('Ошибка при закрытии расчётного периода');
-      return;
+    if (isClosingMonth) return;
+    setIsClosingMonth(true);
+    try {
+      const res = await ispAdminCloseMonth(adminToken);
+      if (!res.ok) {
+        showToast('Ошибка при закрытии расчётного периода');
+        return;
+      }
+      setIsCloseMonthConfirmOpen(false);
+      await loadAdminData();
+      showToast(
+        `Закрыто счетов: ${res.closedCount ?? 0}, приостановлено за просрочку: ${res.overdueSuspendedCount ?? 0}`
+      );
+    } finally {
+      setIsClosingMonth(false);
     }
-    await loadAdminData();
-    showToast(
-      `Закрыто счетов: ${res.closedCount ?? 0}, приостановлено за просрочку: ${res.overdueSuspendedCount ?? 0}`
-    );
   };
 
   const handleMarkInvoicePaid = async (invoiceId: string) => {
@@ -655,13 +674,20 @@ ${rowsHtml}
   const totalMinutesSpent = clients.reduce((sum, c) => sum + c.spentMinutesTotal, 0);
   const totalActiveClients = clients.filter((c) => c.isActive).length;
 
-  const filteredClients = clients.filter(
-    (c) =>
-      c.companyName.toLowerCase().includes(clientSearch.toLowerCase()) ||
-      c.unp.includes(clientSearch) ||
-      c.name.toLowerCase().includes(clientSearch.toLowerCase()) ||
-      c.phone.includes(clientSearch)
-  );
+  const filteredClients = clients.filter((c) => {
+    const q = clientSearch.trim().toLowerCase();
+    const matchesQuery =
+      !q ||
+      c.companyName.toLowerCase().includes(q) ||
+      c.unp.includes(q) ||
+      c.name.toLowerCase().includes(q) ||
+      c.email.toLowerCase().includes(q) ||
+      c.phone.includes(q);
+    if (!matchesQuery) return false;
+    if (clientStatusFilter === 'active') return c.isActive;
+    if (clientStatusFilter === 'paused') return !c.isActive;
+    return true;
+  });
 
   const isNavActive = (id: typeof activeTab) =>
     id === 'clients' ? activeTab === 'clients' || Boolean(configuringClient) : activeTab === id && !configuringClient;
@@ -674,25 +700,36 @@ ${rowsHtml}
     { id: 'settings', label: 'Настройки платформы', icon: <SettingsIcon size={17} className="shrink-0" /> },
   ];
 
-  // Master PIN Login Screen
+  const ambientCanvasStyle: React.CSSProperties = {
+    backgroundColor: '#F4F5FA',
+    backgroundImage:
+      'radial-gradient(58% 340px at 14% 0%, rgba(248, 224, 214, 0.72), transparent 72%), radial-gradient(64% 380px at 84% 0%, rgba(214, 220, 255, 0.85), transparent 76%)',
+  };
+
+  // Master PIN Login Screen (Roomify Aesthetic)
   if (!isAuthenticated) {
     return (
-      <div className="min-h-screen bg-[#F5F5F5] text-black flex items-center justify-center p-4">
-        <div className="w-full max-w-md bg-white border border-black/[0.08] rounded-[28px] p-7 sm:p-9 shadow-[0_28px_70px_-30px_rgba(0,0,0,0.22)]">
+      <div
+        style={ambientCanvasStyle}
+        className="min-h-screen text-[#14141A] flex items-center justify-center p-4 font-sans selection:bg-[#2F44FF] selection:text-white"
+      >
+        <div className="w-full max-w-md bg-white border border-[#E6E8F0] rounded-[28px] p-7 sm:p-9 shadow-[0_28px_70px_-30px_rgba(47,68,255,0.22)]">
           <div className="text-center space-y-3 mb-8">
             <div className="flex justify-center">
               <svg viewBox="0 0 32 32" aria-hidden="true" className="w-14 h-14">
-                <rect width="32" height="32" rx="9" fill="#0A0A0A" />
+                <rect width="32" height="32" rx="10" fill="#14141A" />
                 <rect x="6.5" y="14" width="2.4" height="5.2" rx="1.2" fill="#FFFFFF" />
                 <rect x="10.5" y="10.5" width="2.4" height="9.8" rx="1.2" fill="#FFFFFF" />
                 <path d="M14.8 15.2L18.4 20.9L25.4 10.2" stroke="#6BFF91" strokeWidth="2.75" strokeLinecap="round" strokeLinejoin="round" fill="none" />
               </svg>
             </div>
-            <div className="font-mono text-[10.5px] tracking-[0.11em] text-[#737373]">MASTER ADMIN · ВХОД ОПЕРАТОРА</div>
-            <h1 className="font-display text-[26px] font-bold tracking-[-0.03em] text-black leading-tight">
+            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#EEF0FF] text-[#2F44FF] font-mono text-[10.5px] font-semibold tracking-[0.08em]">
+              MASTER ADMIN · ВХОД ОПЕРАТОРА
+            </div>
+            <h1 className="font-display text-[26px] font-bold tracking-[-0.03em] text-[#14141A] leading-tight">
               Панель управления Voxi.by
             </h1>
-            <p className="text-[13px] text-[#525252]">
+            <p className="text-[13px] text-[#6B7280]">
               Вход для оператора платформы (ИП Беляков К. О. • УНП 193991846)
             </p>
           </div>
@@ -709,7 +746,7 @@ ${rowsHtml}
               className="visually-hidden"
             />
             <div>
-              <label htmlFor="admin-master-pin" className="block text-[12.5px] font-medium text-black mb-1.5">
+              <label htmlFor="admin-master-pin" className="block text-[12.5px] font-semibold text-[#14141A] mb-1.5">
                 Мастер PIN-код или пароль администратора
               </label>
               <div className="relative">
@@ -728,15 +765,15 @@ ${rowsHtml}
                   }}
                   aria-invalid={pinError ? true : undefined}
                   aria-describedby={pinError ? 'admin-pin-error' : undefined}
-                  className={`w-full bg-[#F5F5F5] focus:bg-white border rounded-[12px] pl-4 pr-20 py-3 text-sm text-black placeholder-[#8C8C8C] focus:outline-none transition-colors ${
-                    pinError ? 'border-[#FE432A]' : 'border-black/[0.1] focus:border-black'
+                  className={`w-full bg-[#F7F8FC] focus:bg-white border rounded-[14px] pl-4 pr-20 py-3 text-sm text-[#14141A] placeholder-[#9CA3AF] focus:outline-none transition-colors ${
+                    pinError ? 'border-[#FE432A]' : 'border-[#E6E8F0] focus:border-[#2F44FF]'
                   }`}
                 />
                 <button
                   type="button"
                   onClick={() => setShowPin((v) => !v)}
                   aria-pressed={showPin}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 px-2.5 py-1 rounded-full text-[11px] font-medium text-[#525252] hover:text-black hover:bg-black/[0.05] cursor-pointer"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 px-2.5 py-1 rounded-full text-[11px] font-medium text-[#6B7280] hover:text-[#14141A] hover:bg-[#ECEEF5] cursor-pointer"
                 >
                   {showPin ? 'Скрыть' : 'Показать'}
                 </button>
@@ -751,22 +788,22 @@ ${rowsHtml}
             <button
               type="submit"
               disabled={isLoggingIn}
-              className="w-full py-3 rounded-full bg-[#0A0A0A] hover:bg-[#262626] text-white font-semibold text-sm transition-colors cursor-pointer disabled:opacity-50"
+              className="w-full py-3 rounded-full bg-[#14141A] hover:bg-[#2F44FF] text-white font-semibold text-sm transition-colors cursor-pointer disabled:opacity-50"
             >
               {isLoggingIn ? 'Проверка PIN-кода…' : 'Войти в панель администратора'}
             </button>
           </form>
 
-          <div className="mt-6 pt-5 border-t border-black/[0.08] flex items-center justify-between text-xs text-[#737373]">
+          <div className="mt-6 pt-5 border-t border-[#ECEEF5] flex items-center justify-between text-xs text-[#6B7280]">
             <button
               type="button"
               onClick={onExitToLanding}
-              className="hover:text-black flex items-center gap-1.5 transition-colors cursor-pointer"
+              className="hover:text-[#14141A] flex items-center gap-1.5 transition-colors cursor-pointer"
             >
               <ArrowLeftIcon size={14} />
               Вернуться на сайт
             </button>
-            <span className="font-mono text-[11px]">Постоплата 0.65 BYN/мин</span>
+            <span className="font-mono text-[11px] text-[#2F44FF] font-semibold">0.65 BYN/мин</span>
           </div>
         </div>
       </div>
@@ -774,94 +811,32 @@ ${rowsHtml}
   }
 
   return (
-    <div className="min-h-screen bg-[#F5F5F5] text-black flex flex-col font-sans selection:bg-black selection:text-white">
-      {/* Top Navbar */}
-      <header className="sticky top-0 z-30 bg-white/90 backdrop-blur-md border-b border-black/[0.08] px-3 sm:px-6 h-[57px] flex items-center justify-between gap-2 sm:gap-3">
-        <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-          <button
-            type="button"
-            onClick={onExitToLanding}
-            aria-label="Вернуться на главную"
-            className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-[#F5F5F5] hover:bg-[#EBEBEB] text-black flex items-center justify-center transition-colors cursor-pointer shrink-0"
-            title="Вернуться на главную"
-          >
-            <ArrowLeftIcon size={16} />
-          </button>
-
-          <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0">
-            <svg viewBox="0 0 32 32" aria-hidden="true" className="w-6 h-6 sm:w-7 sm:h-7 shrink-0">
-                <rect width="32" height="32" rx="9" fill="#0A0A0A" />
+    <div
+      style={ambientCanvasStyle}
+      className="min-h-screen text-[#14141A] flex flex-col lg:flex-row font-sans selection:bg-[#2F44FF] selection:text-white"
+    >
+      {/* Left Navigation Sidebar Rail (Roomify Shell) */}
+      <aside className="w-full lg:w-[244px] bg-white border-b lg:border-b-0 lg:border-r border-[#E6E8F0] px-3.5 py-3 lg:py-5 flex flex-col justify-between shrink-0 lg:sticky lg:top-0 lg:h-screen lg:overflow-y-auto z-20">
+        <div className="space-y-4 lg:space-y-6">
+          {/* Brand Wordmark */}
+          <div className="flex items-center justify-between gap-2 px-1">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <svg viewBox="0 0 32 32" aria-hidden="true" className="w-7 h-7 shrink-0">
+                <rect width="32" height="32" rx="9" fill="#14141A" />
                 <rect x="6.5" y="14" width="2.4" height="5.2" rx="1.2" fill="#FFFFFF" />
                 <rect x="10.5" y="10.5" width="2.4" height="9.8" rx="1.2" fill="#FFFFFF" />
                 <path d="M14.8 15.2L18.4 20.9L25.4 10.2" stroke="#6BFF91" strokeWidth="2.75" strokeLinecap="round" strokeLinejoin="round" fill="none" />
               </svg>
-            <span className="font-display text-[15px] sm:text-[17px] font-bold tracking-[-0.04em] leading-none text-black whitespace-nowrap shrink-0">
-              voxi<span className="text-[#737373]">.by</span>
-            </span>
-            <span className="px-2 sm:px-2.5 py-0.5 rounded-full text-[9.5px] sm:text-[10px] font-mono font-semibold tracking-[0.06em] bg-black text-white whitespace-nowrap shrink-0">
+              <span className="font-display text-[19px] font-bold tracking-[-0.04em] leading-none text-[#14141A]">
+                voxi<span className="text-[#2F44FF]">.by</span>
+              </span>
+            </div>
+            <span className="px-2 py-0.5 rounded-full text-[9.5px] font-mono font-semibold tracking-[0.06em] bg-[#14141A] text-white whitespace-nowrap">
               MASTER ADMIN
             </span>
-            <span
-              title={isDbConnected ? 'MySQL: Онлайн' : isLoadingAdminData ? 'MySQL: подключение…' : 'MySQL: нет связи'}
-              className={`inline-flex items-center gap-1.5 px-1.5 sm:px-2.5 py-1 sm:py-0.5 rounded-full text-[10.5px] font-medium border shrink-0 ${
-                isDbConnected
-                  ? 'bg-emerald-50 text-emerald-700 border-emerald-600/25'
-                  : 'bg-[#F5F5F5] text-[#525252] border-black/[0.1]'
-              }`}
-            >
-              <span
-                className={`w-1.5 h-1.5 rounded-full ${
-                  isDbConnected
-                    ? 'bg-emerald-500 animate-pulse'
-                    : isLoadingAdminData
-                    ? 'bg-amber-400 animate-pulse'
-                    : 'bg-[#A3A3A3]'
-                }`}
-              />
-              <span className="hidden md:inline">
-                {isDbConnected ? 'MySQL: Онлайн' : isLoadingAdminData ? 'MySQL: подключение…' : 'MySQL: нет связи'}
-              </span>
-            </span>
           </div>
-        </div>
 
-        <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
-          <button
-            type="button"
-            onClick={() => openCreateFromLead()}
-            className="px-3 sm:px-4 py-1.5 sm:py-2 rounded-full bg-[#0A0A0A] hover:bg-[#262626] text-white text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer"
-          >
-            <span className="sm:hidden">+ Клиент</span>
-            <span className="hidden sm:inline">+ Создать клиента</span>
-          </button>
-          <button
-            type="button"
-            onClick={handleLogout}
-            aria-label="Выйти"
-            className="inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-full bg-white hover:bg-[#F5F5F5] text-[#525252] hover:text-black border border-black/[0.1] text-xs font-medium whitespace-nowrap transition-colors cursor-pointer"
-          >
-            <Logout2Icon size={14} />
-            <span className="hidden sm:inline">Выйти</span>
-          </button>
-        </div>
-      </header>
-
-      {actionNotice && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="fixed bottom-5 right-5 z-[60] max-w-[calc(100vw-2.5rem)] flex items-center gap-2 px-4 py-3 rounded-[16px] bg-[#0A0A0A] text-white text-xs font-medium shadow-[0_20px_50px_-20px_rgba(0,0,0,0.5)]"
-        >
-          <CheckCircleIcon size={15} className="text-[#6BFF91] shrink-0" />
-          <span>{actionNotice}</span>
-        </div>
-      )}
-
-      {/* Main Layout */}
-      <div className="flex-1 flex flex-col lg:flex-row min-w-0">
-        {/* Sidebar */}
-        <aside className="w-full lg:w-[264px] bg-white border-b lg:border-b-0 lg:border-r border-black/[0.08] p-3 sm:p-4 shrink-0 lg:sticky lg:top-[57px] lg:self-start lg:h-[calc(100vh-57px)] lg:overflow-y-auto">
-          <div className="hidden lg:block px-2 pb-3 font-mono text-[10px] tracking-[0.11em] text-[#737373]">РАЗДЕЛЫ ПАНЕЛИ</div>
+          {/* Primary Nav Items (Solid Electric-Cobalt Active Pill) */}
           <nav aria-label="Разделы мастер-панели" className="flex flex-wrap lg:flex-col gap-1.5">
             {navItems.map((item) => {
               const active = isNavActive(item.id);
@@ -873,27 +848,24 @@ ${rowsHtml}
                   onClick={() => {
                     setConfiguringClient(null);
                     setActiveTab(item.id);
+                    if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'auto' });
                   }}
-                  className={`group shrink-0 lg:w-full min-h-[40px] lg:min-h-[44px] whitespace-nowrap flex items-center justify-between gap-2 px-2.5 py-1.5 lg:px-3 lg:py-2 rounded-[12px] text-[12.5px] lg:text-[13px] transition-colors cursor-pointer ${
+                  className={`group shrink-0 lg:w-full min-h-[40px] lg:min-h-[42px] whitespace-nowrap flex items-center justify-between gap-2 px-3 py-2 rounded-[12px] text-[13px] transition-all cursor-pointer ${
                     active
-                      ? 'bg-[#0A0A0A] text-white font-semibold'
-                      : 'text-[#404040] hover:text-black hover:bg-[#F5F5F5] font-medium'
+                      ? 'bg-[#2F44FF] text-white font-semibold shadow-[0_10px_22px_-10px_rgba(47,68,255,0.75)]'
+                      : 'text-[#525866] hover:text-[#14141A] hover:bg-[#F4F5FA] font-medium'
                   }`}
                 >
                   <span className="flex items-center gap-2.5">
-                    <span
-                      className={`w-7 h-7 rounded-[8px] flex items-center justify-center shrink-0 ${
-                        active ? 'bg-white/10 text-[#6BFF91]' : 'bg-[#F5F5F5] text-black border border-black/[0.06] group-hover:bg-white'
-                      }`}
-                    >
+                    <span className={active ? 'text-white' : 'text-[#717684] group-hover:text-[#2F44FF]'}>
                       {item.icon}
                     </span>
                     <span>{item.label}</span>
                   </span>
                   {item.count !== undefined && (
                     <span
-                      className={`text-[10px] px-2 py-0.5 rounded-full font-mono font-semibold tabular-nums ${
-                        active ? 'bg-[#D8E738] text-black' : 'bg-[#EBEBEB] text-black'
+                      className={`text-[10.5px] px-2 py-0.5 rounded-full font-mono font-semibold tabular-nums ${
+                        active ? 'bg-white/20 text-white' : 'bg-[#F0F2FA] text-[#14141A]'
                       }`}
                     >
                       {item.count}
@@ -903,10 +875,154 @@ ${rowsHtml}
               );
             })}
           </nav>
-        </aside>
+        </div>
+
+        {/* Bottom Pinned Utility Links (Desktop) */}
+        <div className="hidden lg:flex flex-col gap-2 pt-5 mt-5 border-t border-[#ECEEF5]">
+          <div
+            className={`flex items-center justify-between px-3 py-2 rounded-[12px] text-[11.5px] font-semibold border ${
+              isDbConnected
+                ? 'bg-[#EEF0FF] text-[#2F44FF] border-[#2F44FF]/15'
+                : 'bg-[#F7F8FC] text-[#525866] border-[#E6E8F0]'
+            }`}
+          >
+            <span className="flex items-center gap-2">
+              <span
+                className={`w-2 h-2 rounded-full ${
+                  isDbConnected
+                    ? 'bg-[#22C55E] animate-pulse'
+                    : isLoadingAdminData
+                    ? 'bg-amber-400 animate-pulse'
+                    : 'bg-rose-500'
+                }`}
+              />
+              <span>
+                {isDbConnected ? 'MySQL: Онлайн' : isLoadingAdminData ? 'MySQL: подключение…' : 'MySQL: нет связи'}
+              </span>
+            </span>
+          </div>
+
+          <button
+            type="button"
+            onClick={onExitToLanding}
+            className="w-full flex items-center gap-2.5 px-3 py-2 rounded-[12px] text-[12.5px] font-medium text-[#6B7280] hover:text-[#14141A] hover:bg-[#F4F5FA] transition-colors cursor-pointer"
+          >
+            <ArrowLeftIcon size={15} />
+            <span>Вернуться на сайт</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleLogout}
+            className="w-full flex items-center gap-2.5 px-3 py-2 rounded-[12px] text-[12.5px] font-medium text-[#6B7280] hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+          >
+            <Logout2Icon size={15} />
+            <span>Выйти из панели</span>
+          </button>
+        </div>
+      </aside>
+
+      {/* Right Workspace Column */}
+      <div className="flex-1 flex flex-col min-w-0">
+        {/* Top Utility Bar (Roomify Search + Operator Profile) */}
+        <header className="sticky top-0 z-30 bg-white/75 backdrop-blur-md border-b border-[#E6E8F0]/80 px-4 sm:px-6 lg:px-8 h-[62px] flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 flex-1 min-w-0 max-w-md">
+            <button
+              type="button"
+              onClick={onExitToLanding}
+              aria-label="Вернуться на главную"
+              title="Вернуться на главную"
+              className="w-9 h-9 rounded-full bg-white hover:bg-[#F4F5FA] border border-[#E6E8F0] text-[#14141A] flex items-center justify-center transition-colors cursor-pointer shrink-0"
+            >
+              <ArrowLeftIcon size={15} />
+            </button>
+
+            <div className="relative flex-1 min-w-0">
+              <MagnifierIcon size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#9CA3AF] pointer-events-none" />
+              <input
+                ref={globalSearchRef}
+                type="search"
+                value={clientSearch}
+                onChange={(e) => {
+                  setClientSearch(e.target.value);
+                  if (e.target.value.trim() && activeTab !== 'clients' && !configuringClient) {
+                    setActiveTab('clients');
+                  }
+                }}
+                placeholder="Поиск клиентов, УНП…"
+                className="w-full bg-white border border-[#E6E8F0] focus:border-[#2F44FF] rounded-full pl-9 pr-12 py-2 text-xs text-[#14141A] placeholder-[#9CA3AF] focus:outline-none transition-colors shadow-[0_2px_8px_rgba(20,20,26,0.03)]"
+              />
+              <kbd className="hidden sm:inline-flex items-center px-1.5 py-0.5 rounded-md bg-[#F4F5FA] border border-[#E6E8F0] font-mono text-[10px] text-[#717684] absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none">
+                ⌘K
+              </kbd>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+            <span
+              title={isDbConnected ? 'MySQL: Онлайн' : isLoadingAdminData ? 'MySQL: подключение…' : 'MySQL: нет связи'}
+              className={`lg:hidden inline-flex items-center gap-1.5 px-2 py-1.5 rounded-full text-[10.5px] font-semibold border shrink-0 ${
+                isDbConnected
+                  ? 'bg-[#EEF0FF] text-[#2F44FF] border-[#2F44FF]/20'
+                  : 'bg-[#F7F8FC] text-[#525866] border-[#E6E8F0]'
+              }`}
+            >
+              <span
+                className={`w-2 h-2 rounded-full ${
+                  isDbConnected
+                    ? 'bg-[#22C55E] animate-pulse'
+                    : isLoadingAdminData
+                    ? 'bg-amber-400 animate-pulse'
+                    : 'bg-rose-500'
+                }`}
+              />
+              <span className="hidden sm:inline">{isDbConnected ? 'MySQL' : 'БД'}</span>
+            </span>
+
+            <button
+              type="button"
+              onClick={() => openCreateFromLead()}
+              className="px-3.5 sm:px-4 py-2 rounded-full bg-[#14141A] hover:bg-[#2F44FF] text-white text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer"
+            >
+              <span className="sm:hidden">+ Клиент</span>
+              <span className="hidden sm:inline">+ Создать клиента</span>
+            </button>
+
+            <div className="hidden md:flex items-center gap-2.5 pl-2 border-l border-[#E6E8F0]">
+              <span className="w-8 h-8 rounded-full bg-[#2F44FF] text-white text-[11px] font-bold flex items-center justify-center shrink-0">
+                КБ
+              </span>
+              <div className="leading-tight">
+                <div className="text-[12px] font-semibold text-[#14141A]">Кирилл Беляков</div>
+                <div className="text-[10.5px] text-[#717684]">Оператор Voxi.by</div>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleLogout}
+              aria-label="Выйти"
+              className="lg:hidden inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-full bg-white hover:bg-[#F4F5FA] text-[#525866] hover:text-[#14141A] border border-[#E6E8F0] text-xs font-medium whitespace-nowrap transition-colors cursor-pointer"
+            >
+              <Logout2Icon size={14} />
+              <span className="hidden sm:inline">Выйти</span>
+            </button>
+          </div>
+        </header>
+
+        {actionNotice && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="fixed bottom-5 right-5 z-[60] max-w-[calc(100vw-2.5rem)] flex items-center gap-2 px-4 py-3 rounded-[16px] bg-[#14141A] text-white text-xs font-medium shadow-[0_20px_50px_-20px_rgba(20,20,26,0.55)]"
+          >
+            <CheckCircleIcon size={15} className="text-[#6BFF91] shrink-0" />
+            <span>{actionNotice}</span>
+          </div>
+        )}
 
         {/* Content Area */}
-        <div className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto space-y-6 min-w-0">
+        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-[1440px] w-full mx-auto space-y-6 min-w-0">
           {dataError && (
             <div role="alert" className="mb-6 rounded-2xl border border-rose-300 bg-rose-50 p-5 text-xs text-rose-800 space-y-3">
               <div className="flex items-start justify-between gap-3">
@@ -1049,158 +1165,44 @@ ${rowsHtml}
             </div>
           ) : (
             <>
-              {/* TAB 1: OVERVIEW */}
+              {/* TAB 1: OVERVIEW (Roomify Bento Workspace) */}
               {activeTab === 'overview' && (
-                <div className="space-y-6">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                    <div className="p-5 rounded-2xl bg-white border border-black/[0.08] ">
-                      <div className="flex items-center justify-between text-xs text-[#737373] mb-2">
-                        <span>Выручка платформы</span>
-                        <WalletIcon size={18} className="text-emerald-600" />
-                      </div>
-                      <div className="text-2xl font-bold text-black tracking-tight">
-                        {totalRevenueByn.toFixed(2)} BYN
-                      </div>
-                      <div className="text-[11px] text-emerald-600 font-medium mt-1">
-                        ↑ Постоплата bePaid / ЕРИП
-                      </div>
-                    </div>
-
-                    <div className="p-5 rounded-2xl bg-white border border-black/[0.08] ">
-                      <div className="flex items-center justify-between text-xs text-[#737373] mb-2">
-                        <span>Выговорено минут</span>
-                        <TelephonyIcon size={18} className="text-blue-600" />
-                      </div>
-                      <div className="text-2xl font-bold text-black tracking-tight">
-                        {totalMinutesSpent.toFixed(1)} мин
-                      </div>
-                      <div className="text-[11px] text-[#737373] mt-1">
-                        Единый тариф: 0.65 BYN/мин
-                      </div>
-                    </div>
-
-                    <div className="p-5 rounded-2xl bg-white border border-black/[0.08] ">
-                      <div className="flex items-center justify-between text-xs text-[#737373] mb-2">
-                        <span>Компаний на линии</span>
-                        <UsersIcon size={18} className="text-indigo-600" />
-                      </div>
-                      <div className="text-2xl font-bold text-black tracking-tight">
-                        {totalActiveClients} из {clients.length}
-                      </div>
-                      <div className="text-[11px] text-indigo-600 font-medium mt-1">
-                        Лимит безопасности: 100 BYN
-                      </div>
-                    </div>
-
-                    <div className="p-5 rounded-2xl bg-white border border-black/[0.08] ">
-                      <div className="flex items-center justify-between text-xs text-[#737373] mb-2">
-                        <span>Обработано звонков</span>
-                        <ShieldCheckIcon size={18} className="text-amber-600" />
-                      </div>
-                      <div className="text-2xl font-bold text-black tracking-tight">
-                        {telephonyLogs.length}
-                      </div>
-                      <div className="text-[11px] text-amber-600 font-medium mt-1">
-                        {telephonyLogs.filter((l) => l.status === 'amd_filtered').length} автоответчиков отсечено
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Incoming Lead Requests from Landing */}
-                  {leadRequests.length > 0 && (
-                    <div className="p-5 rounded-2xl bg-white border border-emerald-600/25  space-y-3">
-                      <div className="flex items-center justify-between">
-                        <h2 className="text-sm font-bold text-black">
-                          🔥 Новые заявки с сайта на подключение под ключ ({leadRequests.length})
-                        </h2>
-                      </div>
-                      <div className="divide-y divide-black/[0.06]">
-                        {leadRequests.slice(0, 5).map((lr) => (
-                          <div key={lr.id} className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
-                            <div>
-                              <div className="font-semibold text-black">
-                                {lr.contactName}{' '}
-                                <span className="text-emerald-700 font-normal">• {lr.businessSphere}</span>
-                              </div>
-                              <div className="text-[#737373] font-mono text-[11px] mt-0.5">
-                                {lr.ownerPhone} {lr.unp ? `• УНП ${lr.unp}` : ''} • {lr.createdAt}
-                              </div>
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => openCreateFromLead(lr)}
-                              className="px-3.5 py-1.5 rounded-full bg-[#0A0A0A] hover:bg-[#262626] text-white font-semibold text-xs cursor-pointer shrink-0 self-start sm:self-auto"
-                            >
-                              Создать аккаунт →
-                            </button>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Infrastructure Status */}
-                  <div className="p-5 rounded-2xl bg-white border border-black/[0.08]  space-y-4">
-                    <div className="flex items-center justify-between">
-                      <h2 className="text-sm font-bold text-black">Статус инфраструктуры Беларуси</h2>
-                      <span
-                        className={`text-[11px] px-2 py-0.5 rounded-full font-medium border ${
-                          isDbConnected
-                            ? 'bg-emerald-50 text-emerald-700 border-emerald-600/25'
-                            : isLoadingAdminData
-                            ? 'bg-amber-50 text-amber-700 border-amber-300'
-                            : 'bg-rose-50 text-rose-700 border-rose-300'
-                        }`}
-                      >
-                        {isDbConnected
-                          ? 'БД подключена (онлайн)'
-                          : isLoadingAdminData
-                          ? 'Подключение к БД…'
-                          : 'Нет связи с БД /api/db'}
-                      </span>
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-                      <div className="p-3 rounded-xl bg-[#F5F5F5] border border-black/[0.08] flex items-center justify-between">
-                        <div>
-                          <div className="font-semibold text-[#262626]">bePaid РБ (ЕРИП / Карты)</div>
-                          <div className="text-[11px] text-[#737373]">Оплата в 1 клик из SMS</div>
-                        </div>
-                        <span className={`w-2.5 h-2.5 rounded-full ${isDbConnected ? 'bg-emerald-500' : 'bg-amber-400'}`} />
-                      </div>
-
-                      <div className="p-3 rounded-xl bg-[#F5F5F5] border border-black/[0.08] flex items-center justify-between">
-                        <div>
-                          <div className="font-semibold text-[#262626]">МТС SIP (sip.mts.by)</div>
-                          <div className="text-[11px] text-[#737373]">Перехват *61* / SIP</div>
-                        </div>
-                        <span className={`w-2.5 h-2.5 rounded-full ${isDbConnected ? 'bg-emerald-500' : 'bg-amber-400'}`} />
-                      </div>
-
-                      <div className="p-3 rounded-xl bg-[#F5F5F5] border border-black/[0.08] flex items-center justify-between">
-                        <div>
-                          <div className="font-semibold text-[#262626]">А1 SIP (sip.a1.by)</div>
-                          <div className="text-[11px] text-[#737373]">ВАТС / выделенные DID</div>
-                        </div>
-                        <span className={`w-2.5 h-2.5 rounded-full ${isDbConnected ? 'bg-emerald-500' : 'bg-amber-400'}`} />
-                      </div>
-
-                      <div className="p-3 rounded-xl bg-[#F5F5F5] border border-black/[0.08] flex items-center justify-between">
-                        <div>
-                          <div className="font-semibold text-[#262626]">ISPmanager MySQL (hoster.by)</div>
-                          <div className="text-[11px] text-[#737373]">
-                            {isDbConnected ? 'Подключение активно' : isLoadingAdminData ? 'Подключение…' : 'Нет подключения'}
-                          </div>
-                        </div>
-                        <span
-                          className={`w-2.5 h-2.5 rounded-full ${
-                            isDbConnected ? 'bg-emerald-500' : isLoadingAdminData ? 'bg-amber-400 animate-pulse' : 'bg-rose-500'
-                          }`}
-                        />
-                      </div>
-                    </div>
-                  </div>
-                </div>
+                <AdminOverviewBento
+                  clients={clients}
+                  monthlyInvoices={monthlyInvoices}
+                  telephonyLogs={telephonyLogs}
+                  leadRequests={leadRequests}
+                  totalRevenueByn={totalRevenueByn}
+                  totalMinutesSpent={totalMinutesSpent}
+                  totalActiveClients={totalActiveClients}
+                  isDbConnected={isDbConnected}
+                  isLoadingAdminData={isLoadingAdminData}
+                  onRefresh={async () => {
+                    await loadAdminData();
+                    showToast('Данные платформы обновлены из MySQL');
+                  }}
+                  onCreateClient={(lead) => openCreateFromLead(lead)}
+                  onOpenFirstSip={() => {
+                    const target = clients.find((c) => !c.assignedDid);
+                    if (target) {
+                      setSelectedClientForSip(target);
+                      setSipFormDid(target.assignedDid || '');
+                      setSipFormServer(target.sipServer || 'sip.a1.by:5060');
+                      setSipFormLogin(target.sipLogin || '');
+                      setSipFormPassword('');
+                      setSipFormRegId(target.sipRegistrationId || '');
+                    } else {
+                      setActiveTab('clients');
+                      showToast('У всех клиентов линии привязаны — выберите компанию в таблице');
+                    }
+                  }}
+                  onOpenClientConfig={(client) => void handleOpenClientConfigurator(client)}
+                  onNavigateTab={(tab) => {
+                    setActiveTab(tab);
+                    if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'auto' });
+                  }}
+                  onCloseMonth={() => setIsCloseMonthConfirmOpen(true)}
+                />
               )}
 
               {/* TAB 2: CLIENTS */}
@@ -1240,123 +1242,127 @@ ${rowsHtml}
                     </div>
                   )}
 
-                  <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+                  <div className="flex flex-col sm:flex-row items-start sm:items-end justify-between gap-3">
                     <div>
-                      <h2 className="text-base font-bold text-black">Управление клиентами под ключ</h2>
-                      <p className="text-xs text-[#737373]">
+                      <h2 className="text-[22px] font-bold tracking-[-0.025em] text-[#14141A]">
+                        Управление клиентами под ключ
+                      </h2>
+                      <p className="text-xs text-[#6B7280] mt-0.5">
                         Единый тариф 0.65 BYN/мин • Порог безопасности 100 BYN • Настройка сценария и телефонии
                       </p>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
-                      <div className="w-full sm:w-64 relative">
-                        <MagnifierIcon size={16} className="text-[#737373] absolute left-3 top-1/2 -translate-y-1/2" />
-                        <input
-                          type="text"
-                          placeholder="Поиск по компании, УНП, тел..."
-                          value={clientSearch}
-                          onChange={(e) => setClientSearch(e.target.value)}
-                          className="w-full bg-white border border-black/[0.08] rounded-xl pl-9 pr-3 py-2 text-xs text-black placeholder-[#8C8C8C] focus:outline-none focus:border-black"
-                        />
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => openCreateFromLead()}
-                        className="px-4 py-2 rounded-xl bg-[#0A0A0A] hover:bg-[#262626] text-white font-semibold text-xs cursor-pointer shrink-0"
-                      >
-                        + Создать клиента
-                      </button>
+                    <div className="inline-flex items-center gap-1 p-1 rounded-full bg-white border border-[#E6E8F0]">
+                      {[
+                        { id: 'all' as const, label: `Все клиенты (${clients.length})` },
+                        { id: 'active' as const, label: `Активные (${totalActiveClients})` },
+                        { id: 'paused' as const, label: `На паузе (${clients.length - totalActiveClients})` },
+                      ].map((f) => (
+                        <button
+                          key={f.id}
+                          type="button"
+                          onClick={() => setClientStatusFilter(f.id)}
+                          className={`px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+                            clientStatusFilter === f.id
+                              ? 'bg-[#2F44FF] text-white shadow-[0_6px_14px_-6px_rgba(47,68,255,0.7)]'
+                              : 'text-[#6B7280] hover:text-[#14141A]'
+                          }`}
+                        >
+                          {f.label}
+                        </button>
+                      ))}
                     </div>
                   </div>
 
-                  <div className="bg-white border border-black/[0.08] rounded-2xl overflow-hidden ">
+                  <div className="bg-white border border-[#E6E8F0] rounded-[22px] overflow-hidden shadow-[0_10px_28px_-20px_rgba(20,20,26,0.14)]">
                     <div className="overflow-x-auto voxi-scroll" role="region" tabIndex={0} aria-label="Таблица данных, прокручивается по горизонтали">
                       <table className="w-full text-left text-xs">
-                        <thead className="bg-[#F5F5F5] text-[#737373] font-semibold border-b border-black/[0.08] uppercase tracking-wider text-[10px]">
+                        <thead className="bg-[#F7F8FC] text-[#6B7280] font-semibold border-b border-[#E6E8F0] uppercase tracking-[0.05em] text-[10px]">
                           <tr>
-                            <th className="px-3 xl:px-4 py-3">Организация / УНП</th>
-                            <th className="px-3 xl:px-4 py-3">Контакты (для SMS)</th>
-                            <th className="px-3 xl:px-4 py-3">Счёт / Лимит 100 BYN</th>
-                            <th className="px-3 xl:px-4 py-3">Линия</th>
-                            <th className="px-3 xl:px-4 py-3">Статус</th>
-                            <th className="px-3 xl:px-4 py-3 text-right">Настройка под ключ</th>
+                            <th className="px-3 py-3.5">Организация / УНП</th>
+                            <th className="px-3 py-3.5">Контакты (для SMS)</th>
+                            <th className="px-3 py-3.5">Счёт / Лимит</th>
+                            <th className="px-3 py-3.5">Линия</th>
+                            <th className="px-3 py-3.5">Статус</th>
+                            <th className="px-3 py-3.5 text-right">Настройка</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-black/[0.06]">
+                        <tbody className="divide-y divide-[#ECEEF5]">
                           {filteredClients.length === 0 ? (
                             <tr>
-                              <td colSpan={6} className="px-4 py-8 text-center text-[#737373]">
+                              <td colSpan={6} className="px-4 py-10 text-center text-[#717684]">
                                 Клиенты не найдены. Нажмите «+ Создать клиента», чтобы подключить компанию под ключ.
                               </td>
                             </tr>
                           ) : (
                             filteredClients.map((client) => (
-                              <tr key={client.id} className="hover:bg-black/[0.03] transition-colors">
-                                <td className="px-3 xl:px-4 py-3.5">
-                                  <div className="font-semibold text-black">{client.companyName}</div>
-                                  <div className="text-[11px] text-[#737373]">
+                              <tr key={client.id} className="hover:bg-[#F7F8FC]/80 transition-colors">
+                                <td className="px-3 py-3">
+                                  <div className="font-semibold text-[#14141A]">{client.companyName}</div>
+                                  <div className="text-[11px] text-[#6B7280]">
                                     {client.unp ? (
                                       <>
-                                        УНП: <span className="font-mono text-[#404040]">{client.unp}</span> •{' '}
+                                        УНП: <span className="font-mono text-[#525866]">{client.unp}</span> •{' '}
                                       </>
                                     ) : null}
                                     {client.businessSphere || client.city}
                                   </div>
                                 </td>
-                                <td className="px-3 xl:px-4 py-3.5">
-                                  <div className="text-[#262626] whitespace-nowrap">{client.email}</div>
-                                  <div className="text-[11px] text-[#737373] font-mono whitespace-nowrap">{client.phone}</div>
+                                <td className="px-3 py-3">
+                                  <div className="text-[#14141A] whitespace-nowrap">{client.email}</div>
+                                  <div className="text-[11px] text-[#6B7280] font-mono whitespace-nowrap">{client.phone}</div>
                                 </td>
-                                <td className="px-3 xl:px-4 py-3.5 whitespace-nowrap">
-                                  <div className="font-bold text-black text-sm font-mono">
-                                    {(client.unpaidDebtByn ?? 0).toFixed(2)} / 100 BYN
+                                <td className="px-3 py-3 whitespace-nowrap">
+                                  <div className="font-bold text-[#14141A] text-[13px] font-mono tabular-nums">
+                                    {(client.unpaidDebtByn ?? 0).toFixed(2)} / {client.creditLimitByn || 100} BYN
                                   </div>
-                                  <div className="text-[10px] text-[#737373]">
-                                    0.65 BYN/мин • Наговорено: {client.spentMinutesTotal.toFixed(1)} мин
+                                  <div className="text-[10.5px] text-[#6B7280]">
+                                    {(client.ratePerMinute || 0.65).toFixed(2)} BYN/мин • {client.spentMinutesTotal.toFixed(1)} мин
                                   </div>
                                 </td>
-                                <td className="px-3 xl:px-4 py-3.5 whitespace-nowrap">
-                                  <span className="inline-flex items-center gap-1 uppercase font-semibold text-[11px] text-[#404040]">
-                                    <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                                <td className="px-3 py-3 whitespace-nowrap">
+                                  <span className="inline-flex items-center gap-1.5 uppercase font-semibold text-[11px] text-[#14141A]">
+                                    <span className="w-2 h-2 rounded-full bg-[#22C55E]" />
                                     {client.sipProvider}
                                   </span>
                                   {client.assignedDid && (
-                                    <div className="text-[10px] font-mono text-blue-600 mt-0.5">{client.assignedDid}</div>
+                                    <div className="text-[10.5px] font-mono text-[#2F44FF] mt-0.5">{client.assignedDid}</div>
                                   )}
                                 </td>
-                                <td className="px-3 xl:px-4 py-3.5 whitespace-nowrap">
+                                <td className="px-3 py-3 whitespace-nowrap">
                                   <button
                                     type="button"
                                     onClick={() => handleToggleClientActive(client.id)}
-                                    className={`px-2.5 py-1 rounded-full text-[10px] font-semibold cursor-pointer transition-colors ${
+                                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10.5px] font-semibold cursor-pointer transition-colors ${
                                       client.isActive
-                                        ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
-                                        : 'bg-[#F5F5F5] text-[#737373] hover:bg-[#EBEBEB]'
+                                        ? 'bg-[#E7F8EE] text-[#16804A] hover:bg-[#d5f3e2]'
+                                        : 'bg-[#FEF3DC] text-[#B26A00] hover:bg-[#fde8be]'
                                     }`}
                                   >
+                                    <span className={`w-1.5 h-1.5 rounded-full ${client.isActive ? 'bg-[#16804A]' : 'bg-[#B26A00]'}`} />
                                     {client.isActive ? 'Активен' : 'Пауза'}
                                   </button>
                                 </td>
-                                <td className="px-3 xl:px-4 py-3.5 text-right">
-                                  <div className="flex flex-wrap xl:flex-nowrap items-center gap-1.5 justify-end">
+                                <td className="px-3 py-3 text-right">
+                                  <div className="flex flex-wrap 2xl:flex-nowrap items-center gap-1.5 justify-end">
                                     <button
                                       type="button"
                                       onClick={() => {
                                         setSelectedClientForSip(client);
-                                        setSipFormDid(client.assignedDid || '+375 (44) 500-10-01');
+                                        setSipFormDid(client.assignedDid || '');
                                         setSipFormServer(client.sipServer || 'sip.a1.by:5060');
                                         setSipFormLogin(client.sipLogin || '');
                                         setSipFormPassword('');
                                         setSipFormRegId(client.sipRegistrationId || '');
                                       }}
-                                      className="px-2.5 py-1.5 rounded-lg bg-[#F5F5F5] hover:bg-[#EBEBEB] text-blue-700 border border-black/[0.1] font-medium text-xs whitespace-nowrap transition-colors cursor-pointer"
+                                      className="px-2.5 py-1.5 rounded-full bg-[#EEF0FF] hover:bg-[#dfe3ff] text-[#2F44FF] font-semibold text-[11.5px] whitespace-nowrap transition-colors cursor-pointer"
                                     >
                                       Линия А1
                                     </button>
                                     <button
                                       type="button"
                                       onClick={() => void handleOpenClientConfigurator(client)}
-                                      className="px-3 py-1.5 rounded-lg bg-[#0A0A0A] hover:bg-[#262626] text-white font-semibold text-xs whitespace-nowrap transition-colors cursor-pointer"
+                                      className="px-3 py-1.5 rounded-full bg-[#14141A] hover:bg-[#2F44FF] text-white font-semibold text-[11.5px] whitespace-nowrap transition-colors cursor-pointer"
                                     >
                                       Настроить бота
                                     </button>
@@ -1375,82 +1381,84 @@ ${rowsHtml}
               {/* TAB 3: BILLING & LEGAL */}
               {activeTab === 'billing' && (
                 <div className="space-y-6">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
                     <div>
-                      <h2 className="text-base font-bold text-black">Ежемесячные счета (Постоплата) и Акты РБ</h2>
-                      <p className="text-xs text-[#737373]">
+                      <h2 className="text-[22px] font-bold tracking-[-0.025em] text-[#14141A]">
+                        Ежемесячные счета (Постоплата) и Акты РБ
+                      </h2>
+                      <p className="text-xs text-[#6B7280] mt-0.5">
                         Закрытие 1-го числа в 00:05 + SMS со ссылкой оплаты • 7 дней на оплату • Авто-пауза при 100 BYN
                       </p>
                     </div>
                     <button
                       type="button"
-                      onClick={handleCloseMonth}
-                      className="px-4 py-2 rounded-xl bg-[#0A0A0A] hover:bg-[#262626] text-white font-medium text-xs transition-colors cursor-pointer self-start sm:self-auto shrink-0"
+                      onClick={() => setIsCloseMonthConfirmOpen(true)}
+                      className="px-4 py-2.5 rounded-full bg-[#14141A] hover:bg-[#2F44FF] text-white font-semibold text-xs transition-colors cursor-pointer self-start sm:self-auto shrink-0"
                     >
                       Закрыть прошлый месяц / Проверить просрочку
                     </button>
                   </div>
 
-                  <div className="bg-white border border-black/[0.08] rounded-2xl overflow-hidden ">
-                    <div className="px-4 py-3 border-b border-black/[0.08]">
-                      <h3 className="text-xs font-bold text-black uppercase tracking-wider">
+                  <div className="bg-white border border-[#E6E8F0] rounded-[22px] overflow-hidden shadow-[0_10px_28px_-20px_rgba(20,20,26,0.14)]">
+                    <div className="px-5 py-3.5 border-b border-[#ECEEF5] flex items-center justify-between">
+                      <h3 className="text-[11.5px] font-bold text-[#14141A] uppercase tracking-[0.06em]">
                         Счета по месяцам ({monthlyInvoices.length})
                       </h3>
                     </div>
                     <div className="overflow-x-auto voxi-scroll" role="region" tabIndex={0} aria-label="Таблица данных, прокручивается по горизонтали">
                       <table className="w-full text-left text-xs">
-                        <thead className="bg-[#F5F5F5] text-[#737373] font-semibold border-b border-black/[0.08] uppercase tracking-wider text-[10px]">
+                        <thead className="bg-[#F7F8FC] text-[#6B7280] font-semibold border-b border-[#E6E8F0] uppercase tracking-[0.05em] text-[10px]">
                           <tr>
-                            <th className="px-4 py-3">Клиент / Счёт</th>
-                            <th className="px-4 py-3">Период</th>
-                            <th className="px-4 py-3">Минуты × 0.65 BYN</th>
-                            <th className="px-4 py-3">К оплате</th>
-                            <th className="px-4 py-3">Срок оплаты</th>
-                            <th className="px-4 py-3">Статус</th>
-                            <th className="px-4 py-3 text-right">Действия</th>
+                            <th className="px-4 py-3.5">Клиент / Счёт</th>
+                            <th className="px-4 py-3.5">Период</th>
+                            <th className="px-4 py-3.5">Минуты × 0.65 BYN</th>
+                            <th className="px-4 py-3.5">К оплате</th>
+                            <th className="px-4 py-3.5">Срок оплаты</th>
+                            <th className="px-4 py-3.5">Статус</th>
+                            <th className="px-4 py-3.5 text-right">Действия</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-black/[0.06]">
+                        <tbody className="divide-y divide-[#ECEEF5]">
                           {monthlyInvoices.length === 0 ? (
                             <tr>
-                              <td colSpan={7} className="px-4 py-6 text-center text-[#737373]">
+                              <td colSpan={7} className="px-4 py-8 text-center text-[#717684]">
                                 Ежемесячных счетов пока нет
                               </td>
                             </tr>
                           ) : (
                             monthlyInvoices.map((inv) => (
-                              <tr key={inv.id} className="hover:bg-black/[0.03] transition-colors">
+                              <tr key={inv.id} className="hover:bg-[#F7F8FC]/80 transition-colors">
                                 <td className="px-4 py-3.5">
-                                  <div className="font-semibold text-black">{inv.companyName}</div>
-                                  <div className="text-[11px] text-[#737373] font-mono">{inv.invoiceNumber}</div>
+                                  <div className="font-semibold text-[#14141A]">{inv.companyName}</div>
+                                  <div className="text-[11px] text-[#6B7280] font-mono">{inv.invoiceNumber}</div>
                                 </td>
-                                <td className="px-4 py-3.5 font-mono text-[#262626]">{inv.periodYm}</td>
-                                <td className="px-4 py-3.5 text-[#404040] font-mono text-[11px]">
+                                <td className="px-4 py-3.5 font-mono text-[#14141A] whitespace-nowrap">{inv.periodYm}</td>
+                                <td className="px-4 py-3.5 text-[#525866] font-mono text-[11px] whitespace-nowrap">
                                   <div>
                                     {inv.billableMinutes.toFixed(1)} мин × {(inv.ratePerMinute || 0.65).toFixed(2)} BYN
                                   </div>
                                   {inv.subscriptionFeeByn > 0 && (
-                                    <div className="text-[10px] text-[#737373] font-sans">
+                                    <div className="text-[10px] text-[#717684] font-sans">
                                       + абонплата {inv.subscriptionFeeByn.toFixed(2)} BYN
                                     </div>
                                   )}
                                 </td>
-                                <td className="px-4 py-3.5 font-bold text-black font-mono">
+                                <td className="px-4 py-3.5 font-bold text-[#14141A] font-mono tabular-nums whitespace-nowrap">
                                   {inv.remainingDueByn.toFixed(2)} BYN
                                 </td>
-                                <td className="px-4 py-3.5 text-[#737373] text-[11px]">
+                                <td className="px-4 py-3.5 text-[#6B7280] text-[11px] whitespace-nowrap">
                                   {inv.dueDate || 'Конец месяца'}
                                 </td>
-                                <td className="px-4 py-3.5">
+                                <td className="px-4 py-3.5 whitespace-nowrap">
                                   <span
-                                    className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                                    className={`px-2.5 py-1 rounded-full text-[10.5px] font-semibold ${
                                       inv.status === 'paid'
-                                        ? 'bg-emerald-50 text-emerald-700'
+                                        ? 'bg-[#E7F8EE] text-[#16804A]'
                                         : inv.status === 'overdue'
                                         ? 'bg-rose-50 text-rose-700'
                                         : inv.status === 'issued'
-                                        ? 'bg-amber-50 text-amber-700'
-                                        : 'bg-blue-50 text-blue-700'
+                                        ? 'bg-[#FEF3DC] text-[#B26A00]'
+                                        : 'bg-[#EEF0FF] text-[#2F44FF]'
                                     }`}
                                   >
                                     {inv.status === 'paid' && 'Оплачен'}
@@ -1459,13 +1467,13 @@ ${rowsHtml}
                                     {inv.status === 'open' && 'Открыт'}
                                   </span>
                                 </td>
-                                <td className="px-4 py-3.5 text-right">
+                                <td className="px-4 py-3.5 text-right whitespace-nowrap">
                                   <div className="inline-flex items-center gap-1.5 justify-end">
                                     {inv.totalAmountByn > 0 && (
                                       <button
                                         type="button"
                                         onClick={() => handleOpenInvoiceAct(inv)}
-                                        className="px-2.5 py-1 rounded-lg bg-[#F5F5F5] hover:bg-[#EBEBEB] text-blue-700 text-[11px] font-medium transition-colors cursor-pointer inline-flex items-center gap-1"
+                                        className="px-3 py-1.5 rounded-full bg-[#EEF0FF] hover:bg-[#dfe3ff] text-[#2F44FF] text-[11px] font-semibold whitespace-nowrap transition-colors cursor-pointer inline-flex items-center gap-1"
                                       >
                                         <DocumentTextIcon size={13} />
                                         <span>Акт (PDF)</span>
@@ -1475,7 +1483,7 @@ ${rowsHtml}
                                       <button
                                         type="button"
                                         onClick={() => handleMarkInvoicePaid(inv.id)}
-                                        className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-medium transition-colors cursor-pointer"
+                                        className="px-3 py-1.5 rounded-full bg-[#14141A] hover:bg-[#16804A] text-white text-[11px] font-semibold whitespace-nowrap transition-colors cursor-pointer"
                                       >
                                         Отметить оплаченным
                                       </button>
@@ -1491,45 +1499,50 @@ ${rowsHtml}
                   </div>
 
                   {/* Transactions & Completion Acts */}
-                  <div className="bg-white border border-black/[0.08] rounded-2xl overflow-hidden ">
+                  <div className="bg-white border border-[#E6E8F0] rounded-[22px] overflow-hidden shadow-[0_10px_28px_-20px_rgba(20,20,26,0.14)]">
+                    <div className="px-5 py-3.5 border-b border-[#ECEEF5]">
+                      <h3 className="text-[11.5px] font-bold text-[#14141A] uppercase tracking-[0.06em]">
+                        Транзакции и первичные акты ({transactions.length})
+                      </h3>
+                    </div>
                     <div className="overflow-x-auto voxi-scroll" role="region" tabIndex={0} aria-label="Таблица данных, прокручивается по горизонтали">
                       <table className="w-full text-left text-xs">
-                        <thead className="bg-[#F5F5F5] text-[#737373] font-semibold border-b border-black/[0.08] uppercase tracking-wider text-[10px]">
+                        <thead className="bg-[#F7F8FC] text-[#6B7280] font-semibold border-b border-[#E6E8F0] uppercase tracking-[0.05em] text-[10px]">
                           <tr>
-                            <th className="px-4 py-3">Организация</th>
-                            <th className="px-4 py-3">Сумма (BYN)</th>
-                            <th className="px-4 py-3">Минут</th>
-                            <th className="px-4 py-3">Метод оплаты</th>
-                            <th className="px-4 py-3">Счёт / чек</th>
-                            <th className="px-4 py-3">Дата</th>
-                            <th className="px-4 py-3 text-right">Первичный акт</th>
+                            <th className="px-4 py-3.5">Организация</th>
+                            <th className="px-4 py-3.5">Сумма (BYN)</th>
+                            <th className="px-4 py-3.5">Минут</th>
+                            <th className="px-4 py-3.5">Метод оплаты</th>
+                            <th className="px-4 py-3.5">Счёт / чек</th>
+                            <th className="px-4 py-3.5">Дата</th>
+                            <th className="px-4 py-3.5 text-right">Первичный акт</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-black/[0.06]">
+                        <tbody className="divide-y divide-[#ECEEF5]">
                           {transactions.map((tx) => (
-                            <tr key={tx.id} className="hover:bg-black/[0.03] transition-colors">
+                            <tr key={tx.id} className="hover:bg-[#F7F8FC]/80 transition-colors">
                               <td className="px-4 py-3.5">
-                                <div className="font-semibold text-black">{tx.clientName}</div>
-                                {tx.unp && <div className="text-[11px] text-[#737373] font-mono">УНП: {tx.unp}</div>}
+                                <div className="font-semibold text-[#14141A]">{tx.clientName}</div>
+                                {tx.unp && <div className="text-[11px] text-[#6B7280] font-mono">УНП: {tx.unp}</div>}
                               </td>
-                              <td className="px-4 py-3.5 font-bold text-black text-sm">
+                              <td className="px-4 py-3.5 font-bold text-[#14141A] text-sm font-mono tabular-nums whitespace-nowrap">
                                 {tx.amountByn.toFixed(2)} BYN
                               </td>
-                              <td className="px-4 py-3.5 text-[#404040]">{tx.minutesAdded} мин</td>
-                              <td className="px-4 py-3.5">
-                                <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#F5F5F5] text-[#404040]">
+                              <td className="px-4 py-3.5 text-[#525866] whitespace-nowrap">{tx.minutesAdded} мин</td>
+                              <td className="px-4 py-3.5 whitespace-nowrap">
+                                <span className="px-2.5 py-1 rounded-full text-[10.5px] font-semibold bg-[#F4F5FA] text-[#525866]">
                                   {tx.paymentMethod === 'bepaid_card' && 'Карта (bePaid)'}
                                   {tx.paymentMethod === 'erip' && 'ЕРИП (bePaid)'}
                                   {tx.paymentMethod === 'bank_transfer_act' && 'Безнал (р/с)'}
                                 </span>
                               </td>
-                              <td className="px-4 py-3.5 font-mono text-[#737373] text-[11px]">{tx.invoiceNumber}</td>
-                              <td className="px-4 py-3.5 text-[#737373] text-[11px]">{tx.createdAt}</td>
-                              <td className="px-4 py-3.5 text-right">
+                              <td className="px-4 py-3.5 font-mono text-[#6B7280] text-[11px] whitespace-nowrap">{tx.invoiceNumber}</td>
+                              <td className="px-4 py-3.5 text-[#6B7280] text-[11px] whitespace-nowrap">{tx.createdAt}</td>
+                              <td className="px-4 py-3.5 text-right whitespace-nowrap">
                                 <button
                                   type="button"
                                   onClick={() => handleOpenCompletionAct(tx)}
-                                  className="px-2.5 py-1.5 rounded-lg bg-[#F5F5F5] hover:bg-[#EBEBEB] text-blue-600 text-xs font-medium transition-colors cursor-pointer flex items-center gap-1.5 ml-auto"
+                                  className="px-3 py-1.5 rounded-full bg-[#EEF0FF] hover:bg-[#dfe3ff] text-[#2F44FF] text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer inline-flex items-center gap-1.5 ml-auto"
                                 >
                                   <DocumentTextIcon size={14} />
                                   <span>Акт (PDF)</span>
@@ -1547,41 +1560,84 @@ ${rowsHtml}
               {/* TAB 4: TELEPHONY */}
               {activeTab === 'telephony' && (
                 <div className="space-y-5">
-                  <div>
-                    <h2 className="text-base font-bold text-black">Мониторинг телефонии и качества диалогов</h2>
-                    <p className="text-xs text-[#737373]">
-                      Поток перехваченных звонков • Лимит 5 мин на вызов • Антиспам до 5 состоявшихся звонков/час с одного номера
-                    </p>
+                  <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+                    <div>
+                      <h2 className="text-[22px] font-bold tracking-[-0.025em] text-[#14141A]">
+                        Мониторинг телефонии и качества диалогов
+                      </h2>
+                      <p className="text-xs text-[#6B7280] mt-0.5">
+                        Поток перехваченных звонков • Лимит 5 мин на вызов • Антиспам до 5 состоявшихся звонков/час с одного номера
+                      </p>
+                    </div>
+
+                    <div className="inline-flex flex-wrap items-center gap-1 p-1 rounded-full bg-white border border-[#E6E8F0] self-start sm:self-auto">
+                      {[
+                        { id: 'all' as const, label: `Все (${telephonyLogs.length})` },
+                        {
+                          id: 'lead_captured' as const,
+                          label: `Заявки (${telephonyLogs.filter((l) => l.status === 'lead_captured').length})`,
+                        },
+                        {
+                          id: 'transferred' as const,
+                          label: `Перевод (${telephonyLogs.filter((l) => l.status === 'transferred').length})`,
+                        },
+                        {
+                          id: 'amd_filtered' as const,
+                          label: `AMD (${telephonyLogs.filter((l) => l.status === 'amd_filtered').length})`,
+                        },
+                      ].map((f) => (
+                        <button
+                          key={f.id}
+                          type="button"
+                          onClick={() => setTelephonyFilter(f.id)}
+                          className={`px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+                            telephonyFilter === f.id
+                              ? 'bg-[#2F44FF] text-white shadow-[0_6px_14px_-6px_rgba(47,68,255,0.7)]'
+                              : 'text-[#6B7280] hover:text-[#14141A]'
+                          }`}
+                        >
+                          {f.label}
+                        </button>
+                      ))}
+                    </div>
                   </div>
 
-                  <div className="bg-white border border-black/[0.08] rounded-2xl overflow-hidden  divide-y divide-black/[0.06]">
-                    {telephonyLogs.map((log) => (
-                      <div key={log.id} className="p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-xs">
-                        <div className="space-y-1">
-                          <div className="flex items-center gap-2">
-                            <span className="font-bold text-black text-sm">{log.companyName}</span>
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-blue-50 text-blue-700">
+                  <div className="bg-white border border-[#E6E8F0] rounded-[22px] overflow-hidden shadow-[0_10px_28px_-20px_rgba(20,20,26,0.14)] divide-y divide-[#ECEEF5]">
+                    {telephonyLogs
+                      .filter((l) => telephonyFilter === 'all' || l.status === telephonyFilter)
+                      .map((log) => (
+                      <div key={log.id} className="p-4 sm:p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-xs hover:bg-[#F7F8FC]/60 transition-colors">
+                        <div className="space-y-1.5 min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-bold text-[#14141A] text-sm">{log.companyName}</span>
+                            <span className="px-2.5 py-0.5 rounded-full text-[10.5px] font-semibold bg-[#EEF0FF] text-[#2F44FF]">
                               {log.assistantVoice === 'anna' ? 'Голос: Анна' : 'Голос: Максим'}
                             </span>
-                            <span className="text-[#737373] text-[11px] font-mono">{log.timestamp}</span>
+                            <span className="text-[#717684] text-[11px] font-mono">{log.timestamp}</span>
                           </div>
-                          <div className="text-[#404040]">
-                            Звонок от: <span className="font-semibold text-black">{log.callerPhone}</span> • Транк: {log.sipTrunk} • Длительность: {log.durationSeconds} сек
+                          <div className="text-[#525866]">
+                            Звонок от: <span className="font-semibold text-[#14141A]">{log.callerPhone}</span> • Транк: {log.sipTrunk} • Длительность: {log.durationSeconds} сек
                           </div>
-                          <p className="text-[#737373] text-xs bg-[#F5F5F5] p-2.5 rounded-xl border border-black/[0.08] mt-2">
+                          <p className="text-[#525866] text-xs bg-[#F7F8FC] p-3 rounded-[14px] border border-[#ECEEF5] mt-2">
                             «{log.transcriptSnippet}»
                           </p>
                         </div>
 
                         <div className="text-right shrink-0">
-                          <div className="font-bold text-black text-sm">
+                          <div className="font-bold text-[#14141A] text-sm font-mono tabular-nums">
                             {log.costByn > 0
                               ? `+${log.costByn.toFixed(2)} BYN`
                               : log.status === 'amd_filtered'
                               ? '0.00 BYN (AMD)'
                               : '0.00 BYN (бесплатно)'}
                           </div>
-                          <span className="inline-block mt-1 px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700">
+                          <span
+                            className={`inline-block mt-1.5 px-2.5 py-1 rounded-full text-[10.5px] font-semibold ${
+                              log.status === 'amd_filtered'
+                                ? 'bg-[#FEF3DC] text-[#B26A00]'
+                                : 'bg-[#E7F8EE] text-[#16804A]'
+                            }`}
+                          >
                             {log.status === 'lead_captured' && 'Заявка зафиксирована'}
                             {log.status === 'transferred' && 'Перевод на менеджера'}
                             {log.status === 'amd_filtered' && 'AMD: робот отсечен'}
@@ -1593,33 +1649,146 @@ ${rowsHtml}
                 </div>
               )}
 
-              {/* TAB 5: SETTINGS */}
+              {/* TAB 5: SETTINGS (Roomify 2-Column Bento) */}
               {activeTab === 'settings' && (
-                <div className="max-w-2xl space-y-6">
+                <div className="space-y-5">
                   <div>
-                    <h2 className="text-base font-bold text-black">Глобальные условия платформы Voxi.by</h2>
-                    <p className="text-xs text-[#737373]">
+                    <h2 className="text-[22px] font-bold tracking-[-0.025em] text-[#14141A]">
+                      Глобальные условия платформы Voxi.by
+                    </h2>
+                    <p className="text-xs text-[#6B7280] mt-0.5">
                       Единые фиксированные условия постоплаты и защиты для всех клиентов
                     </p>
                   </div>
 
-                  <div className="p-5 rounded-2xl bg-white border border-black/[0.08] space-y-3  text-xs text-[#404040]">
-                    <h3 className="font-semibold text-sm text-black">Фиксированные правила биллинга и безопасности</h3>
-                    <ul className="space-y-1.5">
-                      <li>• Настройка под ключ и ежемесячная абонплата: <strong>0.00 BYN</strong></li>
-                      <li>• Единая ставка перехвата: <strong>0.65 BYN / мин</strong> (посекундная тарификация, без НДС)</li>
-                      <li>• Защитный порог постоплаты: <strong>100.00 BYN</strong> (авто-пауза + SMS со ссылкой оплаты в 1 клик)</li>
-                      <li>• Потолок длительности одного диалога (Yandex Realtime API): <strong>5 минут (300 сек)</strong></li>
-                      <li>• Антиспам: не более <strong>5 состоявшихся звонков в час</strong> с одного телефонного номера</li>
-                      <li>• Оператор: <strong>ИП Беляков Кирилл Олегович (УНП 193991846)</strong></li>
-                    </ul>
+                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+                    <div className="lg:col-span-7 p-6 rounded-[22px] bg-white border border-[#E6E8F0] space-y-4 text-xs text-[#525866]">
+                      <h3 className="text-[12px] font-bold uppercase tracking-[0.06em] text-[#14141A]">
+                        Фиксированные правила биллинга и безопасности
+                      </h3>
+                      <ul className="space-y-2.5">
+                        <li className="flex items-center justify-between gap-3 p-3 rounded-[14px] bg-[#F7F8FC] border border-[#ECEEF5]">
+                          <span>Настройка под ключ и ежемесячная абонплата</span>
+                          <strong className="font-mono text-[#14141A] whitespace-nowrap shrink-0">0.00 BYN</strong>
+                        </li>
+                        <li className="flex items-center justify-between gap-3 p-3 rounded-[14px] bg-[#F7F8FC] border border-[#ECEEF5]">
+                          <span>Единая ставка перехвата (посекундно, без НДС)</span>
+                          <strong className="font-mono text-[#2F44FF] whitespace-nowrap shrink-0">0.65 BYN / мин</strong>
+                        </li>
+                        <li className="flex items-center justify-between gap-3 p-3 rounded-[14px] bg-[#F7F8FC] border border-[#ECEEF5]">
+                          <span>Защитный порог постоплаты (авто-пауза + SMS bePaid)</span>
+                          <strong className="font-mono text-[#14141A] whitespace-nowrap shrink-0">100.00 BYN</strong>
+                        </li>
+                        <li className="flex items-center justify-between gap-3 p-3 rounded-[14px] bg-[#F7F8FC] border border-[#ECEEF5]">
+                          <span>Потолок длительности одного диалога (Yandex Realtime API)</span>
+                          <strong className="font-mono text-[#14141A] whitespace-nowrap shrink-0">5 минут (300 сек)</strong>
+                        </li>
+                        <li className="flex items-center justify-between gap-3 p-3 rounded-[14px] bg-[#F7F8FC] border border-[#ECEEF5]">
+                          <span>Антиспам с одного телефонного номера</span>
+                          <strong className="font-mono text-[#14141A] whitespace-nowrap shrink-0">5 состоявшихся звонков в час</strong>
+                        </li>
+                      </ul>
+                    </div>
+
+                    <div
+                      style={{
+                        backgroundColor: '#2F44FF',
+                        backgroundImage:
+                          'repeating-linear-gradient(-45deg, rgba(255,255,255,0.08) 0px, rgba(255,255,255,0.08) 5px, transparent 5px, transparent 11px), linear-gradient(135deg, #2F44FF 0%, #495BFF 100%)',
+                      }}
+                      className="lg:col-span-5 p-6 rounded-[22px] bg-[#2F44FF] text-white flex flex-col justify-between gap-5 shadow-[0_18px_40px_-20px_rgba(47,68,255,0.6)]"
+                    >
+                      <div className="space-y-3">
+                        <div className="text-[11px] font-bold uppercase tracking-[0.06em] text-white/80">
+                          Юридический оператор РБ
+                        </div>
+                        <div className="text-lg font-bold leading-snug">
+                          ИП Беляков Кирилл Олегович
+                        </div>
+                        <div className="inline-flex items-center px-3 py-1 rounded-full bg-white/15 font-mono text-xs font-semibold">
+                          УНП 193991846
+                        </div>
+                        <p className="text-xs text-white/80 leading-relaxed pt-1">
+                          220045, Республика Беларусь, г. Минск, ул. Наполеона Орды, д. 11, кв. 58. Первичные учётные документы формируются единолично согласно постановлению Минфина РБ № 13.
+                        </p>
+                      </div>
+                      <div className="space-y-3">
+                        <div className="rounded-[14px] bg-white/12 border border-white/15 p-3.5 text-[11px] text-white/90">
+                          Соответствие Закону РБ № 99-З «О защите персональных данных» и обязательное оповещение о записи звонка.
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void navigator.clipboard?.writeText(
+                              'ИП Беляков Кирилл Олегович, УНП 193991846, 220045, Республика Беларусь, г. Минск, ул. Наполеона Орды, д. 11, кв. 58'
+                            );
+                            showToast('Реквизиты ИП скопированы в буфер обмена');
+                          }}
+                          className="w-full py-2.5 px-4 rounded-full bg-white text-[#14141A] hover:bg-[#F4F5FA] text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                        >
+                          <CopyIcon size={14} />
+                          <span>Скопировать реквизиты ИП</span>
+                        </button>
+                      </div>
+                    </div>
                   </div>
                 </div>
               )}
             </>
           )}
-        </div>
+        </main>
       </div>
+
+      {/* Modal 4: Close Month Confirmation (Safety Guard) */}
+      {isCloseMonthConfirmOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Подтверждение закрытия расчётного периода"
+          className="fixed inset-0 z-50 bg-[#14141A]/45 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div className="bg-white border border-[#E6E8F0] rounded-[24px] p-6 max-w-md w-full space-y-4 shadow-[0_28px_70px_-24px_rgba(20,20,26,0.35)]">
+            <div className="flex items-center justify-between">
+              <h3 className="font-bold text-[#14141A] text-base">Закрыть расчётный месяц?</h3>
+              <button
+                type="button"
+                aria-label="Закрыть"
+                onClick={() => setIsCloseMonthConfirmOpen(false)}
+                className="text-[#717684] hover:text-[#14141A] cursor-pointer p-1"
+              >
+                ✕
+              </button>
+            </div>
+            <p className="text-xs text-[#525866] leading-relaxed">
+              Будут закрыты открытые счета за прошлый период, выставлены счета на оплату (срок 7 дней) и проверена просрочка по неоплаченным счетам (просроченные линии ставятся на паузу).
+            </p>
+            <div className="p-3 rounded-[14px] bg-[#F7F8FC] border border-[#ECEEF5] text-xs text-[#525866] flex items-center justify-between">
+              <span>Открытых / выставленных счетов:</span>
+              <strong className="font-mono text-[#14141A]">
+                {monthlyInvoices.filter((i) => i.status !== 'paid').length}
+              </strong>
+            </div>
+            <div className="flex items-center gap-2 pt-1">
+              <button
+                type="button"
+                autoFocus
+                onClick={() => setIsCloseMonthConfirmOpen(false)}
+                className="flex-1 py-2.5 rounded-full bg-[#F4F5FA] hover:bg-[#ECEEF5] text-[#14141A] font-semibold text-xs transition-colors cursor-pointer"
+              >
+                Отмена
+              </button>
+              <button
+                type="button"
+                disabled={isClosingMonth}
+                onClick={() => void handleCloseMonth()}
+                className="flex-1 py-2.5 rounded-full bg-[#14141A] hover:bg-[#2F44FF] text-white font-semibold text-xs transition-colors cursor-pointer disabled:opacity-50"
+              >
+                {isClosingMonth ? 'Закрытие…' : 'Подтвердить'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Modal 1: A1 Virtual PBX Line Assignment */}
       {selectedClientForSip && (
