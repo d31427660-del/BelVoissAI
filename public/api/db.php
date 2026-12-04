@@ -827,7 +827,7 @@ if ($action === 'submit_lead') {
 
     $leadId = voxi_uuid();
     $formattedPhone = '+' . $phoneDigits;
-    try {
+    $insertLead = static function () use ($pdo, $leadId, $contactName, $companyName, $formattedPhone, $sphere, $unpDigits): void {
         $pdo->prepare(
             'INSERT INTO lead_requests (id, contact_name, company_name, owner_phone, business_sphere, unp, status, ip_address)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
@@ -841,8 +841,35 @@ if ($action === 'submit_lead') {
             'new',
             voxi_client_ip(),
         ]);
+    };
+
+    $savedToDb = false;
+    try {
+        $insertLead();
+        $savedToDb = true;
     } catch (Throwable $le) {
-        error_log('[voxi][submit_lead] DB save error: ' . $le->getMessage());
+        error_log('[voxi][submit_lead] First DB save attempt failed, ensuring table: ' . $le->getMessage());
+        try {
+            $pdo->exec(
+                "CREATE TABLE IF NOT EXISTS `lead_requests` (
+                  `id` CHAR(36) NOT NULL,
+                  `contact_name` VARCHAR(191) NOT NULL,
+                  `company_name` VARCHAR(255) DEFAULT NULL,
+                  `owner_phone` VARCHAR(64) NOT NULL,
+                  `business_sphere` VARCHAR(191) NOT NULL,
+                  `unp` VARCHAR(32) DEFAULT NULL,
+                  `status` VARCHAR(24) NOT NULL DEFAULT 'new',
+                  `ip_address` VARCHAR(64) DEFAULT NULL,
+                  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  PRIMARY KEY (`id`),
+                  KEY `lead_requests_created_idx` (`created_at`)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+            );
+            $insertLead();
+            $savedToDb = true;
+        } catch (Throwable $le2) {
+            error_log('[voxi][submit_lead] DB save retry failed: ' . $le2->getMessage());
+        }
     }
 
     $safeName = htmlspecialchars($contactName, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
@@ -851,19 +878,31 @@ if ($action === 'submit_lead') {
     $unpLine = $unpDigits !== '' ? "\n🧾 УНП: <code>{$unpDigits}</code>" : "\n🧾 УНП: <i>уточнить при подключении</i>";
     $siteUrl = voxi_public_site_base_url();
 
-    @voxi_notify_admin_telegram(
+    $telegramSent = voxi_notify_admin_telegram(
         "🔥 <b>Заявка на подключение под ключ (Voxi.by)</b>\n\n"
         . "👤 Имя / Компания: <b>{$safeName}</b>\n"
         . "📱 Телефон: <code>{$safePhone}</code>\n"
         . "🏷 Сфера бизнеса: <b>{$safeSphere}</b>"
         . $unpLine . "\n"
         . "🕒 Время: <b>" . date('d.m.Y H:i') . "</b>\n\n"
-        . "👉 <a href=\"{$siteUrl}/#admin\">Создать клиента в #admin</a>"
+        . "👉 <a href=\"{$siteUrl}/admin\">Создать клиента в #admin</a>"
     );
+    if (!$telegramSent) {
+        error_log('[voxi][submit_lead] Telegram admin notification NOT sent (check TELEGRAM_BOT_TOKEN & TELEGRAM_ADMIN_CHAT_ID in .env)');
+    }
+
+    if (!$savedToDb && !$telegramSent) {
+        voxi_json([
+            'ok' => false,
+            'error' => 'Не удалось сохранить заявку на сервере. Пожалуйста, напишите нам в Telegram @voxi_manager.',
+        ], 500);
+    }
 
     voxi_json([
         'ok' => true,
         'leadId' => $leadId,
+        'savedToDb' => $savedToDb,
+        'telegramNotified' => $telegramSent,
         'message' => 'Заявка принята! Инженер Voxi.by свяжется с вами и настроит голосового ИИ-администратора за 1–2 рабочих дня.',
     ]);
 }

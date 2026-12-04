@@ -223,7 +223,7 @@ function voxiTtsDevPlugin(env: Record<string, string>) {
       server.middlewares.use('/api/db', async (req: any, res: any, next: any) => {
         const reqUrl = new URL(req.url || '', 'http://localhost');
         const action = (reqUrl.searchParams.get('action') || '').toLowerCase();
-        if (action.startsWith('admin_')) {
+        if (action.startsWith('admin_') || action === 'submit_lead') {
           return next();
         }
         res.setHeader('Content-Type', 'application/json; charset=utf-8');
@@ -1000,6 +1000,46 @@ function voxiTtsDevPlugin(env: Record<string, string>) {
           } catch {}
 
           res.setHeader('Content-Type', 'application/json; charset=utf-8');
+          if (action === 'submit_lead') {
+            const contactName = String(body.contactName || '').trim();
+            const ownerPhone = String(body.ownerPhone || '').trim();
+            const businessSphere = String(body.businessSphere || '').trim();
+            const unp = String(body.unp || '').replace(/\D+/g, '');
+            if (!contactName || !ownerPhone || !businessSphere) {
+              res.statusCode = 400;
+              res.end(JSON.stringify({ ok: false, error: 'Заполните имя, телефон и сферу бизнеса' }));
+              return;
+            }
+            const leadId = `lead-${Date.now()}`;
+            devAdminState.leadRequests.unshift({
+              id: leadId,
+              contactName,
+              companyName: String(body.companyName || contactName).trim(),
+              ownerPhone,
+              businessSphere,
+              isCustomSphere: false,
+              unp,
+              status: 'new',
+              createdAt: new Date().toLocaleString('ru-RU', {
+                day: '2-digit',
+                month: '2-digit',
+                year: 'numeric',
+                hour: '2-digit',
+                minute: '2-digit',
+              }),
+            });
+            res.statusCode = 200;
+            res.end(
+              JSON.stringify({
+                ok: true,
+                leadId,
+                savedToDb: true,
+                telegramNotified: false,
+                message: 'Заявка принята (локальный режим) и добавлена в админ-панель!',
+              })
+            );
+            return;
+          }
           if (action === 'admin_login') {
             const pin = String(body.pin || '').trim();
             if (pin === 'pow3sdgjmaxess' || pin === '7788') {
