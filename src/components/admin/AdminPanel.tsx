@@ -579,14 +579,23 @@ ${rowsHtml}
   };
 
   const handleOpenCompletionAct = (tx: PlatformTransaction) => {
-    const mins = tx.minutesAdded > 0 ? tx.minutesAdded : +(tx.amountByn / 0.65).toFixed(2);
+    const matchedClient = clients.find(
+      (c) => c.id === tx.clientId || c.companyName === tx.clientName || c.name === tx.clientName
+    );
+    const effectiveRate =
+      tx.minutesAdded > 0 && tx.amountByn > 0
+        ? +(tx.amountByn / tx.minutesAdded).toFixed(2)
+        : matchedClient?.ratePerMinute || 0.65;
+    const mins = tx.minutesAdded > 0 ? tx.minutesAdded : +(tx.amountByn / effectiveRate).toFixed(2);
     setActPreviewData({
       invoiceNumber: tx.invoiceNumber,
       clientName: tx.clientName,
-      unp: tx.unp || '',
+      unp: tx.unp || matchedClient?.unp || '',
       dateStr: tx.createdAt.split(' ')[0] || new Date().toLocaleDateString('ru-RU'),
       periodLabel: `по счёту ${tx.invoiceNumber}`,
       minutes: mins,
+      ratePerMinute: effectiveRate,
+      minutesAmountByn: tx.amountByn,
       amountByn: tx.amountByn,
     });
   };
@@ -767,33 +776,34 @@ ${rowsHtml}
   return (
     <div className="min-h-screen bg-[#F5F5F5] text-black flex flex-col font-sans selection:bg-black selection:text-white">
       {/* Top Navbar */}
-      <header className="sticky top-0 z-30 bg-white/90 backdrop-blur-md border-b border-black/[0.08] px-4 sm:px-6 h-[57px] flex items-center justify-between gap-3">
-        <div className="flex items-center gap-3 min-w-0">
+      <header className="sticky top-0 z-30 bg-white/90 backdrop-blur-md border-b border-black/[0.08] px-3 sm:px-6 h-[57px] flex items-center justify-between gap-2 sm:gap-3">
+        <div className="flex items-center gap-2 sm:gap-3 min-w-0">
           <button
             type="button"
             onClick={onExitToLanding}
             aria-label="Вернуться на главную"
-            className="w-9 h-9 rounded-full bg-[#F5F5F5] hover:bg-[#EBEBEB] text-black flex items-center justify-center transition-colors cursor-pointer shrink-0"
+            className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-[#F5F5F5] hover:bg-[#EBEBEB] text-black flex items-center justify-center transition-colors cursor-pointer shrink-0"
             title="Вернуться на главную"
           >
             <ArrowLeftIcon size={16} />
           </button>
 
-          <div className="flex items-center gap-2.5 min-w-0">
-            <svg viewBox="0 0 32 32" aria-hidden="true" className="w-7 h-7 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0">
+            <svg viewBox="0 0 32 32" aria-hidden="true" className="w-6 h-6 sm:w-7 sm:h-7 shrink-0">
                 <rect width="32" height="32" rx="9" fill="#0A0A0A" />
                 <rect x="6.5" y="14" width="2.4" height="5.2" rx="1.2" fill="#FFFFFF" />
                 <rect x="10.5" y="10.5" width="2.4" height="9.8" rx="1.2" fill="#FFFFFF" />
                 <path d="M14.8 15.2L18.4 20.9L25.4 10.2" stroke="#6BFF91" strokeWidth="2.75" strokeLinecap="round" strokeLinejoin="round" fill="none" />
               </svg>
-            <span className="font-display text-[17px] font-bold tracking-[-0.04em] leading-none text-black">
+            <span className="font-display text-[15px] sm:text-[17px] font-bold tracking-[-0.04em] leading-none text-black whitespace-nowrap shrink-0">
               voxi<span className="text-[#737373]">.by</span>
             </span>
-            <span className="px-2.5 py-0.5 rounded-full text-[10px] font-mono font-semibold tracking-[0.06em] bg-black text-white">
+            <span className="px-2 sm:px-2.5 py-0.5 rounded-full text-[9.5px] sm:text-[10px] font-mono font-semibold tracking-[0.06em] bg-black text-white whitespace-nowrap shrink-0">
               MASTER ADMIN
             </span>
             <span
-              className={`hidden sm:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10.5px] font-medium border ${
+              title={isDbConnected ? 'MySQL: Онлайн' : isLoadingAdminData ? 'MySQL: подключение…' : 'MySQL: нет связи'}
+              className={`inline-flex items-center gap-1.5 px-1.5 sm:px-2.5 py-1 sm:py-0.5 rounded-full text-[10.5px] font-medium border shrink-0 ${
                 isDbConnected
                   ? 'bg-emerald-50 text-emerald-700 border-emerald-600/25'
                   : 'bg-[#F5F5F5] text-[#525252] border-black/[0.1]'
@@ -808,23 +818,27 @@ ${rowsHtml}
                     : 'bg-[#A3A3A3]'
                 }`}
               />
-              {isDbConnected ? 'MySQL: Онлайн' : isLoadingAdminData ? 'MySQL: подключение…' : 'MySQL: нет связи'}
+              <span className="hidden md:inline">
+                {isDbConnected ? 'MySQL: Онлайн' : isLoadingAdminData ? 'MySQL: подключение…' : 'MySQL: нет связи'}
+              </span>
             </span>
           </div>
         </div>
 
-        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
           <button
             type="button"
             onClick={() => openCreateFromLead()}
-            className="px-4 py-2 rounded-full bg-[#0A0A0A] hover:bg-[#262626] text-white text-xs font-semibold transition-colors cursor-pointer"
+            className="px-3 sm:px-4 py-1.5 sm:py-2 rounded-full bg-[#0A0A0A] hover:bg-[#262626] text-white text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer"
           >
-            + Создать клиента
+            <span className="sm:hidden">+ Клиент</span>
+            <span className="hidden sm:inline">+ Создать клиента</span>
           </button>
           <button
             type="button"
             onClick={handleLogout}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white hover:bg-[#F5F5F5] text-[#525252] hover:text-black border border-black/[0.1] text-xs font-medium transition-colors cursor-pointer"
+            aria-label="Выйти"
+            className="inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-full bg-white hover:bg-[#F5F5F5] text-[#525252] hover:text-black border border-black/[0.1] text-xs font-medium whitespace-nowrap transition-colors cursor-pointer"
           >
             <Logout2Icon size={14} />
             <span className="hidden sm:inline">Выйти</span>
@@ -933,7 +947,9 @@ ${rowsHtml}
                     Настройка под ключ: {configuringClient.companyName}
                   </h2>
                   <div className="text-xs text-[#737373] font-mono">
-                    УНП {configuringClient.unp || '—'} • {configuringClient.email} • {configuringClient.phone} • SIP Reg ID:{' '}
+                    {configuringClient.unp ? `УНП ${configuringClient.unp} • ` : ''}
+                    {configuringClient.email}
+                    {configuringClient.phone ? ` • ${configuringClient.phone}` : ''} • SIP Reg ID:{' '}
                     <span className="text-emerald-700">{clientAgent.sipRegistrationId || 'ещё не привязан'}</span>
                   </div>
                 </div>
@@ -1288,7 +1304,7 @@ ${rowsHtml}
                                   </div>
                                 </td>
                                 <td className="px-3 xl:px-4 py-3.5">
-                                  <div className="text-[#262626] break-all">{client.email}</div>
+                                  <div className="text-[#262626] whitespace-nowrap">{client.email}</div>
                                   <div className="text-[11px] text-[#737373] font-mono whitespace-nowrap">{client.phone}</div>
                                 </td>
                                 <td className="px-3 xl:px-4 py-3.5 whitespace-nowrap">
