@@ -624,7 +624,7 @@ export function App() {
         ) : currentView === 'admin' ? (
           <Suspense
             fallback={
-              <div className="min-h-screen bg-slate-950 flex items-center justify-center text-white text-sm">
+              <div className="min-h-screen bg-[#F5F5F5] flex items-center justify-center text-[#525252] text-sm">
                 Загрузка панели управления Voxi.by...
               </div>
             }
