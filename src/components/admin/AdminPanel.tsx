@@ -151,6 +151,16 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onExitToLanding }) => {
     setIsLoadingAdminData(true);
     try {
       const remote = await ispFetchAdminData(adminToken);
+      if (remote?.authExpired) {
+        sessionStorage.removeItem('voxi_admin_auth');
+        sessionStorage.removeItem('voxi_admin_token');
+        setIsAuthenticated(false);
+        setAdminToken('');
+        setIsDbConnected(false);
+        setDataError(null);
+        setPinError('Сессия администратора истекла — введите PIN-код заново');
+        return;
+      }
       if (!remote || !remote.dbConnected) {
         setIsDbConnected(false);
         setDbDiag(remote);

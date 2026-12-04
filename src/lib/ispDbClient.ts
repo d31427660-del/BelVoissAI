@@ -327,6 +327,7 @@ export async function ispAdminLogin(pin: string): Promise<{
 
 export interface IspAdminDataResult {
   dbConnected: boolean;
+  authExpired?: boolean;
   configured?: boolean;
   error?: string;
   details?: string;
@@ -346,18 +347,24 @@ export interface IspAdminDataResult {
 
 export async function ispFetchAdminData(adminToken: string): Promise<IspAdminDataResult | null> {
   try {
-    const { isJson, data } = await callIspDb('admin_data', {
+    const { status, isJson, data } = await callIspDb('admin_data', {
       method: 'POST',
       body: { adminToken },
     });
     if (!isJson || !data || typeof data !== 'object') {
       return null;
     }
+    const errText = data.error ? String(data.error) : '';
+    const isAuthExpired =
+      status === 401 ||
+      status === 403 ||
+      errText.toLowerCase().includes('авторизация администратора');
     if (!data.ok || !data.dbConnected) {
       return {
         dbConnected: false,
+        authExpired: isAuthExpired,
         configured: Boolean(data.configured),
-        error: data.error ? String(data.error) : 'Не удалось загрузить данные из БД MySQL (HTTP 503)',
+        error: errText || 'Не удалось загрузить данные из БД MySQL (HTTP 503)',
         details: data.details ? String(data.details) : undefined,
         hint: data.hint ? String(data.hint) : undefined,
         envLoaded: Boolean(data.envLoaded),
