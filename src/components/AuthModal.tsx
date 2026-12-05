@@ -842,6 +842,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     name="consent99z"
                     type="checkbox"
                     checked={consentAccepted}
+                    aria-labelledby="lead-consent-99z-label"
                     aria-invalid={fieldErrors.consent ? true : undefined}
                     aria-describedby={fieldErrors.consent ? 'lead-error-consent' : undefined}
                     onChange={(e) => {
@@ -851,8 +852,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     required
                     className="mt-0.5 h-4 w-4 rounded border-black/25 text-[#1d1d1f] shrink-0 accent-[#1d1d1f] cursor-pointer"
                   />
-                  <label htmlFor="lead-consent-99z" className="text-[11.5px] text-[#6e6e73] leading-snug">
-                    Согласен с{' '}
+                  <div id="lead-consent-99z-label" className="text-[11.5px] text-[#6e6e73] leading-snug">
+                    <label htmlFor="lead-consent-99z" className="cursor-pointer">
+                      Согласен с
+                    </label>{' '}
                     <button
                       type="button"
                       onClick={() => onOpenLegalDoc?.('offer')}
@@ -860,7 +863,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     >
                       публичной офертой
                     </button>{' '}
-                    и обработкой данных по{' '}
+                    <label htmlFor="lead-consent-99z" className="cursor-pointer">
+                      и обработкой данных по
+                    </label>{' '}
                     <button
                       type="button"
                       onClick={() => onOpenLegalDoc?.('privacy')}
@@ -868,7 +873,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     >
                       Закону РБ №{'\u00A0'}99‑З
                     </button>
-                  </label>
+                  </div>
                 </div>
                 {fieldErrors.consent && (
                   <p id="lead-error-consent" role="alert" className="mt-1 pl-6 text-[11.5px] text-[#B91C1C] font-medium">

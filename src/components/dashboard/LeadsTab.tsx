@@ -145,7 +145,7 @@ export const LeadsTab: React.FC<LeadsTabProps> = ({
 
   // Filter & Search states
   const [searchQuery, setSearchQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'all' | 'lead_captured' | 'consultation'>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'lead_captured' | 'consultation' | 'forwarded'>('all');
   const [expandedCallId, setExpandedCallId] = useState<string | null>(null);
 
   // Audio playback states
@@ -313,6 +313,7 @@ export const LeadsTab: React.FC<LeadsTabProps> = ({
 
   const totalLeadsCount = callLogs.filter((c) => c.status === 'lead_captured').length;
   const consultationsCount = callLogs.filter((c) => c.status === 'consultation').length;
+  const forwardedCount = callLogs.filter((c) => c.status === 'forwarded').length;
   const totalRevenueByn = callLogs.reduce((sum, c) => sum + (c.dealValueByn || 0), 0);
   const isTelegramReady = Boolean(localTg.isEnabled && localTg.chatId?.trim());
 
@@ -883,6 +884,17 @@ export const LeadsTab: React.FC<LeadsTabProps> = ({
           >
             Консультации ({consultationsCount})
           </button>
+          {forwardedCount > 0 && (
+            <button
+              type="button"
+              onClick={() => setStatusFilter('forwarded')}
+              className={`min-h-[34px] px-3.5 py-1 rounded-full text-[12px] font-semibold transition-colors cursor-pointer ${
+                statusFilter === 'forwarded' ? 'bg-black text-white' : 'text-[#525252] hover:text-black'
+              }`}
+            >
+              Перевод ({forwardedCount})
+            </button>
+          )}
         </div>
 
         <div className="relative w-full sm:w-72">
@@ -931,6 +943,25 @@ export const LeadsTab: React.FC<LeadsTabProps> = ({
         ) : (
           filteredLogs.map((log) => {
             const isLead = log.status === 'lead_captured';
+            const isForwarded = log.status === 'forwarded';
+            const isVoicemail = (log.status as string) === 'voicemail_detected';
+            const isSpam = log.status === 'spam';
+            const statusBadgeLabel = isLead
+              ? 'Записан'
+              : isForwarded
+              ? 'Перевод'
+              : isVoicemail
+              ? 'Автоответчик'
+              : isSpam
+              ? 'Спам'
+              : 'Консультация';
+            const statusBadgeClass = isLead
+              ? 'bg-[#6BFF91] text-black'
+              : isForwarded
+              ? 'bg-[#EEF0FF] text-[#2F44FF] border border-[#2F44FF]/20'
+              : isVoicemail || isSpam
+              ? 'bg-[#FEF3DC] text-[#B26A00] border border-[#B26A00]/20'
+              : 'bg-[#F5F5F5] text-[#525252] border border-black/[0.08]';
             const isExpanded = expandedCallId === log.id;
             const isPlayingThis = playingCallId === log.id;
 
@@ -958,13 +989,9 @@ export const LeadsTab: React.FC<LeadsTabProps> = ({
                           {log.callerName || log.capturedData?.clientName || 'Клиент'}
                         </span>
                         <span
-                          className={`font-mono text-[10px] uppercase tracking-[0.06em] font-bold px-2.5 py-0.5 rounded-full ${
-                            isLead
-                              ? 'bg-[#6BFF91] text-black'
-                              : 'bg-[#F5F5F5] text-[#525252] border border-black/[0.08]'
-                          }`}
+                          className={`font-mono text-[10px] uppercase tracking-[0.06em] font-bold px-2.5 py-0.5 rounded-full ${statusBadgeClass}`}
                         >
-                          {isLead ? 'Записан' : 'Консультация'}
+                          {statusBadgeLabel}
                         </span>
                         <span className="font-mono text-[11px] text-[#737373]">
                           {log.timestamp}

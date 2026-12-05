@@ -24,6 +24,7 @@ import {
 } from '../../lib/adminData';
 import {
   ispAdminLogin,
+  ispAdminLogout,
   ispFetchAdminData,
   ispAdminToggleClient,
   ispAdminUpdateClientSip,
@@ -231,7 +232,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onExitToLanding }) => {
       } else {
         setPinError(
           serverAuth.serverResponded
-            ? 'Неверный мастер PIN-код или ADMIN_MASTER_PIN не настроен в .env на сервере'
+            ? 'Неверный мастер PIN-код администратора'
             : 'Сервер авторизации (/api/db) недоступен'
         );
       }
@@ -241,6 +242,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onExitToLanding }) => {
   };
 
   const handleLogout = () => {
+    const tokenToRevoke = adminToken || sessionStorage.getItem('voxi_admin_token') || '';
+    if (tokenToRevoke) {
+      void ispAdminLogout(tokenToRevoke);
+    }
     sessionStorage.removeItem('voxi_admin_auth');
     sessionStorage.removeItem('voxi_admin_token');
     setIsAuthenticated(false);
@@ -823,7 +828,7 @@ ${rowsHtml}
   return (
     <div
       style={ambientCanvasStyle}
-      className="min-h-screen text-[#14141A] flex flex-col lg:flex-row font-sans selection:bg-[#2F44FF] selection:text-white"
+      className="min-h-screen w-full max-w-full overflow-x-clip text-[#14141A] flex flex-col lg:flex-row font-sans selection:bg-[#2F44FF] selection:text-white"
     >
       {/* Left Navigation Sidebar Rail (Roomify Shell) */}
       <aside className="w-full lg:w-[244px] bg-white border-b lg:border-b-0 lg:border-r border-[#E6E8F0] px-3.5 py-3 lg:py-5 flex flex-col justify-between shrink-0 lg:sticky lg:top-0 lg:h-screen lg:overflow-y-auto z-20">
@@ -933,7 +938,7 @@ ${rowsHtml}
       </aside>
 
       {/* Right Workspace Column */}
-      <div className="flex-1 flex flex-col min-w-0">
+      <div className="flex-1 flex flex-col min-w-0 max-w-full">
         {/* Top Utility Bar (Roomify Search + Operator Profile) */}
         <header className="sticky top-0 z-30 bg-white/75 backdrop-blur-md border-b border-[#E6E8F0]/80 px-4 sm:px-6 lg:px-8 h-[62px] flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 flex-1 min-w-0 max-w-md">
@@ -1300,27 +1305,33 @@ ${rowsHtml}
                       <table className="w-full text-left text-xs">
                         <thead className="bg-[#F7F8FC] text-[#6B7280] font-semibold border-b border-[#E6E8F0] uppercase tracking-[0.05em] text-[10px]">
                           <tr>
-                            <th className="px-3 py-3.5">Организация / УНП</th>
-                            <th className="px-3 py-3.5">Контакты (для SMS)</th>
-                            <th className="px-3 py-3.5">Счёт / Лимит</th>
-                            <th className="px-3 py-3.5">Линия</th>
-                            <th className="px-3 py-3.5">Статус</th>
-                            <th className="px-3 py-3.5 text-right">Настройка</th>
+                            <th className="px-2.5 py-3">Организация / УНП</th>
+                            <th className="px-2.5 py-3">Контакты</th>
+                            <th className="px-2.5 py-3">Счёт / Лимит</th>
+                            <th className="px-2.5 py-3">Линия</th>
+                            <th className="px-2.5 py-3">Статус</th>
+                            <th className="px-2.5 py-3 text-right">Настройка</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-[#ECEEF5]">
                           {filteredClients.length === 0 ? (
                             <tr>
                               <td colSpan={6} className="px-4 py-10 text-center text-[#717684]">
-                                Клиенты не найдены. Нажмите «+ Создать клиента», чтобы подключить компанию под ключ.
+                                {clientStatusFilter === 'paused'
+                                  ? 'Нет клиентов на паузе.'
+                                  : clientStatusFilter === 'active'
+                                  ? 'Нет активных клиентов.'
+                                  : 'Клиенты не найдены. Нажмите «+ Создать клиента», чтобы подключить компанию под ключ.'}
                               </td>
                             </tr>
                           ) : (
-                            filteredClients.map((client) => (
+                            filteredClients.map((client) => {
+                              const hasSipLine = Boolean(client.assignedDid?.trim() || client.sipStatus === 'connected');
+                              return (
                               <tr key={client.id} className="hover:bg-[#F7F8FC]/80 transition-colors">
-                                <td className="px-3 py-3">
-                                  <div className="font-semibold text-[#14141A]">{client.companyName}</div>
-                                  <div className="text-[11px] text-[#6B7280]">
+                                <td className="px-2.5 py-3 max-w-[210px]">
+                                  <div className="font-semibold text-[#14141A] truncate" title={client.companyName}>{client.companyName}</div>
+                                  <div className="text-[11px] text-[#6B7280] truncate">
                                     {client.unp ? (
                                       <>
                                         УНП: <span className="font-mono text-[#525866]">{client.unp}</span> •{' '}
@@ -1329,28 +1340,30 @@ ${rowsHtml}
                                     {client.businessSphere || client.city}
                                   </div>
                                 </td>
-                                <td className="px-3 py-3">
-                                  <div className="text-[#14141A] whitespace-nowrap">{client.email}</div>
+                                <td className="px-2.5 py-3 max-w-[195px]">
+                                  <div className="text-[#14141A] truncate" title={client.email}>{client.email}</div>
                                   <div className="text-[11px] text-[#6B7280] font-mono whitespace-nowrap">{client.phone}</div>
                                 </td>
-                                <td className="px-3 py-3 whitespace-nowrap">
-                                  <div className="font-bold text-[#14141A] text-[13px] font-mono tabular-nums">
+                                <td className="px-2.5 py-3 whitespace-nowrap">
+                                  <div className="font-bold text-[#14141A] text-[12.5px] font-mono tabular-nums">
                                     {(client.unpaidDebtByn ?? 0).toFixed(2)} / {client.creditLimitByn || 100} BYN
                                   </div>
                                   <div className="text-[10.5px] text-[#6B7280]">
                                     {(client.ratePerMinute || 0.65).toFixed(2)} BYN/мин • {client.spentMinutesTotal.toFixed(1)} мин
                                   </div>
                                 </td>
-                                <td className="px-3 py-3 whitespace-nowrap">
+                                <td className="px-2.5 py-3 whitespace-nowrap">
                                   <span className="inline-flex items-center gap-1.5 uppercase font-semibold text-[11px] text-[#14141A]">
-                                    <span className="w-2 h-2 rounded-full bg-[#22C55E]" />
+                                    <span className={`w-2 h-2 rounded-full ${hasSipLine ? 'bg-[#22C55E]' : 'bg-[#D1D5DB]'}`} />
                                     {client.sipProvider}
                                   </span>
-                                  {client.assignedDid && (
+                                  {client.assignedDid ? (
                                     <div className="text-[10.5px] font-mono text-[#2F44FF] mt-0.5">{client.assignedDid}</div>
+                                  ) : (
+                                    <div className="text-[10px] text-[#9CA3AF] mt-0.5">Не привязана</div>
                                   )}
                                 </td>
-                                <td className="px-3 py-3 whitespace-nowrap">
+                                <td className="px-2.5 py-3 whitespace-nowrap">
                                   <button
                                     type="button"
                                     onClick={() => handleToggleClientActive(client.id)}
@@ -1364,7 +1377,7 @@ ${rowsHtml}
                                     {client.isActive ? 'Активен' : 'Пауза'}
                                   </button>
                                 </td>
-                                <td className="px-3 py-3 text-right">
+                                <td className="px-2.5 py-3 text-right">
                                   <div className="flex flex-wrap 2xl:flex-nowrap items-center gap-1.5 justify-end">
                                     <button
                                       type="button"
@@ -1376,21 +1389,22 @@ ${rowsHtml}
                                         setSipFormPassword('');
                                         setSipFormRegId(client.sipRegistrationId || '');
                                       }}
-                                      className="px-2.5 py-1.5 rounded-full bg-[#EEF0FF] hover:bg-[#dfe3ff] text-[#2F44FF] font-semibold text-[11.5px] whitespace-nowrap transition-colors cursor-pointer"
+                                      className="px-2.5 py-1.5 rounded-full bg-[#EEF0FF] hover:bg-[#dfe3ff] text-[#2F44FF] font-semibold text-[11px] whitespace-nowrap transition-colors cursor-pointer"
                                     >
                                       Линия А1
                                     </button>
                                     <button
                                       type="button"
                                       onClick={() => void handleOpenClientConfigurator(client)}
-                                      className="px-3 py-1.5 rounded-full bg-[#14141A] hover:bg-[#2F44FF] text-white font-semibold text-[11.5px] whitespace-nowrap transition-colors cursor-pointer"
+                                      className="px-2.5 py-1.5 rounded-full bg-[#14141A] hover:bg-[#2F44FF] text-white font-semibold text-[11px] whitespace-nowrap transition-colors cursor-pointer"
                                     >
                                       Настроить бота
                                     </button>
                                   </div>
                                 </td>
                               </tr>
-                            ))
+                              );
+                            })
                           )}
                         </tbody>
                       </table>
@@ -1430,13 +1444,13 @@ ${rowsHtml}
                       <table className="w-full text-left text-xs">
                         <thead className="bg-[#F7F8FC] text-[#6B7280] font-semibold border-b border-[#E6E8F0] uppercase tracking-[0.05em] text-[10px]">
                           <tr>
-                            <th className="px-4 py-3.5">Клиент / Счёт</th>
-                            <th className="px-4 py-3.5">Период</th>
-                            <th className="px-4 py-3.5">Минуты × 0.65 BYN</th>
-                            <th className="px-4 py-3.5">К оплате</th>
-                            <th className="px-4 py-3.5">Срок оплаты</th>
-                            <th className="px-4 py-3.5">Статус</th>
-                            <th className="px-4 py-3.5 text-right">Действия</th>
+                            <th className="px-3 py-3">Клиент / Счёт</th>
+                            <th className="px-3 py-3">Период</th>
+                            <th className="px-3 py-3">Минуты × 0.65 BYN</th>
+                            <th className="px-3 py-3">К оплате</th>
+                            <th className="px-3 py-3">Срок</th>
+                            <th className="px-3 py-3">Статус</th>
+                            <th className="px-3 py-3 text-right">Действия</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-[#ECEEF5]">
@@ -1449,12 +1463,12 @@ ${rowsHtml}
                           ) : (
                             monthlyInvoices.map((inv) => (
                               <tr key={inv.id} className="hover:bg-[#F7F8FC]/80 transition-colors">
-                                <td className="px-4 py-3.5">
-                                  <div className="font-semibold text-[#14141A]">{inv.companyName}</div>
-                                  <div className="text-[11px] text-[#6B7280] font-mono">{inv.invoiceNumber}</div>
+                                <td className="px-3 py-3 max-w-[190px]">
+                                  <div className="font-semibold text-[#14141A] truncate" title={inv.companyName}>{inv.companyName}</div>
+                                  <div className="text-[11px] text-[#6B7280] font-mono truncate">{inv.invoiceNumber}</div>
                                 </td>
-                                <td className="px-4 py-3.5 font-mono text-[#14141A] whitespace-nowrap">{inv.periodYm}</td>
-                                <td className="px-4 py-3.5 text-[#525866] font-mono text-[11px] whitespace-nowrap">
+                                <td className="px-3 py-3 font-mono text-[#14141A] whitespace-nowrap">{inv.periodYm}</td>
+                                <td className="px-3 py-3 text-[#525866] font-mono text-[11px] whitespace-nowrap">
                                   <div>
                                     {inv.billableMinutes.toFixed(1)} мин × {(inv.ratePerMinute || 0.65).toFixed(2)} BYN
                                   </div>
@@ -1464,13 +1478,13 @@ ${rowsHtml}
                                     </div>
                                   )}
                                 </td>
-                                <td className="px-4 py-3.5 font-bold text-[#14141A] font-mono tabular-nums whitespace-nowrap">
+                                <td className="px-3 py-3 font-bold text-[#14141A] font-mono tabular-nums whitespace-nowrap">
                                   {inv.remainingDueByn.toFixed(2)} BYN
                                 </td>
-                                <td className="px-4 py-3.5 text-[#6B7280] text-[11px] whitespace-nowrap">
+                                <td className="px-3 py-3 text-[#6B7280] text-[11px] whitespace-nowrap">
                                   {inv.dueDate || 'Конец месяца'}
                                 </td>
-                                <td className="px-4 py-3.5 whitespace-nowrap">
+                                <td className="px-3 py-3 whitespace-nowrap">
                                   <span
                                     className={`px-2.5 py-1 rounded-full text-[10.5px] font-semibold ${
                                       inv.status === 'paid'
@@ -1488,25 +1502,25 @@ ${rowsHtml}
                                     {inv.status === 'open' && 'Открыт'}
                                   </span>
                                 </td>
-                                <td className="px-4 py-3.5 text-right whitespace-nowrap">
+                                <td className="px-3 py-3 text-right whitespace-nowrap">
                                   <div className="inline-flex items-center gap-1.5 justify-end">
                                     {inv.totalAmountByn > 0 && (
                                       <button
                                         type="button"
                                         onClick={() => handleOpenInvoiceAct(inv)}
-                                        className="px-3 py-1.5 rounded-full bg-[#EEF0FF] hover:bg-[#dfe3ff] text-[#2F44FF] text-[11px] font-semibold whitespace-nowrap transition-colors cursor-pointer inline-flex items-center gap-1"
+                                        className="px-2.5 py-1.5 rounded-full bg-[#EEF0FF] hover:bg-[#dfe3ff] text-[#2F44FF] text-[11px] font-semibold whitespace-nowrap transition-colors cursor-pointer inline-flex items-center gap-1"
                                       >
                                         <DocumentTextIcon size={13} />
-                                        <span>Акт (PDF)</span>
+                                        <span>Акт (HTML/PDF)</span>
                                       </button>
                                     )}
                                     {inv.status !== 'paid' && (
                                       <button
                                         type="button"
                                         onClick={() => handleMarkInvoicePaid(inv.id)}
-                                        className="px-3 py-1.5 rounded-full bg-[#14141A] hover:bg-[#16804A] text-white text-[11px] font-semibold whitespace-nowrap transition-colors cursor-pointer"
+                                        className="px-2.5 py-1.5 rounded-full bg-[#14141A] hover:bg-[#16804A] text-white text-[11px] font-semibold whitespace-nowrap transition-colors cursor-pointer"
                                       >
-                                        Отметить оплаченным
+                                        Оплачен
                                       </button>
                                     )}
                                   </div>
@@ -1530,43 +1544,43 @@ ${rowsHtml}
                       <table className="w-full text-left text-xs">
                         <thead className="bg-[#F7F8FC] text-[#6B7280] font-semibold border-b border-[#E6E8F0] uppercase tracking-[0.05em] text-[10px]">
                           <tr>
-                            <th className="px-4 py-3.5">Организация</th>
-                            <th className="px-4 py-3.5">Сумма (BYN)</th>
-                            <th className="px-4 py-3.5">Минут</th>
-                            <th className="px-4 py-3.5">Метод оплаты</th>
-                            <th className="px-4 py-3.5">Счёт / чек</th>
-                            <th className="px-4 py-3.5">Дата</th>
-                            <th className="px-4 py-3.5 text-right">Первичный акт</th>
+                            <th className="px-3 py-3">Организация</th>
+                            <th className="px-3 py-3">Сумма</th>
+                            <th className="px-3 py-3">Минут</th>
+                            <th className="px-3 py-3">Метод</th>
+                            <th className="px-3 py-3">Счёт / чек</th>
+                            <th className="px-3 py-3">Дата</th>
+                            <th className="px-3 py-3 text-right">Первичный акт</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-[#ECEEF5]">
                           {transactions.map((tx) => (
                             <tr key={tx.id} className="hover:bg-[#F7F8FC]/80 transition-colors">
-                              <td className="px-4 py-3.5">
-                                <div className="font-semibold text-[#14141A]">{tx.clientName}</div>
+                              <td className="px-3 py-3 max-w-[190px]">
+                                <div className="font-semibold text-[#14141A] truncate" title={tx.clientName}>{tx.clientName}</div>
                                 {tx.unp && <div className="text-[11px] text-[#6B7280] font-mono">УНП: {tx.unp}</div>}
                               </td>
-                              <td className="px-4 py-3.5 font-bold text-[#14141A] text-sm font-mono tabular-nums whitespace-nowrap">
+                              <td className="px-3 py-3 font-bold text-[#14141A] text-sm font-mono tabular-nums whitespace-nowrap">
                                 {tx.amountByn.toFixed(2)} BYN
                               </td>
-                              <td className="px-4 py-3.5 text-[#525866] whitespace-nowrap">{tx.minutesAdded} мин</td>
-                              <td className="px-4 py-3.5 whitespace-nowrap">
+                              <td className="px-3 py-3 text-[#525866] whitespace-nowrap">{tx.minutesAdded} мин</td>
+                              <td className="px-3 py-3 whitespace-nowrap">
                                 <span className="px-2.5 py-1 rounded-full text-[10.5px] font-semibold bg-[#F4F5FA] text-[#525866]">
                                   {tx.paymentMethod === 'bepaid_card' && 'Карта (bePaid)'}
                                   {tx.paymentMethod === 'erip' && 'ЕРИП (bePaid)'}
                                   {tx.paymentMethod === 'bank_transfer_act' && 'Безнал (р/с)'}
                                 </span>
                               </td>
-                              <td className="px-4 py-3.5 font-mono text-[#6B7280] text-[11px] whitespace-nowrap">{tx.invoiceNumber}</td>
-                              <td className="px-4 py-3.5 text-[#6B7280] text-[11px] whitespace-nowrap">{tx.createdAt}</td>
-                              <td className="px-4 py-3.5 text-right whitespace-nowrap">
+                              <td className="px-3 py-3 font-mono text-[#6B7280] text-[11px] whitespace-nowrap">{tx.invoiceNumber}</td>
+                              <td className="px-3 py-3 text-[#6B7280] text-[11px] whitespace-nowrap">{tx.createdAt}</td>
+                              <td className="px-3 py-3 text-right whitespace-nowrap">
                                 <button
                                   type="button"
                                   onClick={() => handleOpenCompletionAct(tx)}
-                                  className="px-3 py-1.5 rounded-full bg-[#EEF0FF] hover:bg-[#dfe3ff] text-[#2F44FF] text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer inline-flex items-center gap-1.5 ml-auto"
+                                  className="px-2.5 py-1.5 rounded-full bg-[#EEF0FF] hover:bg-[#dfe3ff] text-[#2F44FF] text-[11px] font-semibold whitespace-nowrap transition-colors cursor-pointer inline-flex items-center gap-1.5 ml-auto"
                                 >
                                   <DocumentTextIcon size={14} />
-                                  <span>Акт (PDF)</span>
+                                  <span>Акт (HTML/PDF)</span>
                                 </button>
                               </td>
                             </tr>

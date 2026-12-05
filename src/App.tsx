@@ -867,7 +867,6 @@ export function App() {
                 setAgent(updated);
                 setUser(loggedInUser);
                 setPendingVoiceTestSelection(null);
-                ispSaveAgent(updated).catch(() => {});
               } else if (workspace?.agent) {
                 setAgent(withMandatoryNotice(workspace.agent));
                 setUser(loggedInUser);
@@ -906,7 +905,6 @@ export function App() {
                   };
                   updated.systemPrompt = generateSystemPrompt(updated);
                   setAgent(updated);
-                  ispSaveAgent(updated).catch(() => {});
                 }
               }
 

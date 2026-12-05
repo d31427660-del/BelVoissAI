@@ -34,6 +34,8 @@ Options -Indexes
 
 # 3. Заголовки безопасности и доступ к микрофону
 <IfModule mod_headers.c>
+  Header always unset X-Powered-By
+  Header unset X-Powered-By
   Header always set Permissions-Policy "microphone=(self), camera=(), geolocation=()"
   Header always set X-Frame-Options "DENY"
   Header always set Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; media-src 'self' blob: data: https:; connect-src 'self' https://*.bepaid.by; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self' https://checkout.bepaid.by; frame-ancestors 'none'; upgrade-insecure-requests"

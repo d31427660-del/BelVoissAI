@@ -596,7 +596,7 @@ export const VoiceTestModal: React.FC<VoiceTestModalProps> = ({
                 callState === 'connected' ? 'bg-[#6BFF91] animate-pulse' : 'bg-[#D8E738]'
               }`}
             />
-            <span className="font-display text-[13px] font-bold tracking-[-0.01em] text-white">Тест голоса Voxi.by</span>
+            <h2 id={titleId} className="font-display text-[13px] font-bold tracking-[-0.01em] text-white">Тест голоса Voxi.by</h2>
             <span className="px-2.5 py-0.5 rounded-full bg-white/10 border border-white/15 font-mono text-[10px] text-[#6BFF91]">
               Веб-демо в браузере
             </span>
@@ -680,9 +680,9 @@ export const VoiceTestModal: React.FC<VoiceTestModalProps> = ({
               </div>
 
               <div className="space-y-1.5">
-                <h2 id={titleId} className="font-display text-xl font-bold tracking-[-0.025em] text-black">
+                <h3 className="font-display text-xl font-bold tracking-[-0.025em] text-black">
                   {currentTemplate.companyName}
-                </h2>
+                </h3>
                 <p className="text-xs text-[#525252] font-mono">
                   {[currentTemplate.phone, currentTemplate.city ? `г. ${currentTemplate.city}` : '']
                     .filter(Boolean)
@@ -722,9 +722,9 @@ export const VoiceTestModal: React.FC<VoiceTestModalProps> = ({
             <>
               {/* Active Call Identity Header */}
               <div className="text-center space-y-1">
-                <h2 id={titleId} className="font-display text-lg sm:text-xl font-bold tracking-[-0.025em] text-black">
+                <h3 className="font-display text-lg sm:text-xl font-bold tracking-[-0.025em] text-black">
                   {currentTemplate.companyName}
-                </h2>
+                </h3>
                 <p className="text-xs text-[#525252] font-mono">
                   {[
                     currentTemplate.phone,
@@ -925,9 +925,9 @@ export const VoiceTestModal: React.FC<VoiceTestModalProps> = ({
                 <Check size={28} />
               </div>
               <div className="space-y-1">
-                <h2 id={titleId} className="font-display text-xl font-bold tracking-[-0.025em] text-black">
+                <h3 className="font-display text-xl font-bold tracking-[-0.025em] text-black">
                   Звонок завершён
-                </h2>
+                </h3>
                 <p className="text-xs text-[#525252] font-mono">
                   {currentTemplate.companyName} • {formatTime(callDuration)}
                 </p>

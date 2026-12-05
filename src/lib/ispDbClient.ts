@@ -314,6 +314,18 @@ export async function ispRecordCall(callLog: CallLog): Promise<UserSession | nul
   return null;
 }
 
+export async function ispAdminLogout(adminToken: string): Promise<void> {
+  if (!adminToken) return;
+  try {
+    await callIspDb('admin_logout', {
+      method: 'POST',
+      body: { adminToken },
+    });
+  } catch {
+    // ignore network errors on admin logout
+  }
+}
+
 export async function ispAdminLogin(pin: string): Promise<{
   ok: boolean;
   adminToken?: string;

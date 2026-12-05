@@ -404,7 +404,7 @@ async function runAdminPanelTest() {
     });
 
     await page.waitForFunction(() => {
-      return document.body.innerText.includes('Ежемесячные счета (Постоплата)') && document.body.innerText.includes('Акт (PDF)');
+      return document.body.innerText.includes('Ежемесячные счета (Постоплата)') && document.body.innerText.includes('Акт (HTML/PDF)');
     }, { timeout: 4000 });
     console.log('✅ Раздел постоплатных счетов и генерации актов РБ проверен');
 

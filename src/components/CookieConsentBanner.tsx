@@ -81,6 +81,18 @@ export const CookieConsentBanner: React.FC<CookieConsentBannerProps> = ({
     setIsVisible(false);
   };
 
+  useEffect(() => {
+    if (!isVisible) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setShowDetails(false);
+        setIsVisible(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isVisible]);
+
   if (!isVisible) return null;
 
   return (

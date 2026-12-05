@@ -77,6 +77,9 @@ export const AdminOverviewBento: React.FC<AdminOverviewBentoProps> = ({
   const totalInvoicesCount = monthlyInvoices.length;
   const clientsWithoutDid = clients.filter((c) => !c.assignedDid);
   const pausedClients = clients.filter((c) => !c.isActive);
+  const onlineSipClients = clients.filter(
+    (c) => c.isActive && (Boolean(c.assignedDid?.trim()) || c.sipStatus === 'connected')
+  ).length;
 
   // Invoice status bar percentages (minimum visible slice if > 0)
   const paidPct = totalInvoicesCount > 0 ? Math.round((paidInvoices.length / totalInvoicesCount) * 100) : 0;
@@ -491,7 +494,7 @@ export const AdminOverviewBento: React.FC<AdminOverviewBentoProps> = ({
                 className="text-left rounded-[14px] bg-[#14141A] text-white p-3 transition-transform hover:-translate-y-0.5 cursor-pointer"
               >
                 <div className="text-[11px] font-semibold text-white/90">
-                  На линии · {totalActiveClients}
+                  На линии · {onlineSipClients}
                 </div>
                 <div className="mt-1.5 flex items-center gap-1.5 text-[10px] text-white/70">
                   <span className="w-1.5 h-1.5 rounded-full bg-[#22C55E]" />

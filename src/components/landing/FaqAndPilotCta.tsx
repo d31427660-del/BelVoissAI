@@ -270,10 +270,10 @@ export const FaqAndPilotCta: React.FC<FaqAndPilotCtaProps> = ({ onOpenAuth, onOp
             </span>
           </button>
 
+          {showDataArchitecture && (
           <div
             id="voxi-data-architecture-panel"
             ref={dataArchPanelRef}
-            hidden={showDataArchitecture ? undefined : ('until-found' as unknown as boolean)}
           >
             <div className="px-6 pb-7 sm:px-8 sm:pb-8 pt-1 space-y-6 border-t border-black/[0.06]">
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 pt-5 text-[13.5px] leading-relaxed text-[#404040]">
@@ -358,6 +358,7 @@ export const FaqAndPilotCta: React.FC<FaqAndPilotCtaProps> = ({ onOpenAuth, onOp
               </div>
             </div>
           </div>
+          )}
         </div>
 
         {/* Final Conversion CTA Banner */}

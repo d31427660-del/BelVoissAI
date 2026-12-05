@@ -172,6 +172,7 @@ export const ValueAndPricing: React.FC<ValueAndPricingProps> = ({
                     <button
                       type="button"
                       aria-expanded={showAdvancedCalc}
+                      aria-controls="calc-advanced-panel"
                       onClick={() => setShowAdvancedCalc((prev) => !prev)}
                       className="inline-flex items-center gap-2 text-[12.5px] font-semibold text-[#525252] hover:text-black transition-colors cursor-pointer"
                     >
@@ -187,7 +188,7 @@ export const ValueAndPricing: React.FC<ValueAndPricingProps> = ({
                     </button>
 
                     {showAdvancedCalc && (
-                      <div className="mt-4 space-y-4">
+                      <div id="calc-advanced-panel" className="mt-4 space-y-4">
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                           <div className="space-y-1.5">
                             <span className="block text-[12.5px] font-medium text-black">

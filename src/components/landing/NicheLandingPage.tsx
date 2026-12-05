@@ -233,7 +233,7 @@ export const NicheLandingPage: React.FC<NicheLandingPageProps> = ({
       <ValueAndPricing onOpenAuth={onOpenAuth} defaultAverageCheck={page.defaultAvgCheck} />
 
       {/* Open Niche-Specific FAQ & Other Niches Internal Links */}
-      <section className="py-16 lg:py-24 bg-[#F5F5F5] border-t border-black/[0.08]">
+      <section id="faq" className="py-16 lg:py-24 bg-[#F5F5F5] border-t border-black/[0.08] scroll-mt-24">
         <div className="w-full max-w-[1440px] mx-auto px-5 sm:px-8 lg:px-12 space-y-12">
           <div className="space-y-6">
             <h2 className="font-display text-[30px] sm:text-[42px] font-bold tracking-[-0.035em] text-black">

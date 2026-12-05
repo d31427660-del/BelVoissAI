@@ -10,6 +10,9 @@ define('VOXI_MAX_CALL_DURATION_SEC', 300);
 ini_set('display_errors', '0');
 error_reporting(E_ALL);
 date_default_timezone_set('Europe/Minsk');
+if (function_exists('header_remove')) {
+    @header_remove('X-Powered-By');
+}
 
 $GLOBALS['VOXI_DOTENV'] = [];
 
@@ -104,6 +107,9 @@ $VOXI_CONFIG = require __DIR__ . '/config.php';
 
 function voxi_json(array $payload, int $status = 200): never
 {
+    if (function_exists('header_remove')) {
+        @header_remove('X-Powered-By');
+    }
     http_response_code($status);
     header('Content-Type: application/json; charset=utf-8');
     header('Cache-Control: no-store, no-cache, must-revalidate');

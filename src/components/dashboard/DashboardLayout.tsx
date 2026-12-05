@@ -229,9 +229,9 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
         aria-modal={isMobileMenuOpen ? true : undefined}
         aria-label={isMobileMenuOpen ? 'Меню личного кабинета' : undefined}
         className={`
-          fixed inset-y-0 left-0 z-50 w-[min(272px,calc(100dvw-24px))] lg:w-[260px] shrink-0 bg-white border-r border-black/[0.08] flex flex-col justify-between transition-transform duration-200 ease-in-out
-          lg:sticky lg:top-0 lg:h-screen lg:translate-x-0
-          ${isMobileMenuOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full lg:shadow-none'}
+          fixed inset-y-0 left-0 z-50 w-[min(272px,calc(100dvw_-_24px))] lg:w-[260px] shrink-0 bg-white border-r border-black/[0.08] flex flex-col justify-between transition-transform duration-200 ease-in-out overflow-hidden
+          lg:sticky lg:top-0 lg:h-screen lg:translate-x-0 lg:visible lg:pointer-events-auto
+          ${isMobileMenuOpen ? 'translate-x-0 visible pointer-events-auto shadow-2xl' : '-translate-x-full invisible pointer-events-none lg:shadow-none'}
         `}
       >
         <div className="px-5 py-4 space-y-4 overflow-y-auto voxi-scroll">

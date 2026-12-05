@@ -297,6 +297,8 @@ export const NicheScenarios: React.FC<NicheScenariosProps> = ({
   const [selectedCardId, setSelectedCardId] = useState<string>('sto');
   const [playingCardId, setPlayingCardId] = useState<string | null>(null);
   const scrollerRef = useRef<HTMLDivElement>(null);
+  const cardRefs = useRef<Array<HTMLElement | null>>([]);
+  const programmaticScrollUntilRef = useRef<number>(0);
 
   useEffect(() => {
     return () => {
@@ -331,10 +333,47 @@ export const NicheScenarios: React.FC<NicheScenariosProps> = ({
   };
 
   const scrollCarousel = (dir: -1 | 1) => {
-    scrollerRef.current?.scrollBy({
-      left: dir * 439,
-      behavior: 'smooth',
+    const nextIndex = (activeIndex + dir + EDITORIAL_CARDS.length) % EDITORIAL_CARDS.length;
+    const nextCard = EDITORIAL_CARDS[nextIndex];
+    setSelectedCardId(nextCard.cardId);
+
+    const scroller = scrollerRef.current;
+    const targetEl = cardRefs.current[nextIndex];
+    if (scroller && targetEl) {
+      programmaticScrollUntilRef.current = Date.now() + 500;
+      const paddingLeft = parseFloat(window.getComputedStyle(scroller).paddingLeft || '0') || 0;
+      scroller.scrollTo({
+        left: Math.max(0, targetEl.offsetLeft - paddingLeft),
+        behavior: 'smooth',
+      });
+    } else {
+      scroller?.scrollBy({
+        left: dir * 439,
+        behavior: 'smooth',
+      });
+    }
+  };
+
+  const handleScrollerScroll = () => {
+    if (Date.now() < programmaticScrollUntilRef.current) return;
+    const scroller = scrollerRef.current;
+    if (!scroller) return;
+    const paddingLeft = parseFloat(window.getComputedStyle(scroller).paddingLeft || '0') || 0;
+    const currentScrollLeft = scroller.scrollLeft + paddingLeft;
+    let closestIdx = 0;
+    let minDist = Infinity;
+    cardRefs.current.forEach((el, idx) => {
+      if (!el) return;
+      const dist = Math.abs(el.offsetLeft - currentScrollLeft);
+      if (dist < minDist) {
+        minDist = dist;
+        closestIdx = idx;
+      }
     });
+    const matched = EDITORIAL_CARDS[closestIdx];
+    if (matched && matched.cardId !== selectedCardId) {
+      setSelectedCardId(matched.cardId);
+    }
   };
 
   return (
@@ -377,24 +416,21 @@ export const NicheScenarios: React.FC<NicheScenariosProps> = ({
       <div className="relative mt-10 lg:mt-12">
         <div
           ref={scrollerRef}
+          onScroll={handleScrollerScroll}
           className="flex gap-6 overflow-x-auto voxi-no-scrollbar snap-x snap-mandatory pl-5 sm:pl-8 lg:pl-12 pr-12 pb-6"
         >
-          {EDITORIAL_CARDS.map((card) => {
+          {EDITORIAL_CARDS.map((card, idx) => {
             const isSelected = card.cardId === selectedCardId;
             const isPlaying = playingCardId === card.cardId;
 
             return (
-              <div
+              <article
                 key={card.cardId}
-                role="button"
-                tabIndex={0}
-                onClick={() => setSelectedCardId(card.cardId)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    setSelectedCardId(card.cardId);
-                  }
+                ref={(el) => {
+                  cardRefs.current[idx] = el;
                 }}
+                aria-label={card.footerLeft}
+                onClick={() => setSelectedCardId(card.cardId)}
                 style={{ backgroundColor: card.cardBg }}
                 className={`group relative shrink-0 snap-start w-[310px] sm:w-[390px] lg:w-[415px] h-[470px] sm:h-[540px] lg:h-[558px] rounded-[24px] p-6 flex flex-col justify-between overflow-hidden cursor-pointer transition-transform duration-300 ${
                   isSelected ? 'ring-2 ring-black ring-offset-4 ring-offset-white' : ''
@@ -512,7 +548,7 @@ export const NicheScenarios: React.FC<NicheScenariosProps> = ({
                   <span>{card.footerLeft}</span>{' '}
                   <span className="opacity-75">{card.footerRight}</span>
                 </div>
-              </div>
+              </article>
             );
           })}
         </div>

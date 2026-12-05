@@ -174,6 +174,69 @@ function voxi_get_admin_hmac_token(array $cfg, ?int $expiresAt = null): string
     return "{$exp}.{$sig}";
 }
 
+function voxi_admin_revoked_tokens_file(): string
+{
+    return rtrim(sys_get_temp_dir(), DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . 'voxi_admin_revoked_tokens.json';
+}
+
+function voxi_is_admin_token_revoked(string $token): bool
+{
+    if ($token === '') {
+        return false;
+    }
+    $file = voxi_admin_revoked_tokens_file();
+    if (!is_file($file)) {
+        return false;
+    }
+    $raw = @file_get_contents($file);
+    if (!is_string($raw) || $raw === '') {
+        return false;
+    }
+    $map = json_decode($raw, true);
+    if (!is_array($map)) {
+        return false;
+    }
+    $hash = hash('sha256', $token);
+    return isset($map[$hash]) && (int)$map[$hash] >= time();
+}
+
+function voxi_revoke_admin_token(string $token): void
+{
+    $token = trim($token);
+    if ($token === '' || !str_contains($token, '.')) {
+        return;
+    }
+    [$expStr] = explode('.', $token, 2);
+    $exp = ctype_digit($expStr) ? (int)$expStr : (time() + 12 * 3600);
+    $now = time();
+    if ($exp < $now) {
+        return;
+    }
+    $file = voxi_admin_revoked_tokens_file();
+    $fp = @fopen($file, 'c+');
+    if (!is_resource($fp)) {
+        return;
+    }
+    @flock($fp, LOCK_EX);
+    $raw = @stream_get_contents($fp);
+    $map = is_string($raw) && $raw !== '' ? json_decode($raw, true) : [];
+    if (!is_array($map)) {
+        $map = [];
+    }
+    foreach ($map as $k => $v) {
+        if ((int)$v < $now) {
+            unset($map[$k]);
+        }
+    }
+    $map[hash('sha256', $token)] = $exp;
+    @ftruncate($fp, 0);
+    @rewind($fp);
+    @fwrite($fp, (string)json_encode($map));
+    @fflush($fp);
+    @flock($fp, LOCK_UN);
+    @fclose($fp);
+}
+
 function voxi_verify_admin_request(array $cfg, array $body = []): bool
 {
     $masterPin = trim((string)($cfg['admin_master_pin'] ?? ''));
@@ -182,6 +245,9 @@ function voxi_verify_admin_request(array $cfg, array $body = []): bool
     }
     $provided = trim((string)($_SERVER['HTTP_X_ADMIN_TOKEN'] ?? ($body['adminToken'] ?? '')));
     if ($provided !== '' && str_contains($provided, '.')) {
+        if (voxi_is_admin_token_revoked($provided)) {
+            return false;
+        }
         [$expStr, $sig] = explode('.', $provided, 2);
         if (ctype_digit($expStr) && (int)$expStr >= time()) {
             $expected = voxi_get_admin_hmac_token($cfg, (int)$expStr);
@@ -209,17 +275,30 @@ if ($action === 'admin_login') {
     }
     voxi_enforce_rate_limit('admin_login', 5, 60);
     if (trim((string)($VOXI_CONFIG['admin_master_pin'] ?? '')) === '') {
-        voxi_json(['ok' => false, 'error' => 'ADMIN_MASTER_PIN не настроен на сервере'], 503);
+        voxi_json(['ok' => false, 'error' => 'Авторизация администратора временно недоступна'], 503);
     }
     $loginBody = voxi_read_json_body();
     if (!voxi_verify_admin_request($VOXI_CONFIG, $loginBody)) {
-        voxi_json(['ok' => false, 'error' => 'Неверный мастер PIN-код или пароль администратора'], 401);
+        voxi_json(['ok' => false, 'error' => 'Неверный мастер PIN-код администратора'], 401);
     }
     voxi_json([
         'ok' => true,
         'adminToken' => voxi_get_admin_hmac_token($VOXI_CONFIG),
         'dbConfigured' => voxi_is_db_configured($VOXI_CONFIG),
     ]);
+}
+
+// --- POST ?action=admin_logout ---
+if ($action === 'admin_logout') {
+    if ($method !== 'POST') {
+        voxi_json(['ok' => false, 'error' => 'Method Not Allowed'], 405);
+    }
+    $logoutBody = voxi_read_json_body();
+    $provided = trim((string)($_SERVER['HTTP_X_ADMIN_TOKEN'] ?? ($logoutBody['adminToken'] ?? '')));
+    if ($provided !== '') {
+        voxi_revoke_admin_token($provided);
+    }
+    voxi_json(['ok' => true]);
 }
 
 if ($action === 'status') {
@@ -369,7 +448,7 @@ if ($action === 'admin_data') {
             'sipServer' => (string)($u['sip_server'] ?: 'sip.a1.by:5060'),
             'sipLogin' => (string)($u['sip_login'] ?? ''),
             'sipRegistrationId' => (string)($u['vox_sip_registration_id'] ?? ''),
-            'isActive' => !isset($u['agent_active']) || (bool)$u['agent_active'],
+            'isActive' => isset($u['agent_active']) ? ((int)$u['agent_active'] !== 0) : true,
             'createdAt' => !empty($u['created_at']) ? date('d.m.Y', strtotime((string)$u['created_at'])) : date('d.m.Y'),
             'contractNumber' => 'ДГ-' . date('Y') . '/' . substr($uid, 0, 4),
         ];
@@ -552,10 +631,7 @@ if ($action === 'admin_add_minutes') {
         voxi_json(['ok' => false, 'notFoundInDb' => true, 'error' => 'Клиент не найден в базе данных'], 404);
     }
 
-    $rate = (float)($targetUser['rate_per_minute'] ?? 0.45);
-    if ($rate <= 0) {
-        $rate = 0.45;
-    }
+    $rate = VOXI_FIXED_RATE_PER_MINUTE;
     $amountByn = round($minutesToAdd * $rate, 2);
     $txId = voxi_uuid();
 
@@ -602,12 +678,80 @@ if ($action === 'admin_toggle_client') {
         voxi_json(['ok' => false, 'error' => 'Требуется авторизация администратора'], 401);
     }
     $targetClientId = trim((string)($body['clientId'] ?? ''));
+    if ($targetClientId === '') {
+        voxi_json(['ok' => false, 'error' => 'Не указан ID клиента'], 400);
+    }
     $isActive = !empty($body['isActive']) ? 1 : 0;
-    if ($targetClientId !== '') {
+
+    $stmtUser = $pdo->prepare('SELECT * FROM users WHERE id = ? LIMIT 1');
+    $stmtUser->execute([$targetClientId]);
+    $targetUser = $stmtUser->fetch();
+    if (!is_array($targetUser)) {
+        voxi_json(['ok' => false, 'error' => 'Клиент не найден в базе данных'], 404);
+    }
+
+    $stmtCheck = $pdo->prepare('SELECT id FROM assistants WHERE user_id = ? LIMIT 1');
+    $stmtCheck->execute([$targetClientId]);
+    $existingAssistant = $stmtCheck->fetch();
+
+    if (is_array($existingAssistant)) {
         $pdo->prepare('UPDATE assistants SET is_active = ?, updated_at = NOW() WHERE user_id = ?')
             ->execute([$isActive, $targetClientId]);
+    } else {
+        $companyName = (string)($targetUser['company_name'] ?: 'Компания РБ');
+        $niche = (string)($targetUser['niche'] ?: 'auto_service');
+        $voice = ($niche === 'auto_service') ? 'maxim' : 'anna';
+        $voiceLabel = $voice === 'maxim' ? 'Максим' : 'Анна';
+        $agentId = voxi_uuid();
+        $firstMsg = "Здравствуйте! Вас приветствует компания «{$companyName}», голосовой ИИ-ассистент {$voiceLabel}. Разговор записывается в целях контроля качества. Чем могу вам помочь?";
+        $agentConfig = [
+            'id' => $agentId,
+            'name' => "{$voiceLabel} — {$companyName}",
+            'niche' => $niche,
+            'businessActivity' => (string)($targetUser['business_sphere'] ?? ''),
+            'voice' => $voice,
+            'speechRate' => 1.0,
+            'formality' => 'friendly',
+            'companyName' => $companyName,
+            'city' => 'Минск',
+            'address' => '',
+            'phone' => (string)($targetUser['owner_phone'] ?? ''),
+            'workingHours' => 'Пн-Вс с 09:00 до 21:00',
+            'pricingAndServices' => '',
+            'knowledgeBase' => '',
+            'firstMessage' => $firstMsg,
+            'systemPrompt' => '',
+            'isActive' => (bool)$isActive,
+        ];
+        $pdo->prepare(
+            'INSERT INTO assistants (
+               id, user_id, name, niche, voice, speech_rate, formality,
+               company_name, city, address, phone, working_hours,
+               pricing_and_services, knowledge_base, first_message, system_prompt,
+               config_json, is_active
+             ) VALUES (?, ?, ?, ?, ?, 1.00, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+        )->execute([
+            $agentId,
+            $targetClientId,
+            $agentConfig['name'],
+            $niche,
+            $voice,
+            'friendly',
+            $companyName,
+            'Минск',
+            '',
+            (string)($targetUser['owner_phone'] ?? ''),
+            $agentConfig['workingHours'],
+            '',
+            '',
+            $firstMsg,
+            '',
+            json_encode($agentConfig, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+            $isActive,
+        ]);
     }
-    voxi_json(['ok' => true]);
+
+    voxi_json(['ok' => true, 'clientId' => $targetClientId, 'isActive' => (bool)$isActive]);
 }
 
 // --- POST ?action=admin_update_client_sip ---
@@ -1480,8 +1624,64 @@ if ($action === 'toggle_my_bot') {
         voxi_json(['ok' => false, 'error' => 'Линия приостановлена из-за достижения порога постоплаты 100 BYN. Пожалуйста, оплатите текущий счёт.'], 403);
     }
     $nextActive = !empty($body['isActive']) ? 1 : 0;
-    $pdo->prepare('UPDATE assistants SET is_active = ?, updated_at = NOW() WHERE user_id = ?')
-        ->execute([$nextActive, $userId]);
+    $stmtCheck = $pdo->prepare('SELECT id FROM assistants WHERE user_id = ? LIMIT 1');
+    $stmtCheck->execute([$userId]);
+    if ($stmtCheck->fetch()) {
+        $pdo->prepare('UPDATE assistants SET is_active = ?, updated_at = NOW() WHERE user_id = ?')
+            ->execute([$nextActive, $userId]);
+    } else {
+        $companyName = (string)($authUser['company_name'] ?: 'Компания РБ');
+        $niche = (string)($authUser['niche'] ?: 'auto_service');
+        $voice = ($niche === 'auto_service') ? 'maxim' : 'anna';
+        $voiceLabel = $voice === 'maxim' ? 'Максим' : 'Анна';
+        $agentId = voxi_uuid();
+        $firstMsg = "Здравствуйте! Вас приветствует компания «{$companyName}», голосовой ИИ-ассистент {$voiceLabel}. Разговор записывается в целях контроля качества. Чем могу вам помочь?";
+        $agentConfig = [
+            'id' => $agentId,
+            'name' => "{$voiceLabel} — {$companyName}",
+            'niche' => $niche,
+            'businessActivity' => (string)($authUser['business_sphere'] ?? ''),
+            'voice' => $voice,
+            'speechRate' => 1.0,
+            'formality' => 'friendly',
+            'companyName' => $companyName,
+            'city' => 'Минск',
+            'address' => '',
+            'phone' => (string)($authUser['owner_phone'] ?? ''),
+            'workingHours' => 'Пн-Вс с 09:00 до 21:00',
+            'pricingAndServices' => '',
+            'knowledgeBase' => '',
+            'firstMessage' => $firstMsg,
+            'systemPrompt' => '',
+            'isActive' => (bool)$nextActive,
+        ];
+        $pdo->prepare(
+            'INSERT INTO assistants (
+               id, user_id, name, niche, voice, speech_rate, formality,
+               company_name, city, address, phone, working_hours,
+               pricing_and_services, knowledge_base, first_message, system_prompt,
+               config_json, is_active
+             ) VALUES (?, ?, ?, ?, ?, 1.00, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+        )->execute([
+            $agentId,
+            $userId,
+            $agentConfig['name'],
+            $niche,
+            $voice,
+            'friendly',
+            $companyName,
+            'Минск',
+            '',
+            (string)($authUser['owner_phone'] ?? ''),
+            $agentConfig['workingHours'],
+            '',
+            '',
+            $firstMsg,
+            '',
+            json_encode($agentConfig, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+            $nextActive,
+        ]);
+    }
     voxi_json(['ok' => true, 'isActive' => (bool)$nextActive]);
 }
 
@@ -1751,8 +1951,8 @@ if ($action === 'record_call') {
 // --- POST ?action=update_number_rental_mode ---
 if ($action === 'update_number_rental_mode') {
     try {
-        $rentalMode = ((string)($body['numberRentalMode'] ?? 'rental')) === 'own_sip' ? 'own_sip' : 'rental';
-        $subFee = $rentalMode === 'own_sip' ? 0.00 : 15.00;
+        $rentalMode = ((string)($body['numberRentalMode'] ?? 'own_sip')) === 'own_sip' ? 'own_sip' : 'rental';
+        $subFee = VOXI_FIXED_SUBSCRIPTION_BYN;
 
         $pdo->prepare(
             'UPDATE users
