@@ -2,9 +2,8 @@ import React, { useState, useEffect, Suspense, lazy } from 'react';
 import { SolarProvider } from '@solar-icons/react';
 import { Navbar } from './components/Navbar';
 import { ScrollProgressBar } from './components/landing/ScrollProgressBar';
-import { Hero } from './components/landing/Hero';
+import { Hero, HeroShowcaseCards } from './components/landing/Hero';
 import { CallJourneyScroll } from './components/landing/CallJourneyScroll';
-import { BeforeAfterComparison } from './components/landing/BeforeAfterComparison';
 import { NicheScenarios } from './components/landing/NicheScenarios';
 import { TelephonyIntegrations } from './components/landing/TelephonyIntegrations';
 import { ValueAndPricing } from './components/landing/ValueAndPricing';
@@ -621,6 +620,8 @@ export function App() {
               }}
             />
 
+            <TelephonyIntegrations />
+
             <CallJourneyScroll
               onOpenAuth={() => {
                 if (user) setCurrentView('dashboard');
@@ -640,9 +641,7 @@ export function App() {
               onNavigateRoute={navigateToRoute}
             />
 
-            <TelephonyIntegrations />
-
-            <BeforeAfterComparison />
+            <HeroShowcaseCards />
 
             <ValueAndPricing
               onOpenAuth={() => {

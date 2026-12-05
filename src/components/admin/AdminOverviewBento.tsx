@@ -428,8 +428,8 @@ export const AdminOverviewBento: React.FC<AdminOverviewBentoProps> = ({
               <div className="space-y-2 text-xs">
                 {[
                   { name: 'bePaid РБ (ЕРИП / Карты)', desc: 'Оплата в 1 клик из SMS', ok: isDbConnected },
-                  { name: 'МТС SIP (sip.mts.by)', desc: 'Перехват *61* / SIP', ok: isDbConnected },
-                  { name: 'А1 SIP (sip.a1.by)', desc: 'ВАТС / выделенные DID', ok: isDbConnected },
+                  { name: 'МТС SIP (sip.mts.by)', desc: 'Облачная АТС клиента (SIP)', ok: isDbConnected },
+                  { name: 'А1 SIP (sip.a1.by)', desc: 'Виртуальная АТС клиента (SIP)', ok: isDbConnected },
                   {
                     name: 'ISPmanager MySQL (hoster.by)',
                     desc: isDbConnected ? 'Подключение активно' : isLoadingAdminData ? 'Подключение…' : 'Нет подключения',

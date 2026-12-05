@@ -1,21 +1,17 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { motion, useReducedMotion } from 'framer-motion';
 import {
   CloseCircleIcon,
   LetterIcon,
   LockKeyholeMinimalisticIcon,
-  Buildings2Icon,
   PhoneCallingRoundedIcon,
-  DocumentTextIcon,
   ArrowRightIcon,
-  ShieldCheckIcon,
   CheckCircleIcon,
   EyeIcon,
   EyeClosedIcon,
   UserRoundedIcon,
   ChatRoundDotsIcon,
-  LinkMinimalistic2Icon,
   MicrophoneIcon,
-  AltArrowDownIcon,
 } from '@solar-icons/react/bold-duotone';
 import {
   getIspDbStatus,
@@ -29,7 +25,7 @@ import {
 import { BusinessNiche, UserSession, VoiceId } from '../types';
 import { LegalDocType } from './Footer';
 import { BusinessSpherePicker } from './BusinessSpherePicker';
-import { LoadingSuccessButton, SlidingTabs } from '@/components/motion';
+import { LoadingSuccessButton } from '@/components/motion';
 
 export type AuthModalMode = 'lead' | 'signin' | 'signup' | 'reset' | 'confirm_reset';
 
@@ -63,7 +59,7 @@ const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const BY_PHONE_REGEX = /^375(29|33|44|25|17|15|16|21|22|23)\d{7}$/;
 const BY_OPERATOR_CODES = new Set(['29', '33', '44', '25', '17', '15', '16', '21', '22', '23']);
 
-type FieldName = 'contact' | 'phone' | 'sphere' | 'unp' | 'email' | 'password' | 'consent';
+type FieldName = 'contact' | 'phone' | 'sphere' | 'email' | 'password' | 'consent';
 type FieldErrors = Partial<Record<FieldName, string>>;
 
 function normalizeMode(m?: AuthModalMode): 'lead' | 'signin' | 'reset' | 'confirm_reset' {
@@ -154,6 +150,112 @@ const CONTACT_CHANNEL_OPTIONS: Array<{ value: LeadContactChannel; label: string 
   { value: 'viber', label: 'Viber' },
 ];
 
+const VoiceWaveLine: React.FC = () => {
+  const prefersReducedMotion = useReducedMotion();
+
+  const primaryWavePath =
+    'M 0 22 C 20 8, 40 8, 60 22 C 80 36, 100 36, 120 22 C 140 8, 160 8, 180 22 C 200 36, 220 36, 240 22 C 260 8, 280 8, 300 22 C 320 36, 340 36, 360 22 C 380 8, 400 8, 420 22 C 440 36, 460 36, 480 22 C 500 8, 520 8, 540 22 C 560 36, 580 36, 600 22 C 620 8, 640 8, 660 22 C 680 36, 700 36, 720 22';
+  const secondaryWavePath =
+    'M 0 22 C 30 11, 60 11, 90 22 C 120 33, 150 33, 180 22 C 210 11, 240 11, 270 22 C 300 33, 330 33, 360 22 C 390 11, 420 11, 450 22 C 480 33, 510 33, 540 22 C 570 11, 600 11, 630 22 C 660 33, 690 33, 720 22';
+
+  return (
+    <div
+      aria-hidden="true"
+      className="relative flex-1 h-10 rounded-[14px] bg-[#F5F5F7]/90 border border-black/[0.06] shadow-[inset_0_1px_0_rgba(255,255,255,0.95)] overflow-hidden flex items-center"
+    >
+      {/* Subtle liquid glass sheen */}
+      <div className="pointer-events-none absolute inset-x-10 top-1/2 -translate-y-1/2 h-4 rounded-full bg-emerald-400/15 blur-xl" />
+      <div className="pointer-events-none absolute inset-x-0 top-1/2 h-px bg-gradient-to-r from-transparent via-black/[0.06] to-transparent" />
+
+      <div
+        className="relative w-full h-full overflow-hidden flex items-center"
+        style={{
+          maskImage: 'linear-gradient(90deg, transparent 0%, black 14%, black 86%, transparent 100%)',
+          WebkitMaskImage: 'linear-gradient(90deg, transparent 0%, black 14%, black 86%, transparent 100%)',
+        }}
+      >
+        <motion.svg
+          viewBox="0 0 720 44"
+          preserveAspectRatio="none"
+          className="absolute left-0 top-0 h-full w-[200%] will-change-transform"
+          animate={
+            prefersReducedMotion
+              ? undefined
+              : {
+                  x: ['0%', '-50%'],
+                  scaleY: [0.65, 1.05, 0.78, 1.12, 0.65],
+                }
+          }
+          transition={{
+            x: { repeat: Infinity, duration: 5.2, ease: 'linear' },
+            scaleY: { repeat: Infinity, duration: 3.4, ease: 'easeInOut' },
+          }}
+        >
+          <path
+            d={secondaryWavePath}
+            fill="none"
+            stroke="rgba(16, 185, 129, 0.38)"
+            strokeWidth="1.5"
+            strokeLinecap="round"
+          />
+        </motion.svg>
+
+        <motion.svg
+          viewBox="0 0 720 44"
+          preserveAspectRatio="none"
+          className="absolute left-0 top-0 h-full w-[200%] blur-[2.5px] opacity-30 will-change-transform"
+          animate={
+            prefersReducedMotion
+              ? undefined
+              : {
+                  x: ['-50%', '0%'],
+                  scaleY: [0.8, 1.2, 0.72, 1.14, 0.8],
+                }
+          }
+          transition={{
+            x: { repeat: Infinity, duration: 3.8, ease: 'linear' },
+            scaleY: { repeat: Infinity, duration: 2.7, ease: 'easeInOut' },
+          }}
+        >
+          <path
+            d={primaryWavePath}
+            fill="none"
+            stroke="#10B981"
+            strokeWidth="3"
+            strokeLinecap="round"
+          />
+        </motion.svg>
+
+        <motion.svg
+          viewBox="0 0 720 44"
+          preserveAspectRatio="none"
+          className="absolute left-0 top-0 h-full w-[200%] will-change-transform"
+          animate={
+            prefersReducedMotion
+              ? undefined
+              : {
+                  x: ['-50%', '0%'],
+                  scaleY: [0.8, 1.2, 0.72, 1.14, 0.8],
+                }
+          }
+          transition={{
+            x: { repeat: Infinity, duration: 3.8, ease: 'linear' },
+            scaleY: { repeat: Infinity, duration: 2.7, ease: 'easeInOut' },
+          }}
+        >
+          <path
+            d={primaryWavePath}
+            fill="none"
+            stroke="#1d1d1f"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+          />
+        </motion.svg>
+      </div>
+    </div>
+  );
+};
+
 export const AuthModal: React.FC<AuthModalProps> = ({
   isOpen,
   onClose,
@@ -175,16 +277,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
 
-  // Turnkey Lead Form state
+  // Minimal 3-step Turnkey Lead Form state
   const [contactName, setContactName] = useState('');
-  const [companyName, setCompanyName] = useState('');
   const [ownerPhone, setOwnerPhone] = useState('+375 ');
   const [contactChannel, setContactChannel] = useState<LeadContactChannel>('telegram');
-  const [telegramUsername, setTelegramUsername] = useState('');
   const [businessSphere, setBusinessSphere] = useState(() => leadContext?.initialSphere || '');
-  const [unp, setUnp] = useState('');
-  const [showCommentBlock, setShowCommentBlock] = useState(false);
-  const [commentOrLink, setCommentOrLink] = useState('');
   const [consentAccepted, setConsentAccepted] = useState(false);
   const [leadSuccessMessage, setLeadSuccessMessage] = useState('');
 
@@ -195,7 +292,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
   const contactInputRef = useRef<HTMLInputElement>(null);
   const phoneInputRef = useRef<HTMLInputElement>(null);
-  const unpInputRef = useRef<HTMLInputElement>(null);
   const emailInputRef = useRef<HTMLInputElement>(null);
   const passwordInputRef = useRef<HTMLInputElement>(null);
   const consentInputRef = useRef<HTMLInputElement>(null);
@@ -299,8 +395,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
   const handlePhoneChange = (rawNext: string) => {
     let nextLocal = extractBelarusLocalDigits(rawNext);
-    // Allow smooth backspacing through mask punctuation like ") " or "-"
-    if (rawNext.length < ownerPhone.length && nextLocal === localPhoneDigits && nextLocal.length > 0) {
+    if (ownerPhone.length - rawNext.length === 1 && nextLocal === localPhoneDigits && nextLocal.length > 0) {
       nextLocal = nextLocal.slice(0, -1);
     }
     setOwnerPhone(formatBelarusPhone(nextLocal));
@@ -327,18 +422,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     }
 
     if (!businessSphere.trim()) {
-      nextErrors.sphere = 'Выберите сферу бизнеса из списка или укажите свою';
+      nextErrors.sphere = 'Выберите сферу бизнеса или укажите свою';
       firstInvalid ??= 'sphere';
     }
 
-    const unpDigits = unp.replace(/\D+/g, '');
-    if (unpDigits.length > 0 && unpDigits.length !== 9) {
-      nextErrors.unp = 'УНП в Беларуси состоит из 9 цифр (или оставьте поле пустым)';
-      firstInvalid ??= 'unp';
-    }
-
     if (!consentAccepted) {
-      nextErrors.consent = 'Подтвердите согласие на обработку персональных данных (Закон РБ № 99-З)';
+      nextErrors.consent = 'Подтвердите согласие на обработку данных (Закон РБ № 99-З)';
       firstInvalid ??= 'consent';
     }
 
@@ -346,7 +435,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       setFieldErrors(nextErrors);
       if (firstInvalid === 'contact') contactInputRef.current?.focus();
       else if (firstInvalid === 'phone') phoneInputRef.current?.focus();
-      else if (firstInvalid === 'unp') unpInputRef.current?.focus();
       else if (firstInvalid === 'consent') consentInputRef.current?.focus();
       return;
     }
@@ -354,16 +442,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     setFieldErrors({});
     setLoading(true);
     try {
-      const cleanTg = telegramUsername.trim().replace(/^@+/, '');
       const res = await ispSubmitLead({
         contactName: contactName.trim(),
-        companyName: companyName.trim() || undefined,
         ownerPhone: '+' + fullPhoneDigits,
         businessSphere: businessSphere.trim(),
-        unp: unpDigits || undefined,
         contactChannel,
-        telegramUsername: contactChannel === 'telegram' && cleanTg ? '@' + cleanTg : undefined,
-        commentOrLink: commentOrLink.trim() || undefined,
         sourcePage:
           leadContext?.sourcePage ||
           (typeof window !== 'undefined' ? window.location.pathname : undefined),
@@ -451,15 +534,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     const parts = [
       'Здравствуйте! Оставил(а) заявку на подключение Voxi.by.',
       contactName.trim() ? `Имя: ${contactName.trim()}` : '',
-      companyName.trim() ? `Компания: ${companyName.trim()}` : '',
       businessSphere.trim() ? `Сфера: ${businessSphere.trim()}` : '',
       localPhoneDigits.length === 9 ? `Телефон: ${formatBelarusPhone(localPhoneDigits)}` : '',
     ].filter(Boolean);
     return `https://t.me/voxi_manager?text=${encodeURIComponent(parts.join(' | '))}`;
-  }, [contactName, companyName, businessSphere, localPhoneDigits]);
+  }, [contactName, businessSphere, localPhoneDigits]);
 
   const isLeadMode = mode === 'lead';
-  const showModeTabs = mode === 'lead' || mode === 'signin';
 
   return (
     <dialog
@@ -472,115 +553,129 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       }}
       onPointerDown={handlePointerDown}
       onPointerUp={handlePointerUp}
-      className={`w-[calc(100%-1.5rem)] ${
-        isLeadMode ? 'max-w-lg' : 'max-w-md'
-      } rounded-[24px] bg-white border border-black/[0.1] shadow-2xl p-0 text-black backdrop:bg-black/65 backdrop:backdrop-blur-sm open:animate-fadeIn m-auto transition-[max-width] duration-200`}
+      className="w-[calc(100%-1.5rem)] max-w-[440px] rounded-[28px] bg-white/90 backdrop-blur-2xl backdrop-saturate-150 border border-white/85 shadow-[0_32px_90px_-24px_rgba(15,23,42,0.26),0_0_0_1px_rgba(15,23,42,0.08),inset_0_1px_0_rgba(255,255,255,0.95)] p-0 text-[#1d1d1f] overflow-hidden backdrop:bg-black/32 backdrop:backdrop-blur-md open:animate-fadeIn m-auto"
     >
-      {/* Header */}
-      <div className="px-6 sm:px-7 pt-5 pb-4 border-b border-black/[0.08] space-y-3.5">
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <p className="font-mono text-[10.5px] uppercase tracking-[0.12em] text-[#737373] mb-1">
-              {isLeadMode ? 'ЗАПУСК ЗА 1–2 РАБОЧИХ ДНЯ · БЕЗ АБОНПЛАТЫ' : 'VOXI.BY · КАБИНЕТ КЛИЕНТА'}
-            </p>
-            <h1 id="auth-modal-title" className="font-display text-xl font-bold tracking-[-0.025em] text-black">
-              {isLeadMode
-                ? 'Оставить заявку на подключение'
-                : mode === 'reset'
-                ? 'Восстановление доступа'
-                : mode === 'confirm_reset'
-                ? 'Новый пароль'
-                : 'Вход в кабинет'}
-            </h1>
+      <div className="p-6 sm:p-7 space-y-5 max-h-[88vh] overflow-y-auto">
+        {/* Header */}
+        {isLeadMode ? (
+          leadSuccessMessage ? (
+            <div className="flex justify-end">
+              <button
+                type="button"
+                aria-label="Закрыть окно"
+                onClick={() => onClose('dismiss')}
+                className="w-9 h-9 rounded-full bg-black/[0.045] hover:bg-black/[0.09] text-[#525252] hover:text-black flex items-center justify-center transition-colors cursor-pointer shrink-0"
+              >
+                <CloseCircleIcon size={18} aria-hidden="true" />
+              </button>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              <div className="flex items-center gap-3">
+                <VoiceWaveLine />
+                <button
+                  type="button"
+                  aria-label="Закрыть окно"
+                  onClick={() => onClose('dismiss')}
+                  className="w-10 h-10 rounded-full bg-black/[0.045] hover:bg-black/[0.09] text-[#525252] hover:text-black flex items-center justify-center transition-colors cursor-pointer shrink-0"
+                >
+                  <CloseCircleIcon size={18} aria-hidden="true" />
+                </button>
+              </div>
+
+              <div className="space-y-1">
+                <h1
+                  id="auth-modal-title"
+                  className="font-display text-[22px] font-bold tracking-[-0.03em] leading-tight text-[#1d1d1f]"
+                >
+                  Подключим Voxi под ключ
+                </h1>
+                <p className="text-[13px] text-[#6e6e73]">
+                  Запуск за 1–2 дня · 0 BYN/мес · 0.65 BYN/мин
+                </p>
+              </div>
+            </div>
+          )
+        ) : (
+          <div className="flex items-start justify-between gap-3">
+            <div className="space-y-1">
+              <p className="font-mono text-[10.5px] uppercase tracking-[0.12em] text-[#86868b]">
+                VOXI.BY · КАБИНЕТ
+              </p>
+              <h1
+                id="auth-modal-title"
+                className="font-display text-[21px] font-bold tracking-[-0.025em] text-[#1d1d1f]"
+              >
+                {mode === 'reset'
+                  ? 'Восстановление доступа'
+                  : mode === 'confirm_reset'
+                  ? 'Новый пароль'
+                  : 'Вход в кабинет'}
+              </h1>
+            </div>
+            <button
+              type="button"
+              aria-label="Закрыть окно"
+              onClick={() => onClose('dismiss')}
+              className="w-10 h-10 rounded-full bg-black/[0.045] hover:bg-black/[0.09] text-[#525252] hover:text-black flex items-center justify-center transition-colors cursor-pointer shrink-0"
+            >
+              <CloseCircleIcon size={18} aria-hidden="true" />
+            </button>
           </div>
-          <button
-            type="button"
-            aria-label="Закрыть окно"
-            onClick={() => onClose('dismiss')}
-            className="w-11 h-11 rounded-full bg-[#F5F5F5] hover:bg-black hover:text-white text-[#525252] flex items-center justify-center transition-colors cursor-pointer shrink-0"
-          >
-            <CloseCircleIcon size={18} aria-hidden="true" />
-          </button>
-        </div>
-
-        {showModeTabs && !leadSuccessMessage && (
-          <SlidingTabs<'lead' | 'signin'>
-            ariaLabel="Режим окна: заявка или вход"
-            value={mode}
-            onChange={(next) => switchMode(next)}
-            options={[
-              { value: 'lead', label: 'Оставить заявку' },
-              { value: 'signin', label: 'Войти в кабинет' },
-            ]}
-            className="w-full grid grid-cols-2 bg-[#F5F5F5] border-black/[0.08] p-1"
-            tabClassName="w-full min-h-[38px] text-[13px] font-semibold"
-            activePillClassName="bg-white shadow-sm"
-          />
         )}
-      </div>
 
-      {/* Body */}
-      <div className="p-6 sm:p-7 space-y-5 max-h-[82vh] overflow-y-auto">
         {serverErrorMessage && (
           <div
             id="auth-form-server-error"
             role="alert"
-            className="p-3.5 rounded-[14px] bg-[#FFF5F3] border border-[#FE432A]/40 text-[#991B1B] font-medium text-[12.5px]"
+            className="p-3.5 rounded-[14px] bg-[#FFF5F3] border border-[#FE432A]/35 text-[#991B1B] font-medium text-[12.5px]"
           >
             {serverErrorMessage}
           </div>
         )}
 
         {infoMessage && (
-          <div role="status" className="p-3.5 rounded-[14px] bg-[#0A0A0A] text-white font-medium text-[12.5px]">
+          <div role="status" className="p-3.5 rounded-[14px] bg-[#1d1d1f] text-white font-medium text-[12.5px]">
             {infoMessage}
           </div>
         )}
 
+        {/* Lead Mode */}
         {isLeadMode ? (
           leadSuccessMessage ? (
-            <div role="status" className="py-2 space-y-4 text-center">
-              <div className="w-14 h-14 rounded-full bg-[#6BFF91] text-black flex items-center justify-center mx-auto">
-                <CheckCircleIcon size={30} />
+            <div role="status" className="space-y-4 text-center">
+              <div className="w-13 h-13 rounded-full bg-emerald-500/12 text-emerald-600 flex items-center justify-center mx-auto">
+                <CheckCircleIcon size={28} />
               </div>
               <div className="space-y-1.5">
-                <h2 className="font-display text-lg font-bold text-black">
-                  Заявка отправлена инженеру!
+                <h2 className="font-display text-[19px] font-bold tracking-[-0.02em] text-[#1d1d1f]">
+                  Заявка отправлена
                 </h2>
-                <p className="text-[13px] text-[#525252] leading-relaxed">
-                  {leadSuccessMessage}
+                <p className="text-[13px] text-[#6e6e73] leading-relaxed">
+                  Инженер свяжется с вами ({contactChannel === 'call' ? 'звонком' : contactChannel === 'viber' ? 'в Viber' : 'в Telegram'}) в течение 15 минут.
                 </p>
-              </div>
-              <div className="p-3.5 rounded-[14px] bg-[#F5F5F5] text-[12px] text-[#404040] text-left space-y-1.5">
-                <div className="font-semibold text-black">Что дальше:</div>
-                <div>
-                  1. Свяжемся с вами ({contactChannel === 'call' ? 'звонком' : contactChannel === 'viber' ? 'в Viber' : 'в Telegram'}) за 10–15 минут.
-                </div>
-                <div>2. Сами соберём сценарий по вашему прайсу и подключим номер.</div>
-                <div>3. Выдадим готовый доступ в кабинет (0 BYN/мес, 0.65 BYN/мин в конце месяца).</div>
               </div>
 
-              {/* Прогрессивное ускорение без давления */}
-              <div className="p-4 rounded-[16px] bg-[#FAFAFA] border border-black/[0.08] text-left space-y-2.5">
-                <p className="text-[12.5px] font-semibold text-black leading-snug">
+              <div className="p-4 rounded-[18px] bg-[#F5F5F7]/90 border border-black/[0.06] text-left space-y-2.5">
+                <p className="text-[12.5px] font-semibold text-[#1d1d1f]">
                   Хотите ускорить настройку?
                 </p>
-                <p className="text-[12px] text-[#525252] leading-relaxed">
-                  Скиньте ссылку на ваш сайт/прайс или напишите инженеру напрямую в Telegram — мы начнём сборку сценария ещё быстрее.
+                <p className="text-[12px] text-[#6e6e73] leading-relaxed">
+                  Скиньте ссылку на сайт или прайс напрямую инженеру в Telegram.
                 </p>
                 <a
                   href={telegramPrefillUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="w-full min-h-[44px] px-4 rounded-full bg-black hover:bg-[#171717] text-white text-[13px] font-semibold flex items-center justify-center gap-2 transition-colors"
+                  className="w-full min-h-[42px] px-4 rounded-full bg-[#1d1d1f] hover:bg-black text-white text-[13px] font-semibold flex items-center justify-center gap-2 transition-colors"
                 >
                   <ChatRoundDotsIcon size={16} aria-hidden="true" />
-                  <span>Написать инженеру в Telegram</span>
+                  <span>Написать в Telegram</span>
                   <ArrowRightIcon size={15} aria-hidden="true" />
                 </a>
               </div>
 
-              <div className="space-y-2 pt-1">
+              <div className="space-y-1.5 pt-0.5">
                 {!hasTriedVoiceDemo && onOpenVoiceTest && (
                   <button
                     type="button"
@@ -588,106 +683,72 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                       onClose('dismiss');
                       onOpenVoiceTest();
                     }}
-                    className="w-full min-h-[44px] px-4 rounded-full bg-[#F5F5F5] hover:bg-[#EBEBEB] border border-black/[0.08] text-black text-[13px] font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                    className="w-full min-h-[42px] px-4 rounded-full bg-[#F5F5F7] hover:bg-[#EAEAEF] text-[#1d1d1f] text-[13px] font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer"
                   >
                     <MicrophoneIcon size={16} aria-hidden="true" />
-                    <span>Пока ждёте ответа — протестируйте голос ИИ</span>
+                    <span>Пока ждёте — протестируйте голос ИИ</span>
                   </button>
                 )}
 
                 <button
                   type="button"
                   onClick={() => onClose('dismiss')}
-                  className="w-full min-h-[42px] rounded-full text-[#525252] hover:text-black text-[13px] font-medium cursor-pointer transition-colors"
+                  className="w-full min-h-[38px] rounded-full text-[#86868b] hover:text-[#1d1d1f] text-[12.5px] font-medium cursor-pointer transition-colors"
                 >
-                  Отлично, закрыть окно
+                  Закрыть окно
                 </button>
               </div>
             </div>
           ) : (
             <form onSubmit={handleLeadSubmit} method="POST" noValidate className="space-y-4">
-              <div className="p-3 rounded-[14px] bg-[#F5F5F5] text-[12px] text-[#404040] flex items-center justify-between gap-2">
-                <span>Запуск за 1–2 дня · отмена без штрафов:</span>
-                <strong className="font-mono text-black shrink-0">0.65 BYN/мин по факту</strong>
-              </div>
-
-              {/* Имя * + Компания (необязательно) в одну строку на десктопе */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label htmlFor="lead-contact-name" className="block text-[12.5px] font-semibold text-black mb-1.5">
-                    Ваше имя *
-                  </label>
-                  <div className="relative">
-                    <UserRoundedIcon
-                      size={17}
-                      className="text-[#737373] absolute left-3.5 top-3.5 pointer-events-none"
-                      aria-hidden="true"
-                    />
-                    <input
-                      ref={contactInputRef}
-                      id="lead-contact-name"
-                      name="name"
-                      type="text"
-                      autoComplete="given-name"
-                      enterKeyHint="next"
-                      required
-                      aria-invalid={fieldErrors.contact ? true : undefined}
-                      aria-describedby={fieldErrors.contact ? 'lead-error-contact' : undefined}
-                      value={contactName}
-                      onChange={(e) => {
-                        setContactName(e.target.value);
-                        clearFieldError('contact');
-                      }}
-                      placeholder="Алексей"
-                      className={`w-full pl-10 pr-3.5 py-2.5 min-h-[46px] rounded-[12px] bg-[#F5F5F5] focus:bg-white border text-black text-[16px] sm:text-[14px] focus:outline-none transition-colors ${
-                        fieldErrors.contact ? 'border-[#FE432A] bg-[#FFF5F3]' : 'border-black/[0.1] focus:border-black'
-                      }`}
-                    />
-                  </div>
-                  {fieldErrors.contact && (
-                    <p id="lead-error-contact" role="alert" className="mt-1 text-[11.5px] text-[#B91C1C] font-medium">
-                      {fieldErrors.contact}
-                    </p>
-                  )}
-                </div>
-
-                <div>
-                  <div className="flex items-center justify-between gap-1 mb-1.5">
-                    <label htmlFor="lead-company-name" className="block text-[12.5px] font-semibold text-black">
-                      Компания
-                    </label>
-                    <span className="text-[11px] text-[#737373]">необязательно</span>
-                  </div>
-                  <div className="relative">
-                    <Buildings2Icon
-                      size={17}
-                      className="text-[#737373] absolute left-3.5 top-3.5 pointer-events-none"
-                      aria-hidden="true"
-                    />
-                    <input
-                      id="lead-company-name"
-                      name="organization"
-                      type="text"
-                      autoComplete="organization"
-                      enterKeyHint="next"
-                      value={companyName}
-                      onChange={(e) => setCompanyName(e.target.value)}
-                      placeholder="СТО «АвтоГрад»"
-                      className="w-full pl-10 pr-3.5 py-2.5 min-h-[46px] rounded-[12px] bg-[#F5F5F5] focus:bg-white border border-black/[0.1] focus:border-black text-black text-[16px] sm:text-[14px] focus:outline-none transition-colors"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* Телефон с умной маской +375 (XX) XXX-XX-XX и бейджем оператора */}
+              {/* 1. Имя */}
               <div>
-                <label htmlFor="lead-owner-phone" className="block text-[12.5px] font-semibold text-black mb-1.5">
-                  Номер телефона *
+                <label htmlFor="lead-contact-name" className="block text-[12.5px] font-medium text-[#1d1d1f] mb-1.5">
+                  Как к вам обращаться
+                </label>
+                <div className="relative">
+                  <UserRoundedIcon
+                    size={17}
+                    className="text-[#86868b] absolute left-3.5 top-3.5 pointer-events-none"
+                    aria-hidden="true"
+                  />
+                  <input
+                    ref={contactInputRef}
+                    id="lead-contact-name"
+                    name="name"
+                    type="text"
+                    autoComplete="given-name"
+                    enterKeyHint="next"
+                    required
+                    aria-invalid={fieldErrors.contact ? true : undefined}
+                    aria-describedby={fieldErrors.contact ? 'lead-error-contact' : undefined}
+                    value={contactName}
+                    onChange={(e) => {
+                      setContactName(e.target.value);
+                      clearFieldError('contact');
+                    }}
+                    placeholder="Алексей"
+                    className={`w-full pl-10 pr-3.5 py-2.5 min-h-[46px] rounded-[14px] bg-[#F5F5F7] hover:bg-[#EFEFF4] focus:bg-white border text-[#1d1d1f] placeholder-[#86868b] text-[16px] sm:text-[14px] focus:outline-none focus:ring-4 focus:ring-black/[0.04] transition-all ${
+                      fieldErrors.contact ? 'border-[#FE432A] bg-[#FFF5F3]' : 'border-black/[0.08] focus:border-black/35'
+                    }`}
+                  />
+                </div>
+                {fieldErrors.contact && (
+                  <p id="lead-error-contact" role="alert" className="mt-1 text-[11.5px] text-[#B91C1C] font-medium">
+                    {fieldErrors.contact}
+                  </p>
+                )}
+              </div>
+
+              {/* 2. Телефон + лаконичный выбор Telegram · Звонок · Viber */}
+              <div>
+                <label htmlFor="lead-owner-phone" className="block text-[12.5px] font-medium text-[#1d1d1f] mb-1.5">
+                  Номер телефона
                 </label>
                 <div className="relative">
                   <PhoneCallingRoundedIcon
                     size={17}
-                    className="text-[#737373] absolute left-3.5 top-3.5 pointer-events-none"
+                    className="text-[#86868b] absolute left-3.5 top-3.5 pointer-events-none"
                     aria-hidden="true"
                   />
                   <input
@@ -706,13 +767,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     placeholder="+375 (29) 123-45-67"
                     className={`w-full pl-10 ${
                       detectedCarrier ? 'pr-28' : 'pr-4'
-                    } py-2.5 min-h-[46px] rounded-[12px] bg-[#F5F5F5] focus:bg-white border text-black font-mono text-[16px] sm:text-[14px] focus:outline-none transition-colors ${
-                      fieldErrors.phone ? 'border-[#FE432A] bg-[#FFF5F3]' : 'border-black/[0.1] focus:border-black'
+                    } py-2.5 min-h-[46px] rounded-[14px] bg-[#F5F5F7] hover:bg-[#EFEFF4] focus:bg-white border text-[#1d1d1f] font-mono text-[16px] sm:text-[14px] focus:outline-none focus:ring-4 focus:ring-black/[0.04] transition-all ${
+                      fieldErrors.phone ? 'border-[#FE432A] bg-[#FFF5F3]' : 'border-black/[0.08] focus:border-black/35'
                     }`}
                   />
                   {detectedCarrier && (
                     <span
-                      className={`pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 font-mono text-[10.5px] font-semibold px-2 py-0.5 rounded-[7px] border ${detectedCarrier.badgeClass}`}
+                      className={`pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 font-mono text-[10.5px] font-semibold px-2 py-0.5 rounded-[8px] border ${detectedCarrier.badgeClass}`}
                     >
                       {detectedCarrier.name}
                     </span>
@@ -723,17 +784,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     {fieldErrors.phone}
                   </p>
                 )}
-              </div>
 
-              {/* Канал связи: Telegram / Звонок / Viber + опциональный @username для Telegram */}
-              <div className="space-y-2">
-                <span className="block text-[12.5px] font-semibold text-black">
-                  Где удобнее связаться?
-                </span>
                 <div
                   role="radiogroup"
-                  aria-label="Предпочтительный канал связи"
-                  className="grid grid-cols-3 gap-1.5 p-1 rounded-[12px] bg-[#F5F5F5] border border-black/[0.08]"
+                  aria-label="Где удобнее связаться"
+                  className="mt-2 grid grid-cols-3 gap-1 p-1 rounded-[12px] bg-[#F5F5F7] border border-black/[0.05]"
                 >
                   {CONTACT_CHANNEL_OPTIONS.map((opt) => {
                     const active = contactChannel === opt.value;
@@ -744,10 +799,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                         role="radio"
                         aria-checked={active}
                         onClick={() => setContactChannel(opt.value)}
-                        className={`min-h-[38px] rounded-[9px] text-[12.5px] font-semibold transition-all cursor-pointer ${
+                        className={`min-h-[32px] rounded-[9px] text-[12px] font-medium transition-all cursor-pointer ${
                           active
-                            ? 'bg-black text-white shadow-xs'
-                            : 'text-[#525252] hover:text-black hover:bg-white/70'
+                            ? 'bg-white text-[#1d1d1f] font-semibold shadow-[0_1px_6px_-1px_rgba(15,23,42,0.12),0_0_0_0.5px_rgba(15,23,42,0.06)]'
+                            : 'text-[#6e6e73] hover:text-[#1d1d1f]'
                         }`}
                       >
                         {opt.label}
@@ -755,36 +810,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     );
                   })}
                 </div>
-
-                {contactChannel === 'telegram' && (
-                  <div className="relative">
-                    <span
-                      aria-hidden="true"
-                      className="font-mono text-[13px] font-semibold text-[#737373] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
-                    >
-                      @
-                    </span>
-                    <input
-                      id="lead-telegram-username"
-                      name="telegramUsername"
-                      type="text"
-                      autoCapitalize="none"
-                      autoCorrect="off"
-                      spellCheck={false}
-                      value={telegramUsername}
-                      onChange={(e) => setTelegramUsername(e.target.value.replace(/^@+/, '').replace(/\s+/g, ''))}
-                      placeholder="username в Telegram (если поиск по номеру скрыт)"
-                      aria-label="Ваш username в Telegram (необязательно)"
-                      className="w-full pl-8 pr-3.5 py-2 min-h-[40px] rounded-[11px] bg-[#FAFAFA] focus:bg-white border border-black/[0.08] focus:border-black text-black text-[13px] focus:outline-none transition-colors"
-                    />
-                  </div>
-                )}
               </div>
 
-              {/* Сфера бизнеса РБ с живым поиском + Другое */}
+              {/* 3. Сфера бизнеса */}
               <div>
-                <label className="block text-[12.5px] font-semibold text-black mb-1.5">
-                  Сфера бизнеса в Беларуси *
+                <label className="block text-[12.5px] font-medium text-[#1d1d1f] mb-1.5">
+                  Сфера бизнеса
                 </label>
                 <BusinessSpherePicker
                   value={businessSphere}
@@ -802,86 +833,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 )}
               </div>
 
-              {/* УНП (опционально) */}
-              <div>
-                <div className="flex items-center justify-between gap-2 mb-1.5">
-                  <label htmlFor="lead-unp" className="block text-[12.5px] font-semibold text-black">
-                    УНП организации / ИП (9 цифр)
-                  </label>
-                  <span id="lead-unp-hint" className="text-[11px] text-[#737373]">
-                    можно при подключении
-                  </span>
-                </div>
-                <div className="relative">
-                  <DocumentTextIcon
-                    size={17}
-                    className="text-[#737373] absolute left-3.5 top-3.5 pointer-events-none"
-                    aria-hidden="true"
-                  />
-                  <input
-                    ref={unpInputRef}
-                    id="lead-unp"
-                    name="unp"
-                    type="text"
-                    inputMode="numeric"
-                    autoCorrect="off"
-                    spellCheck={false}
-                    enterKeyHint="done"
-                    maxLength={9}
-                    aria-invalid={fieldErrors.unp ? true : undefined}
-                    aria-describedby={fieldErrors.unp ? 'lead-error-unp lead-unp-hint' : 'lead-unp-hint'}
-                    value={unp}
-                    onChange={(e) => {
-                      setUnp(e.target.value.replace(/\D+/g, '').slice(0, 9));
-                      clearFieldError('unp');
-                    }}
-                    placeholder="Например: 193991846"
-                    className={`w-full pl-10 pr-4 py-2.5 min-h-[46px] rounded-[12px] bg-[#F5F5F5] focus:bg-white border text-black font-mono text-[16px] sm:text-[14px] focus:outline-none transition-colors ${
-                      fieldErrors.unp ? 'border-[#FE432A] bg-[#FFF5F3]' : 'border-black/[0.1] focus:border-black'
-                    }`}
-                  />
-                </div>
-                {fieldErrors.unp && (
-                  <p id="lead-error-unp" role="alert" className="mt-1 text-[11.5px] text-[#B91C1C] font-medium">
-                    {fieldErrors.unp}
-                  </p>
-                )}
-              </div>
-
-              {/* Скрытый раскрывающийся блок: ссылка на сайт, Instagram или комментарий */}
-              <div>
-                <button
-                  type="button"
-                  aria-expanded={showCommentBlock}
-                  onClick={() => setShowCommentBlock((prev) => !prev)}
-                  className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-[#525252] hover:text-black transition-colors cursor-pointer"
-                >
-                  <LinkMinimalistic2Icon size={15} aria-hidden="true" />
-                  <span>{showCommentBlock ? 'Скрыть ссылку / комментарий' : '+ Ссылка на сайт, Instagram или комментарий'}</span>
-                  <AltArrowDownIcon
-                    size={14}
-                    aria-hidden="true"
-                    className={`transition-transform duration-150 ${showCommentBlock ? 'rotate-180' : ''}`}
-                  />
-                </button>
-
-                {showCommentBlock && (
-                  <div className="mt-2">
-                    <textarea
-                      id="lead-comment-link"
-                      name="commentOrLink"
-                      rows={2}
-                      maxLength={500}
-                      value={commentOrLink}
-                      onChange={(e) => setCommentOrLink(e.target.value)}
-                      placeholder="Например: https://instagram.com/avtograd_minsk или краткое описание задачи"
-                      className="w-full px-3.5 py-2.5 rounded-[12px] bg-[#F5F5F5] focus:bg-white border border-black/[0.1] focus:border-black text-black text-[13.5px] focus:outline-none transition-colors resize-none"
-                    />
-                  </div>
-                )}
-              </div>
-
-              {/* Согласие 99-З (снято по умолчанию) */}
+              {/* Согласие 99-З */}
               <div className="pt-0.5">
                 <div className="flex items-start gap-2.5">
                   <input
@@ -897,14 +849,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                       clearFieldError('consent');
                     }}
                     required
-                    className="mt-0.5 h-4 w-4 rounded border-black/25 text-black shrink-0 accent-black cursor-pointer"
+                    className="mt-0.5 h-4 w-4 rounded border-black/25 text-[#1d1d1f] shrink-0 accent-[#1d1d1f] cursor-pointer"
                   />
-                  <label htmlFor="lead-consent-99z" className="text-[11.5px] text-[#525252] leading-snug">
+                  <label htmlFor="lead-consent-99z" className="text-[11.5px] text-[#6e6e73] leading-snug">
                     Согласен с{' '}
                     <button
                       type="button"
                       onClick={() => onOpenLegalDoc?.('offer')}
-                      className="text-black hover:underline font-semibold cursor-pointer"
+                      className="text-[#1d1d1f] hover:underline font-medium cursor-pointer"
                     >
                       публичной офертой
                     </button>{' '}
@@ -912,11 +864,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     <button
                       type="button"
                       onClick={() => onOpenLegalDoc?.('privacy')}
-                      className="text-black hover:underline font-semibold cursor-pointer"
+                      className="text-[#1d1d1f] hover:underline font-medium cursor-pointer"
                     >
-                      Закону РБ № 99‑З
+                      Закону РБ №{'\u00A0'}99‑З
                     </button>
-                    .
                   </label>
                 </div>
                 {fieldErrors.consent && (
@@ -937,18 +888,41 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     <ArrowRightIcon size={17} aria-hidden="true" />
                   </>
                 }
-                className="w-full h-12 rounded-full bg-black hover:bg-[#171717] disabled:bg-[#171717] text-white font-semibold text-[13.5px]"
+                className="w-full h-12 rounded-full bg-[#1d1d1f] hover:bg-black disabled:bg-[#1d1d1f] text-white font-semibold text-[14px] shadow-[0_8px_20px_-6px_rgba(15,23,42,0.28)]"
               />
+
+              <div className="flex items-center justify-between text-[12px] text-[#86868b] pt-0.5">
+                <a
+                  href="https://t.me/voxi_manager"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="hover:text-[#1d1d1f] transition-colors"
+                >
+                  Написать в Telegram →
+                </a>
+                <button
+                  type="button"
+                  onClick={() => switchMode('signin')}
+                  className="hover:text-[#1d1d1f] font-medium transition-colors cursor-pointer"
+                >
+                  Войти в кабинет
+                </button>
+              </div>
             </form>
           )
         ) : (
+          /* Sign-in / Password Reset Mode */
           <form onSubmit={handleAuthSubmit} method="POST" noValidate className="space-y-4">
             <div>
-              <label htmlFor="auth-email" className="block text-[12.5px] font-semibold text-black mb-1.5">
+              <label htmlFor="auth-email" className="block text-[12.5px] font-medium text-[#1d1d1f] mb-1.5">
                 Корпоративный Email
               </label>
               <div className="relative">
-                <LetterIcon size={17} className="text-[#737373] absolute left-3.5 top-3.5 pointer-events-none" aria-hidden="true" />
+                <LetterIcon
+                  size={17}
+                  className="text-[#86868b] absolute left-3.5 top-3.5 pointer-events-none"
+                  aria-hidden="true"
+                />
                 <input
                   ref={emailInputRef}
                   id="auth-email"
@@ -968,8 +942,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     clearFieldError('email');
                   }}
                   placeholder="name@company.by"
-                  className={`w-full pl-10 pr-4 py-2.5 min-h-[46px] rounded-[12px] bg-[#F5F5F5] focus:bg-white border text-black text-[16px] sm:text-[14px] focus:outline-none transition-colors read-only:opacity-65 ${
-                    fieldErrors.email ? 'border-[#FE432A] bg-[#FFF5F3]' : 'border-black/[0.1] focus:border-black'
+                  className={`w-full pl-10 pr-4 py-2.5 min-h-[46px] rounded-[14px] bg-[#F5F5F7] hover:bg-[#EFEFF4] focus:bg-white border text-[#1d1d1f] placeholder-[#86868b] text-[16px] sm:text-[14px] focus:outline-none focus:ring-4 focus:ring-black/[0.04] transition-all read-only:opacity-65 ${
+                    fieldErrors.email ? 'border-[#FE432A] bg-[#FFF5F3]' : 'border-black/[0.08] focus:border-black/35'
                   }`}
                 />
               </div>
@@ -983,14 +957,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             {mode !== 'reset' && (
               <div>
                 <div className="flex items-center justify-between mb-1.5">
-                  <label htmlFor="auth-password" className="block text-[12.5px] font-semibold text-black">
+                  <label htmlFor="auth-password" className="block text-[12.5px] font-medium text-[#1d1d1f]">
                     Пароль
                   </label>
                   {mode === 'signin' && (
                     <button
                       type="button"
                       onClick={() => switchMode('reset')}
-                      className="text-[11.5px] text-[#525252] hover:text-black underline underline-offset-4 cursor-pointer"
+                      className="text-[11.5px] text-[#6e6e73] hover:text-[#1d1d1f] transition-colors cursor-pointer"
                     >
                       Забыли пароль?
                     </button>
@@ -999,7 +973,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 <div className="relative">
                   <LockKeyholeMinimalisticIcon
                     size={17}
-                    className="text-[#737373] absolute left-3.5 top-3.5 pointer-events-none"
+                    className="text-[#86868b] absolute left-3.5 top-3.5 pointer-events-none"
                     aria-hidden="true"
                   />
                   <input
@@ -1018,8 +992,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                       clearFieldError('password');
                     }}
                     placeholder="••••••••"
-                    className={`w-full pl-10 pr-11 py-2.5 min-h-[46px] rounded-[12px] bg-[#F5F5F5] focus:bg-white border text-black text-[16px] sm:text-[14px] focus:outline-none transition-colors ${
-                      fieldErrors.password ? 'border-[#FE432A] bg-[#FFF5F3]' : 'border-black/[0.1] focus:border-black'
+                    className={`w-full pl-10 pr-11 py-2.5 min-h-[46px] rounded-[14px] bg-[#F5F5F7] hover:bg-[#EFEFF4] focus:bg-white border text-[#1d1d1f] placeholder-[#86868b] text-[16px] sm:text-[14px] focus:outline-none focus:ring-4 focus:ring-black/[0.04] transition-all ${
+                      fieldErrors.password ? 'border-[#FE432A] bg-[#FFF5F3]' : 'border-black/[0.08] focus:border-black/35'
                     }`}
                   />
                   <button
@@ -1027,7 +1001,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     aria-pressed={showPassword}
                     aria-label={showPassword ? 'Скрыть пароль' : 'Показать пароль'}
                     onClick={() => setShowPassword(!showPassword)}
-                    className="absolute right-3 top-2.5 text-[#737373] hover:text-black p-1 rounded-full cursor-pointer"
+                    className="absolute right-3 top-2.5 text-[#86868b] hover:text-[#1d1d1f] p-1 rounded-full cursor-pointer"
                   >
                     {showPassword ? <EyeClosedIcon size={17} /> : <EyeIcon size={17} />}
                   </button>
@@ -1063,29 +1037,21 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   <ArrowRightIcon size={17} aria-hidden="true" />
                 </>
               }
-              className="w-full h-12 rounded-full bg-black hover:bg-[#171717] disabled:bg-[#171717] text-white font-semibold text-[13.5px]"
+              className="w-full h-12 rounded-full bg-[#1d1d1f] hover:bg-black disabled:bg-[#1d1d1f] text-white font-semibold text-[14px] shadow-[0_8px_20px_-6px_rgba(15,23,42,0.28)]"
             />
+
+            <div className="flex items-center justify-between text-[12px] text-[#86868b] pt-0.5">
+              <span>{mode === 'signin' ? 'Ещё нет кабинета?' : 'Вспомнили пароль?'}</span>
+              <button
+                type="button"
+                onClick={() => switchMode(mode === 'signin' ? 'lead' : 'signin')}
+                className="text-[#1d1d1f] hover:underline font-medium cursor-pointer"
+              >
+                {mode === 'signin' ? 'Оставить заявку' : 'Войти по паролю'}
+              </button>
+            </div>
           </form>
         )}
-
-        {/* Reset mode back link */}
-        {(mode === 'reset' || mode === 'confirm_reset') && (
-          <div className="flex items-center justify-between text-[12.5px] text-[#737373] pt-1">
-            <span>Вспомнили пароль?</span>
-            <button
-              type="button"
-              onClick={() => switchMode('signin')}
-              className="text-black hover:underline font-semibold cursor-pointer"
-            >
-              Войти по паролю
-            </button>
-          </div>
-        )}
-
-        <div className="text-center text-[11.5px] text-[#737373] flex items-center justify-center gap-1.5 pt-2 border-t border-black/[0.06]">
-          <ShieldCheckIcon size={15} className="text-black" aria-hidden="true" />
-          <span>Закон РБ №{'\u00A0'}99‑З · ИП{'\u00A0'}Беляков{'\u00A0'}К.{'\u00A0'}О.</span>
-        </div>
       </div>
     </dialog>
   );

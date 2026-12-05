@@ -21,9 +21,9 @@ interface NavbarProps {
 }
 
 const NAV_LINKS = [
+  { href: '#integrations', label: 'Интеграции' },
   { href: '#how-it-works', label: 'Как работает' },
   { href: '#scenarios', label: 'Ниши' },
-  { href: '#integrations', label: 'Интеграции' },
   { href: '#calculator', label: 'Калькулятор' },
   { href: '#pricing', label: 'Тарифы' },
   { href: '#faq', label: 'FAQ' },

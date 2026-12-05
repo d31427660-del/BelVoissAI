@@ -15,7 +15,7 @@ interface FaqAndPilotCtaProps {
 export const OBJECTION_FAQS = [
   {
     q: 'Как подключается существующий номер А1, МТС или Белтелеком и есть ли задержка гудков?',
-    a: 'Смена рекламного номера не требуется, приём работает в Минске и всех областях РБ (до 10 одновременных звонков). Подключение выполняется через внутреннюю SIP-линию вашей облачной АТС (А1 «Виртуальная АТС», МТС «Облачная АТС», Unitalk, Битрикс24): в рабочее время сначала 10–12 секунд могут звонить телефоны ваших сотрудников (либо ответ с 1-го гудка — до 1 сек), а если не ответили, линия занята или наступил вечер — вызов внутри АТС бесплатно (0 BYN за переадресацию) принимает голосовой ИИ-администратор. Для городских номеров «Белтелеком» и обычных SIM-карт без облачной АТС настраивается переадресация на вашу виртуальную SIP-линию А1, МТС или Unitalk.',
+    a: 'Смена рекламного номера не требуется, приём работает официально в Минске и всех областях РБ (до 10 одновременных звонков). Подключение выполняется исключительно через внутреннюю SIP-линию вашей собственной облачной АТС юрлица или ИП (А1 «Виртуальная АТС», МТС «Облачная АТС», Белтелеком IMS / ВАТС, Unitalk, Битрикс24) без переадресации на сторонние номера: в рабочее время сначала 10–12 секунд могут звонить телефоны сотрудников (либо ответ с 1-го гудка — до 1 сек), а если не ответили, линия занята или наступил вечер — вызов внутри вашей АТС бесплатно (0 BYN за переадресацию) принимает голосовой ИИ-администратор. Если у компании пока обычная SIM без облачной АТС, инженер поможет за 1 день подключить официальную ВАТС у вашего оператора.',
   },
   {
     q: 'Какая реальная задержка ответа в разговоре и не раздражает ли бот клиентов?',
@@ -23,7 +23,7 @@ export const OBJECTION_FAQS = [
   },
   {
     q: 'Сколько времени занимает запуск и можно ли отключиться без штрафов?',
-    a: 'Инженерная настройка под ваш прайс-лист, расписание и телефонный номер занимает 1–2 рабочих дня с момента заявки и стоит 0 BYN. Ежемесячной абонплаты и обязательного срока договора нет: вы можете в любой день поставить приём на паузу в кабинете руководителя или отменить переадресацию кодом ##002# на телефоне без штрафов и неустоек, оплатив только фактически наговоренные секунды.',
+    a: 'Инженерная настройка под ваш прайс-лист, расписание и SIP-линию занимает 1–2 рабочих дня с момента заявки и стоит 0 BYN. Ежемесячной абонплаты и обязательного срока договора нет: вы можете в любой день поставить приём звонков на паузу в кабинете руководителя или отключить SIP-маршрут в своей АТС без штрафов и неустоек, оплатив только фактически наговоренные секунды.',
   },
   {
     q: 'Как считаются секунды с 6-й секунды, что происходит на пороге 80 / 100 BYN и какие акты получает бухгалтерия?',
@@ -75,11 +75,11 @@ const SUBPROCESSORS = [
 ];
 
 export const FaqAndPilotCta: React.FC<FaqAndPilotCtaProps> = ({ onOpenAuth, onOpenVoiceTest }) => {
-  // All 7 FAQs start open by default so key answers (delay, launch, forwarding, billing, 99-Z) are immediately visible AND 100% present in static HTML / text extractors
-  const [openIndices, setOpenIndices] = useState<number[]>(() =>
-    OBJECTION_FAQS.map((_, idx) => idx)
-  );
+  // First FAQ starts open; remaining items use hidden="until-found" so they stay compact visually while remaining 100% present in HTML & searchable via Ctrl+F
+  const [openIndices, setOpenIndices] = useState<number[]>(() => [0]);
+  const [showDataArchitecture, setShowDataArchitecture] = useState<boolean>(false);
   const accordionRef = useRef<HTMLDivElement>(null);
+  const dataArchPanelRef = useRef<HTMLDivElement>(null);
 
   const allOpen = openIndices.length === OBJECTION_FAQS.length;
 
@@ -114,6 +114,16 @@ export const FaqAndPilotCta: React.FC<FaqAndPilotCtaProps> = ({ onOpenAuth, onOp
   }, [openIndices]);
 
   useEffect(() => {
+    const panel = dataArchPanelRef.current;
+    if (!panel) return;
+    if (showDataArchitecture) {
+      panel.removeAttribute('hidden');
+    } else {
+      panel.setAttribute('hidden', 'until-found');
+    }
+  }, [showDataArchitecture]);
+
+  useEffect(() => {
     const root = accordionRef.current;
     if (!root) return;
 
@@ -140,111 +150,7 @@ export const FaqAndPilotCta: React.FC<FaqAndPilotCtaProps> = ({ onOpenAuth, onOp
       id="faq"
       className="bg-white py-20 lg:py-28 scroll-mt-24"
     >
-      <div className="w-full max-w-[1440px] mx-auto px-5 sm:px-8 lg:px-12 space-y-14">
-        {/* Transparent Data Architecture, Roles & Subprocessors Table (Law 99-Z) */}
-        <div className="rounded-[28px] bg-[#F5F5F5] border border-black/[0.08] p-7 sm:p-9 lg:p-10 space-y-6">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="inline-flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.1em] text-black font-semibold">
-              <ShieldCheckIcon size={17} className="text-[#1C3B36]" />
-              <span>АРХИТЕКТУРА ОБРАБОТКИ ДАННЫХ · СУБПРОЦЕССОРЫ · ЗАКОН РБ № 99‑З</span>
-            </div>
-            <span className="font-mono text-[10.5px] px-3 py-1 rounded-full bg-white border border-black/[0.08] text-[#404040]">
-              БД заявок в РБ (90 дней) · только РБ и белый список НЦЗПД
-            </span>
-          </div>
-
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 text-[13.5px] leading-relaxed text-[#404040]">
-            <div className="rounded-[20px] bg-white border border-black/[0.06] p-5 space-y-2">
-              <h3 className="font-display text-[16px] font-bold text-black">
-                1. Роли Оператора и уполномоченного лица
-              </h3>
-              <p>
-                Ваша компания выступает <strong>Оператором ПДн</strong> звонящих клиентов, а ИП Беляков К. О. — <strong>уполномоченным лицом</strong> по договору поручения (ст. 7 Закона № 99‑З). Голосовая фраза «разговор записывается» информирует абонента и сразу предлагает живую альтернативу («соедините с менеджером»); правовое основание обработки и трансграничной передачи Оператор определяет в своей Политике ПДн.
-              </p>
-            </div>
-
-            <div className="rounded-[20px] bg-white border border-black/[0.06] p-5 space-y-2">
-              <h3 className="font-display text-[16px] font-bold text-black">
-                2. Локализация в РБ и отключение облачной аудиозаписи
-              </h3>
-              <p>
-                Учётные записи, карточки лидов, счета и текстовые расшифровки хранятся на сервере в <strong>Республике Беларусь (hoster.by)</strong> и автоматически очищаются через <strong>90 дней</strong> (или за 24 часа по запросу). Потоковый голосовой шлюз работает строго в контуре государств с надлежащим уровнем защиты ПДн (Приказ НЦЗПД № 14) с отключённой записью аудиофайлов.
-              </p>
-            </div>
-
-            <div className="rounded-[20px] bg-white border border-black/[0.06] p-5 space-y-2">
-              <h3 className="font-display text-[16px] font-bold text-black">
-                3. Коммерческие API без дообучения моделей
-              </h3>
-              <p>
-                Потоковое распознавание и синтез речи идут по TLS 1.3 через платные коммерческие API-аккаунты провайдеров, чьи стандартные условия (Commercial API Data Usage Terms) запрещают дообучение публичных моделей на клиентском трафике. Для медцентров сбор диагнозов и анамнеза отключён.
-              </p>
-            </div>
-          </div>
-
-          {/* Accessible Responsive Subprocessors Table */}
-          <div className="rounded-[20px] bg-white border border-black/[0.06] p-5 space-y-3">
-            <div className="font-mono text-[10.5px] uppercase tracking-[0.09em] text-[#525252] font-semibold">
-              ОТКРЫТЫЙ РЕЕСТР СУБПРОЦЕССОРОВ И ИНФРАСТРУКТУРЫ
-            </div>
-            <div
-              tabIndex={0}
-              role="region"
-              aria-labelledby="subprocessors-table-caption"
-              className="voxi-table-region"
-            >
-              <table className="voxi-responsive-table text-left text-[12.5px]">
-                <caption id="subprocessors-table-caption" className="sr-only">
-                  Список инфраструктуры и субпроцессоров обработки данных Voxi.by с указанием юрисдикции и сроков хранения
-                </caption>
-                <thead>
-                  <tr className="border-b border-black/[0.1] font-mono text-[10px] uppercase tracking-[0.09em] text-[#737373]">
-                    <th scope="col" className="py-2.5 pr-4 font-semibold">Контур</th>
-                    <th scope="col" className="py-2.5 px-4 font-semibold">Провайдер</th>
-                    <th scope="col" className="py-2.5 px-4 font-semibold">Юрисдикция</th>
-                    <th scope="col" className="py-2.5 px-4 font-semibold">Состав данных</th>
-                    <th scope="col" className="py-2.5 pl-4 font-semibold">Хранение</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {SUBPROCESSORS.map((row) => (
-                    <tr
-                      key={row.contour}
-                      className="border-b border-black/[0.06] last:border-b-0 text-[#404040]"
-                    >
-                      <th scope="row" className="py-3 pr-4 font-semibold text-black">
-                        {row.contour}
-                      </th>
-                      <td data-label="Провайдер" className="py-3 px-4">
-                        {row.provider}
-                      </td>
-                      <td data-label="Юрисдикция" className="py-3 px-4 font-mono text-[11.5px] text-black">
-                        {row.jurisdiction}
-                      </td>
-                      <td data-label="Состав данных" className="py-3 px-4">
-                        {row.dataScope}
-                      </td>
-                      <td data-label="Хранение" className="py-3 pl-4">
-                        {row.retention}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-
-        <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-4">
-          <span className="font-mono text-[11px] tracking-[0.11em] uppercase text-black shrink-0">
-            ВОПРОСЫ И ОТВЕТЫ (ВСЕ ОТКРЫТЫ СРАЗУ)
-          </span>
-          <div className="hidden sm:block h-px flex-1 bg-black/[0.08]" aria-hidden="true" />
-          <span className="font-mono text-[11px] tracking-[0.11em] uppercase text-[#737373] shrink-0">
-            БЕЗ СКРЫТЫХ УСЛОВИЙ И МЕЛКОГО ШРИФТА
-          </span>
-        </div>
-
+      <div className="w-full max-w-[1440px] mx-auto px-5 sm:px-8 lg:px-12 space-y-12">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-14 items-start">
           {/* Left Sticky Column */}
           <div className="lg:col-span-4 lg:sticky lg:top-28 space-y-6">
@@ -255,7 +161,7 @@ export const FaqAndPilotCta: React.FC<FaqAndPilotCtaProps> = ({ onOpenAuth, onOp
             </h2>
 
             <p className="text-[15px] leading-relaxed text-[#525252]">
-              Ключевые ответы о гудках при переадресации, реальной задержке, пороге 80/100 BYN и субпроцессорах раскрыты сразу, чтобы вам не приходилось прокликивать каждый пункт.
+              Подробности о подключении номеров, задержке ответа, тарификации с 6-й секунды, пороге 80/100 BYN и Законе РБ № 99‑З.
             </p>
 
             <button
@@ -268,7 +174,7 @@ export const FaqAndPilotCta: React.FC<FaqAndPilotCtaProps> = ({ onOpenAuth, onOp
             </button>
 
             <div className="pt-4 border-t border-black/[0.08] space-y-2.5 text-[13px]">
-              <div className="editorial-mono text-[#737373]">НУЖНА КОНСУЛЬТАЦИЯ ИНЖЕНЕРА?</div>
+              <div className="text-[12.5px] font-medium text-[#6e6e73]">Нужна консультация инженера?</div>
               <div className="flex flex-wrap items-center gap-2.5">
                 <a
                   href={VOXI_CONTACTS.telegramUrl}
@@ -289,7 +195,7 @@ export const FaqAndPilotCta: React.FC<FaqAndPilotCtaProps> = ({ onOpenAuth, onOp
             </div>
           </div>
 
-          {/* Right 8 Cols: Accessible DOM-Rendered Accordion (all answers open on initial render & in HTML) */}
+          {/* Right 8 Cols: Accessible DOM-Rendered Accordion */}
           <div className="lg:col-span-8" ref={accordionRef}>
             <div className="border-t border-black/[0.12]">
               {OBJECTION_FAQS.map((faq, idx) => {
@@ -303,7 +209,7 @@ export const FaqAndPilotCta: React.FC<FaqAndPilotCtaProps> = ({ onOpenAuth, onOp
                         aria-expanded={isOpen}
                         aria-controls={panelId}
                         onClick={() => toggleIndex(idx)}
-                        className="w-full py-6 flex items-center justify-between gap-4 text-left font-display text-[17px] sm:text-[20px] font-semibold tracking-[-0.02em] text-black hover:text-[#FE432A] transition-colors cursor-pointer"
+                        className="w-full py-5 sm:py-6 flex items-center justify-between gap-4 text-left font-display text-[17px] sm:text-[20px] font-semibold tracking-[-0.02em] text-black hover:text-[#FE432A] transition-colors cursor-pointer"
                       >
                         <span className="flex items-baseline gap-4">
                           <span className="font-mono text-[11px] font-medium text-[#737373] shrink-0">
@@ -335,18 +241,133 @@ export const FaqAndPilotCta: React.FC<FaqAndPilotCtaProps> = ({ onOpenAuth, onOp
           </div>
         </div>
 
-        {/* Final Conversion CTA Banner */}
-        <div className="mt-16 lg:mt-20 voxi-dot-surface rounded-[28px] p-8 sm:p-10 lg:p-12 text-white border border-black flex flex-col lg:flex-row lg:items-center justify-between gap-8">
-          <div className="space-y-3 max-w-2xl">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/10 border border-white/15 font-mono text-[10.5px] uppercase tracking-[0.1em] text-[#6BFF91]">
-              <span className="w-1.5 h-1.5 rounded-full bg-[#6BFF91]" />
-              <span>ЗАПУСК ЗА 1–2 РАБОЧИХ ДНЯ · ОТКЛЮЧЕНИЕ БЕЗ ШТРАФОВ</span>
+        {/* Collapsible Data Architecture & Subprocessors Card (Law 99-Z) */}
+        <div className="rounded-[24px] bg-[#F5F5F5] border border-black/[0.08] overflow-hidden">
+          <button
+            type="button"
+            aria-expanded={showDataArchitecture}
+            aria-controls="voxi-data-architecture-panel"
+            onClick={() => setShowDataArchitecture((prev) => !prev)}
+            className="w-full px-6 py-5 sm:px-8 sm:py-6 flex flex-wrap items-center justify-between gap-3 text-left hover:bg-black/[0.02] transition-colors cursor-pointer"
+          >
+            <div className="flex flex-wrap items-center gap-2.5">
+              <ShieldCheckIcon size={18} className="text-[#1C3B36] shrink-0" />
+              <span className="font-display text-[15px] sm:text-[16px] font-bold text-black">
+                Архитектура безопасности и реестр субпроцессоров (Закон РБ №{'\u00A0'}99‑З)
+              </span>
+              <span className="font-mono text-[10.5px] px-2.5 py-0.5 rounded-full bg-white border border-black/[0.08] text-[#525252]">
+                БД в РБ · только белый список НЦЗПД
+              </span>
             </div>
-            <h2 className="font-display text-[30px] sm:text-[42px] lg:text-[48px] font-bold leading-[1.02] tracking-[-0.04em] text-white">
-              Запустите голосового ИИ-администратора на вашем номере
+            <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-semibold text-black shrink-0">
+              <span>{showDataArchitecture ? 'Свернуть' : 'Показать'}</span>
+              <ChevronDown
+                className={`h-4 w-4 text-[#525252] transition-transform duration-200 ${
+                  showDataArchitecture ? 'rotate-180 text-black' : ''
+                }`}
+                aria-hidden="true"
+              />
+            </span>
+          </button>
+
+          <div
+            id="voxi-data-architecture-panel"
+            ref={dataArchPanelRef}
+            hidden={showDataArchitecture ? undefined : ('until-found' as unknown as boolean)}
+          >
+            <div className="px-6 pb-7 sm:px-8 sm:pb-8 pt-1 space-y-6 border-t border-black/[0.06]">
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 pt-5 text-[13.5px] leading-relaxed text-[#404040]">
+                <div className="rounded-[20px] bg-white border border-black/[0.06] p-5 space-y-2">
+                  <h3 className="font-display text-[16px] font-bold text-black">
+                    1. Роли Оператора и уполномоченного лица
+                  </h3>
+                  <p>
+                    Ваша компания выступает <strong>Оператором ПДн</strong> звонящих клиентов, а ИП Беляков К. О. — <strong>уполномоченным лицом</strong> по договору поручения (ст. 7 Закона № 99‑З). Голосовая фраза «разговор записывается» информирует абонента и сразу предлагает живую альтернативу («соедините с менеджером»); правовое основание обработки и трансграничной передачи Оператор определяет в своей Политике ПДн.
+                  </p>
+                </div>
+
+                <div className="rounded-[20px] bg-white border border-black/[0.06] p-5 space-y-2">
+                  <h3 className="font-display text-[16px] font-bold text-black">
+                    2. Локализация в РБ и отключение облачной аудиозаписи
+                  </h3>
+                  <p>
+                    Учётные записи, карточки лидов, счета и текстовые расшифровки хранятся на сервере в <strong>Республике Беларусь (hoster.by)</strong> и автоматически очищаются через <strong>90 дней</strong> (или за 24 часа по запросу). Потоковый голосовой шлюз работает строго в контуре государств с надлежащим уровнем защиты ПДн (Приказ НЦЗПД № 14) с отключённой записью аудиофайлов.
+                  </p>
+                </div>
+
+                <div className="rounded-[20px] bg-white border border-black/[0.06] p-5 space-y-2">
+                  <h3 className="font-display text-[16px] font-bold text-black">
+                    3. Коммерческие API без дообучения моделей
+                  </h3>
+                  <p>
+                    Потоковое распознавание и синтез речи идут по TLS 1.3 через платные коммерческие API-аккаунты провайдеров, чьи стандартные условия (Commercial API Data Usage Terms) запрещают дообучение публичных моделей на клиентском трафике. Для медцентров сбор диагнозов и анамнеза отключён.
+                  </p>
+                </div>
+              </div>
+
+              {/* Accessible Responsive Subprocessors Table */}
+              <div className="rounded-[20px] bg-white border border-black/[0.06] p-5 space-y-3">
+                <div className="font-mono text-[10.5px] uppercase tracking-[0.09em] text-[#525252] font-semibold">
+                  ОТКРЫТЫЙ РЕЕСТР СУБПРОЦЕССОРОВ И ИНФРАСТРУКТУРЫ
+                </div>
+                <div
+                  tabIndex={0}
+                  role="region"
+                  aria-labelledby="subprocessors-table-caption"
+                  className="voxi-table-region"
+                >
+                  <table className="voxi-responsive-table text-left text-[12.5px]">
+                    <caption id="subprocessors-table-caption" className="sr-only">
+                      Список инфраструктуры и субпроцессоров обработки данных Voxi.by с указанием юрисдикции и сроков хранения
+                    </caption>
+                    <thead>
+                      <tr className="border-b border-black/[0.1] font-mono text-[10px] uppercase tracking-[0.09em] text-[#737373]">
+                        <th scope="col" className="py-2.5 pr-4 font-semibold">Контур</th>
+                        <th scope="col" className="py-2.5 px-4 font-semibold">Провайдер</th>
+                        <th scope="col" className="py-2.5 px-4 font-semibold">Юрисдикция</th>
+                        <th scope="col" className="py-2.5 px-4 font-semibold">Состав данных</th>
+                        <th scope="col" className="py-2.5 pl-4 font-semibold">Хранение</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {SUBPROCESSORS.map((row) => (
+                        <tr
+                          key={row.contour}
+                          className="border-b border-black/[0.06] last:border-b-0 text-[#404040]"
+                        >
+                          <th scope="row" className="py-3 pr-4 font-semibold text-black">
+                            {row.contour}
+                          </th>
+                          <td data-label="Провайдер" className="py-3 px-4">
+                            {row.provider}
+                          </td>
+                          <td data-label="Юрисдикция" className="py-3 px-4 font-mono text-[11.5px] text-black">
+                            {row.jurisdiction}
+                          </td>
+                          <td data-label="Состав данных" className="py-3 px-4">
+                            {row.dataScope}
+                          </td>
+                          <td data-label="Хранение" className="py-3 pl-4">
+                            {row.retention}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Final Conversion CTA Banner */}
+        <div className="mt-16 lg:mt-20 rounded-[28px] bg-[#141416] p-8 sm:p-10 lg:p-12 text-white flex flex-col lg:flex-row lg:items-center justify-between gap-8">
+          <div className="space-y-3 max-w-2xl">
+            <h2 className="font-display text-[30px] sm:text-[40px] lg:text-[46px] font-bold leading-[1.04] tracking-[-0.038em] text-white">
+              Запустите голосового администратора на вашем номере
             </h2>
-            <p className="text-[14.5px] sm:text-[15.5px] text-white/75 leading-relaxed">
-              Оставьте короткую заявку или проверьте диалог в браузере — инженер Voxi.by настроит сценарий под ваш прайс и номер А1, МТС или Белтелеком с оплатой только за реальные секунды разговора.
+            <p className="text-[14.5px] sm:text-[15.5px] text-white/70 leading-relaxed">
+              Оставьте короткую заявку или проверьте диалог в браузере — инженер Voxi.by настроит сценарий под ваш прайс и облачную АТС за 1–2 рабочих дня без абонплаты и обязательств по сроку.
             </p>
           </div>
 
@@ -355,7 +376,7 @@ export const FaqAndPilotCta: React.FC<FaqAndPilotCtaProps> = ({ onOpenAuth, onOp
               <button
                 type="button"
                 onClick={onOpenAuth}
-                className="min-h-[48px] px-6 rounded-full bg-[#6BFF91] hover:bg-[#52F07A] text-black text-[13.5px] font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                className="min-h-[48px] px-6 rounded-full bg-white hover:bg-[#F5F5F7] text-[#1d1d1f] text-[13.5px] font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
               >
                 <span>Оставить заявку</span>
                 <ArrowRightUpIcon size={16} />
@@ -365,7 +386,7 @@ export const FaqAndPilotCta: React.FC<FaqAndPilotCtaProps> = ({ onOpenAuth, onOp
               <button
                 type="button"
                 onClick={onOpenVoiceTest}
-                className="min-h-[48px] px-6 rounded-full bg-white hover:bg-[#D8E738] text-black text-[13.5px] font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                className="min-h-[48px] px-6 rounded-full bg-white/12 hover:bg-white/20 text-white text-[13.5px] font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
               >
                 <PhoneCallingRoundedIcon size={17} />
                 <span>Послушать демо</span>

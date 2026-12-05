@@ -33,15 +33,10 @@ const WHITE_INPUT_CLASS =
 
 const nativeSwitchAttr = { switch: '' } as React.InputHTMLAttributes<HTMLInputElement>;
 
-function buildBaselineSip(sipSettings: SipSettings, agent: AgentConfig, resolvedOwnSip: boolean): SipSettings {
-  const fallbackAssigned =
-    sipSettings.assignedDid ||
-    (sipSettings as SipSettings & { assignedPlatformNumber?: string }).assignedPlatformNumber ||
-    '';
+function buildBaselineSip(sipSettings: SipSettings, agent: AgentConfig): SipSettings {
   return {
     ...sipSettings,
-    assignedDid: fallbackAssigned,
-    byoSipMode: resolvedOwnSip,
+    byoSipMode: true,
     fallbackEnabled: sipSettings.fallbackEnabled ?? true,
     fallbackPhone: sipSettings.fallbackPhone || agent.phone || '',
     transferPhone: sipSettings.transferPhone || sipSettings.fallbackPhone || agent.phone || '',
@@ -60,13 +55,10 @@ export const PhoneTab: React.FC<PhoneTabProps> = ({
   onSaveAgent,
   sipSettings,
   onSaveSip,
-  numberRentalMode,
-  onUserUpdated
 }) => {
-  const resolvedOwnSip = numberRentalMode ? numberRentalMode === 'own_sip' : Boolean(sipSettings.byoSipMode ?? true);
   const baselineSip = useMemo(
-    () => buildBaselineSip(sipSettings, agent, resolvedOwnSip),
-    [agent, resolvedOwnSip, sipSettings]
+    () => buildBaselineSip(sipSettings, agent),
+    [agent, sipSettings]
   );
 
   const [localSip, setLocalSip] = useState<SipSettings>(() => baselineSip);
@@ -76,7 +68,6 @@ export const PhoneTab: React.FC<PhoneTabProps> = ({
     setLocalSip(baselineSip);
   }, [baselineSip]);
 
-  const [rentalRequestNotice, setRentalRequestNotice] = useState<string | null>(null);
   const [validationError, setValidationError] = useState<string | null>(null);
   const [showSipPassword, setShowSipPassword] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -87,15 +78,8 @@ export const PhoneTab: React.FC<PhoneTabProps> = ({
   const [isTestingTransfer, setIsTestingTransfer] = useState(false);
   const [transferTestResult, setTransferTestResult] = useState<{ ok: boolean; message: string } | null>(null);
 
-  const assignedGatewayNumber = localSip.assignedDid?.trim() || '';
-  const hasAssignedDid = assignedGatewayNumber !== '' && assignedGatewayNumber.replace(/\D+/g, '').length >= 9;
-  const assignedGatewayE164 = hasAssignedDid ? '+' + assignedGatewayNumber.replace(/\D+/g, '') : '';
-  const ussdNoAnswer = hasAssignedDid ? `**61*${assignedGatewayE164}**10#` : '';
-  const ussdAlways = hasAssignedDid ? `**21*${assignedGatewayE164}#` : '';
-
   const isDirty = useMemo(() => {
     return (
-      Boolean(localSip.byoSipMode) !== Boolean(baselineSip.byoSipMode) ||
       (localSip.callerId || '').trim() !== (baselineSip.callerId || '').trim() ||
       (localSip.sipServer || '').trim() !== (baselineSip.sipServer || '').trim() ||
       (localSip.sipLogin || '').trim() !== (baselineSip.sipLogin || '').trim() ||
@@ -106,11 +90,6 @@ export const PhoneTab: React.FC<PhoneTabProps> = ({
       (localSip.disclaimerText || '').trim() !== (baselineSip.disclaimerText || '').trim()
     );
   }, [baselineSip, localSip]);
-
-  const handleSelectRentalMode = (useOwnSip: boolean) => {
-    setRentalRequestNotice(null);
-    setLocalSip((prev) => ({ ...prev, byoSipMode: useOwnSip }));
-  };
 
   const handleTestSip = async () => {
     setIsTestingSip(true);
@@ -152,21 +131,7 @@ export const PhoneTab: React.FC<PhoneTabProps> = ({
 
     setIsSaving(true);
     try {
-      const modeChanged = Boolean(localSip.byoSipMode) !== Boolean(baselineSip.byoSipMode);
-      await onSaveSip(localSip);
-      if (modeChanged) {
-        const freshUser = await ispUpdateNumberRentalMode(localSip.byoSipMode ? 'own_sip' : 'rental');
-        if (freshUser && onUserUpdated) {
-          onUserUpdated(freshUser);
-        }
-        if (!localSip.byoSipMode && !hasAssignedDid) {
-          setRentalRequestNotice(
-            'Заявка на выделение номера А1 ВАТС отправлена менеджеру. Подключим номер в рабочее время (09:00–21:00).'
-          );
-        } else {
-          setRentalRequestNotice(null);
-        }
-      }
+      await onSaveSip({ ...localSip, byoSipMode: true });
       if (localSip.transferPhone && !agent.phone?.trim()) {
         await onSaveAgent({
           ...agent,
@@ -196,16 +161,12 @@ export const PhoneTab: React.FC<PhoneTabProps> = ({
             <h1 id="phone-page-heading" className="font-display text-xl sm:text-2xl font-bold tracking-[-0.03em] text-black">
               Подключение номера
             </h1>
-            <span
-              className={`font-mono text-[10.5px] font-bold px-2.5 py-0.5 rounded-full ${
-                localSip.byoSipMode ? 'bg-[#6BFF91] text-black' : 'bg-[#D8E738] text-black'
-              }`}
-            >
-              {localSip.byoSipMode ? 'Внутренний SIP ВАТС · 0 BYN/мес' : 'Переадресация на ваш SIP-номер · 0 BYN/мес'}
+            <span className="font-mono text-[10.5px] font-bold px-2.5 py-0.5 rounded-full bg-[#6BFF91] text-black">
+              Внутренний SIP ВАТС · 0 BYN/мес
             </span>
           </div>
           <p className="text-[13px] text-[#525252] mt-1">
-            Подключение через внутреннюю SIP-линию Виртуальной АТС (А1, МТС, Unitalk, Битрикс24) и номер для перевода на менеджера.
+            Официальное подключение через внутреннюю SIP-линию вашей облачной АТС (А1, МТС, Белтелеком IMS, Unitalk, Битрикс24) и номер для перевода на менеджера.
           </p>
         </div>
 
@@ -219,233 +180,40 @@ export const PhoneTab: React.FC<PhoneTabProps> = ({
         </button>
       </div>
 
-      {/* Validation Error & Rental Request Notice */}
+      {/* Validation Error */}
       {validationError && (
         <div role="alert" className="p-4 rounded-[16px] bg-[#FFF5F3] border border-[#FE432A]/40 text-[#991B1B] text-[13px] font-semibold">
           {validationError}
         </div>
       )}
-      <AnimatePresence>
-        {rentalRequestNotice && (
-          <motion.div
-            role="status"
-            aria-live="polite"
-            initial={{ opacity: 0, y: -6 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -6 }}
-            className="p-4 rounded-[16px] bg-[#0A0A0A] text-white text-[13px] flex items-center gap-2.5 font-medium"
-          >
-            <CheckCircle2 className="w-4 h-4 text-[#6BFF91] shrink-0" />
-            <span>{rentalRequestNotice}</span>
-          </motion.div>
-        )}
-      </AnimatePresence>
 
       {/* CARD 01: Входящая телефонная линия */}
       <section className="p-5 sm:p-6 rounded-[22px] bg-white border border-black/[0.08] space-y-5">
-        <div className="flex items-center gap-3 pb-3.5 border-b border-black/[0.08]">
-          <div className="w-8 h-8 rounded-[10px] bg-[#0A0A0A] text-[#6BFF91] flex items-center justify-center font-mono font-bold text-[11.5px] shrink-0">
-            01
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-3.5 border-b border-black/[0.08]">
+          <div className="flex items-center gap-3">
+            <div className="w-8 h-8 rounded-[10px] bg-[#0A0A0A] text-[#6BFF91] flex items-center justify-center font-mono font-bold text-[11.5px] shrink-0">
+              01
+            </div>
+            <div>
+              <h2 className="font-display text-[16px] font-bold text-black tracking-[-0.02em]">
+                Входящая SIP-линия вашей облачной АТС
+              </h2>
+              <p className="text-[12px] text-[#737373]">
+                Внутренний добавочный номер ВАТС юрлица / ИП (0 BYN за переадресацию внутри АТС)
+              </p>
+            </div>
           </div>
-          <div>
-            <h2 className="font-display text-[16px] font-bold text-black tracking-[-0.02em]">
-              Входящая телефонная линия
-            </h2>
-            <p className="text-[12px] text-[#737373]">
-              Внутренний добавочный Виртуальной АТС клиента (Схема 1 — без оплаты за переадресацию)
-            </p>
-          </div>
+          <a
+            href="https://t.me/voxi_manager"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-[12px] font-semibold text-black hover:underline shrink-0"
+          >
+            Помощь с подключением ВАТС →
+          </a>
         </div>
 
-        {/* Mode Switcher */}
-        <fieldset className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-          <legend className="visually-hidden">Режим телефонной линии</legend>
-
-          <label
-            className={`p-4 sm:p-5 rounded-[18px] text-left transition-colors border cursor-pointer select-none ${
-              localSip.byoSipMode
-                ? 'bg-[#0A0A0A] text-white border-black'
-                : 'bg-[#F5F5F5] text-black border-black/[0.08] hover:bg-[#EBEBEB]'
-            }`}
-          >
-            <input
-              type="radio"
-              name="sipRentalMode"
-              checked={Boolean(localSip.byoSipMode)}
-              onChange={() => void handleSelectRentalMode(true)}
-              className="visually-hidden"
-            />
-            <div className="flex items-center justify-between mb-1.5 gap-2">
-              <span className="font-display text-[14.5px] font-bold">Виртуальная АТС клиента (SIP)</span>
-              <span
-                className={`text-[10.5px] px-2.5 py-0.5 rounded-full font-mono font-bold whitespace-nowrap shrink-0 ${
-                  localSip.byoSipMode ? 'bg-[#6BFF91] text-black' : 'bg-white text-black border border-black/[0.08]'
-                }`}
-              >
-                0 BYN за вызов
-              </span>
-            </div>
-            <p className={`text-[12px] leading-relaxed ${localSip.byoSipMode ? 'text-white/70' : 'text-[#525252]'}`}>
-              Внутренний добавочный номер ВАТС А1, МТС, Unitalk или Битрикс24 — звонок идёт по интернету без доплат оператору.
-            </p>
-          </label>
-
-          <label
-            className={`p-4 sm:p-5 rounded-[18px] text-left transition-colors border cursor-pointer select-none ${
-              !localSip.byoSipMode
-                ? 'bg-[#0A0A0A] text-white border-black'
-                : 'bg-[#F5F5F5] text-black border-black/[0.08] hover:bg-[#EBEBEB]'
-            }`}
-          >
-            <input
-              type="radio"
-              name="sipRentalMode"
-              checked={!localSip.byoSipMode}
-              onChange={() => void handleSelectRentalMode(false)}
-              className="visually-hidden"
-            />
-            <div className="flex items-center justify-between mb-1.5 gap-2">
-              <span className="font-display text-[14.5px] font-bold">Переадресация с городского / SIM на свой SIP</span>
-              <span
-                className={`text-[10.5px] px-2.5 py-0.5 rounded-full font-mono font-bold whitespace-nowrap shrink-0 ${
-                  !localSip.byoSipMode ? 'bg-[#D8E738] text-black' : 'bg-white text-black border border-black/[0.08]'
-                }`}
-              >
-                Для Белтелеком / SIM
-              </span>
-            </div>
-            <p className={`text-[12px] leading-relaxed ${!localSip.byoSipMode ? 'text-white/70' : 'text-[#525252]'}`}>
-              Если основной номер на городском Белтелеком или обычной SIM — переадресация на вашу SIP-линию А1 / МТС / Unitalk.
-            </p>
-          </label>
-        </fieldset>
-
-        {!localSip.byoSipMode ? (
-          <>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
-              <div>
-                <FieldLabel
-                  htmlFor="caller-id"
-                  label="Ваш рекламный номер (куда звонят клиенты)"
-                  helpTitle="Рекламный номер компании"
-                  helpText="Действующий номер с вашего сайта, карт или рекламы — он остаётся неизменным для клиентов."
-                  helpExample="+375 (29) 600-10-20"
-                />
-                <input
-                  id="caller-id"
-                  name="callerId"
-                  type="tel"
-                  inputMode="tel"
-                  autoComplete="tel"
-                  value={localSip.callerId || ''}
-                  onChange={(e) => setLocalSip({ ...localSip, callerId: e.target.value })}
-                  placeholder="+375 (29) 600-10-20"
-                  className={`${INPUT_CLASS} font-mono`}
-                />
-              </div>
-
-              <div>
-                <FieldLabel
-                  htmlFor="gateway-number"
-                  label="Выделенный шлюз Voxi (А1 ВАТС)"
-                  helpTitle="Номер голосового шлюза"
-                  helpText="Многоканальный номер Виртуальной АТС А1, закреплённый за вашей компанией для переадресации."
-                />
-                <input
-                  id="gateway-number"
-                  name="assignedDid"
-                  type="text"
-                  readOnly
-                  value={hasAssignedDid ? assignedGatewayNumber : 'Выделяется менеджером (до 15 мин)'}
-                  className={`w-full px-4 py-2.5 min-h-[44px] rounded-[12px] border text-[13px] focus:outline-none ${
-                    hasAssignedDid
-                      ? 'bg-[#F5F5F5] border-black/[0.08] text-black font-mono font-bold'
-                      : 'bg-[#D8E738]/35 border-black/[0.12] text-black font-semibold'
-                  }`}
-                />
-              </div>
-            </div>
-
-            {/* USSD Instructions */}
-            <div className="p-4 sm:p-5 rounded-[18px] bg-[#F5F5F5] border border-black/[0.06] space-y-3.5">
-              <div className="font-display text-[14px] font-bold text-black">
-                Коды переадресации (наберите на смартфоне с рабочей SIM-картой)
-              </div>
-
-              {hasAssignedDid ? (
-                <>
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                    <div className="p-4 rounded-[14px] bg-white border border-black/[0.08] flex flex-col justify-between gap-3">
-                      <div>
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-[13px] font-bold text-black">Если не ответили за 10 сек</span>
-                          <span className="font-mono text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-[#6BFF91] text-black shrink-0">
-                            Рекомендуем
-                          </span>
-                        </div>
-                        <p className="text-[12px] text-[#525252] mt-1 leading-relaxed">
-                          Сначала звонит ваш телефон. Если занято или не взяли за 10 секунд — отвечает ИИ.
-                        </p>
-                      </div>
-                      <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 pt-2.5 border-t border-black/[0.06]">
-                        <code className="text-[12px] font-mono font-bold text-black bg-[#F5F5F5] px-2.5 py-1 rounded-[8px] break-all select-all">
-                          {ussdNoAnswer}
-                        </code>
-                        <CopyButton value={ussdNoAnswer} label="Скопировать" />
-                      </div>
-                    </div>
-
-                    <div className="p-4 rounded-[14px] bg-white border border-black/[0.08] flex flex-col justify-between gap-3">
-                      <div>
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-[13px] font-bold text-black">Все звонки сразу на ИИ 24/7</span>
-                          <span className="font-mono text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-[#F5F5F5] text-black border border-black/[0.08] shrink-0">
-                            Автопилот
-                          </span>
-                        </div>
-                        <p className="text-[12px] text-[#525252] mt-1 leading-relaxed">
-                          ИИ отвечает с первого гудка и переводит на человека по просьбе клиента.
-                        </p>
-                      </div>
-                      <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 pt-2.5 border-t border-black/[0.06]">
-                        <code className="text-[12px] font-mono font-bold text-black bg-[#F5F5F5] px-2.5 py-1 rounded-[8px] break-all select-all">
-                          {ussdAlways}
-                        </code>
-                        <CopyButton value={ussdAlways} label="Скопировать" />
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="text-[12px] text-[#525252]">
-                    Отмена любой переадресации:{' '}
-                    <code className="font-mono font-bold text-black bg-white px-1.5 py-0.5 rounded border border-black/[0.08]">
-                      ##002#
-                    </code>
-                    .
-                  </div>
-                </>
-              ) : (
-                <div className="p-4 rounded-[14px] bg-white border border-black/[0.08] text-[12.5px] text-black leading-relaxed flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div>
-                    <div className="font-bold">Номер шлюза в процессе закрепления</div>
-                    <p className="text-[12px] text-[#525252] mt-0.5">
-                      Готовые USSD-коды появятся здесь сразу после выделения линии А1 ВАТС (обычно до 15 минут).
-                    </p>
-                  </div>
-                  <a
-                    href="https://t.me/voxi_manager"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="shrink-0 whitespace-nowrap min-h-[36px] px-4 rounded-full bg-black hover:bg-[#171717] text-white text-[12px] font-semibold inline-flex items-center justify-center transition-colors"
-                  >
-                    Написать @voxi_manager ↗
-                  </a>
-                </div>
-              )}
-            </div>
-          </>
-        ) : (
-          <div className="p-4 sm:p-5 rounded-[18px] bg-[#F5F5F5] border border-black/[0.06] space-y-4">
+        <div className="p-4 sm:p-5 rounded-[18px] bg-[#F5F5F5] border border-black/[0.06] space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <FieldLabel
@@ -568,8 +336,7 @@ export const PhoneTab: React.FC<PhoneTabProps> = ({
                 </span>
               )}
             </div>
-          </div>
-        )}
+        </div>
       </section>
 
       {/* CARD 02: Перевод звонка на сотрудника */}

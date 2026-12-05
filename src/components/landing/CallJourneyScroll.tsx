@@ -1,13 +1,11 @@
-import React, { useRef, useState } from 'react';
+import React from 'react';
 import {
-  motion,
-  useScroll,
-  useSpring,
-  useTransform,
-  useMotionValueEvent,
-  useReducedMotion,
-} from 'framer-motion';
-import { ArrowRightIcon } from '@solar-icons/react/bold-duotone';
+  PhoneCallingRoundedIcon,
+  ChatRoundDotsIcon,
+  CheckCircleIcon,
+  ArrowRightIcon,
+} from '@solar-icons/react/bold-duotone';
+import { ScrollReveal } from './ScrollReveal';
 
 interface CallJourneyScrollProps {
   onOpenAuth: () => void;
@@ -15,253 +13,87 @@ interface CallJourneyScrollProps {
 
 const CALL_STEPS = [
   {
-    num: '01',
-    time: '21:42:00',
-    tag: 'ВХОДЯЩИЙ ЗВОНОК · ПОДХВАТ ЛИНИИ',
-    title: 'Клиент звонит вечером или когда сотрудники заняты',
-    desc: 'Мастера в ремзоне, врачи на приёме, офис закрыт. По прямому SIP ИИ-администратор отвечает с 1-го гудка (до 10 вызовов параллельно), а на обычной SIM подхватывает звонок сразу после 18:00, при занятости или после 10–12 сек гудков.',
-    chip: 'Пример · +375 (29) 642-XX-XX · Отклик в диалоге ~1 сек',
+    num: '1',
+    icon: PhoneCallingRoundedIcon,
+    title: 'Клиент звонит в компанию',
+    desc: 'Когда сотрудники заняты, на обеде или рабочий день уже закончен, голосовой администратор снимает трубку по линии вашей облачной АТС (до 10 звонков одновременно).',
+    meta: 'Ответ с 1-го гудка или через 10–12 сек неответа',
   },
   {
-    num: '02',
-    time: '21:42:18',
-    tag: 'ЖИВОЙ ДИАЛОГ · ПРАЙС В BYN',
-    title: 'Уточняет задачу, отвечает на вопросы и подбирает окно',
-    desc: 'Никаких «нажмите 1». Слышит живую речь, называет точные цены в BYN по вашему прейскуранту и сверяет свободный слот в расписании.',
-    chip: 'Пример · Диагностика 35 BYN · Бокс №2 завтра 18:30',
+    num: '2',
+    icon: ChatRoundDotsIcon,
+    title: 'Отвечает по вашему прайсу',
+    desc: 'Ведёт естественный диалог без кнопочного меню «нажмите 1»: называет точные цены в BYN, уточняет детали заказа и подбирает свободное окно в расписании.',
+    meta: 'Отклик в разговоре ~1 сек · перевод на менеджера по просьбе',
   },
   {
-    num: '03',
-    time: '21:43:02',
-    tag: 'ГОТОВАЯ ЗАПИСЬ · CRM + TELEGRAM',
-    title: 'Фиксирует карточку лида и записывает клиента в график',
-    desc: 'Имя, телефон, услуга и выбранное время автоматически уходят в YCLIENTS, Bitrix24, таблицу и Telegram, а клиенту отправляется SMS-визитка с адресом.',
-    chip: 'Образец записи · Отправлено в CRM и Telegram',
+    num: '3',
+    icon: CheckCircleIcon,
+    title: 'Записывает в CRM и Telegram',
+    desc: 'Фиксирует имя, телефон, услугу и время сразу в YCLIENTS, Bitrix24 или Google Календаре, отправляет карточку руководителю в Telegram и SMS-визитку клиенту.',
+    meta: 'Готовая заявка за секунду после звонка',
   },
 ];
 
-const DIAL_TICKS = Array.from({ length: 90 }, (_, idx) => idx * 4);
-
-/**
- * 1-to-1 shopify.design Scroll-Driven Colossal Radial Countdown + Asymmetric Manifesto
- * adapted 100% for Voxi.by's 3-step live call journey.
- */
 export const CallJourneyScroll: React.FC<CallJourneyScrollProps> = ({ onOpenAuth }) => {
-  const runwayRef = useRef<HTMLDivElement>(null);
-  const manualJumpUntilRef = useRef<number>(0);
-  const [activeIndex, setActiveIndex] = useState<number>(0);
-  const prefersReducedMotion = useReducedMotion();
-
-  const { scrollYProgress } = useScroll({
-    target: runwayRef,
-    offset: ['start start', 'end end'],
-  });
-
-  const smoothProgress = useSpring(scrollYProgress, {
-    stiffness: 140,
-    damping: 26,
-    mass: 0.45,
-  });
-
-  const progress = prefersReducedMotion ? scrollYProgress : smoothProgress;
-
-  // Colossal SVG circle r=480 -> circumference ≈ 3016
-  const CIRCUMFERENCE = 3016;
-  const strokeDashoffset = useTransform(progress, [0, 1], [CIRCUMFERENCE * 0.68, 0]);
-  // Giant orange clock hand sweeping dramatically across the dial (-55deg to +55deg)
-  const handRotate = useTransform(progress, [0, 1], [-58, 58]);
-  const dialScale = useTransform(progress, [0, 0.5, 1], [0.96, 1.02, 0.98]);
-
-  useMotionValueEvent(scrollYProgress, 'change', (v) => {
-    if (Date.now() < manualJumpUntilRef.current) return;
-    if (v < 0.33) setActiveIndex(0);
-    else if (v < 0.67) setActiveIndex(1);
-    else setActiveIndex(2);
-  });
-
-  const currentStep = CALL_STEPS[activeIndex] || CALL_STEPS[0];
-
-  const jumpToStep = (idx: number) => {
-    manualJumpUntilRef.current = Date.now() + 750;
-    setActiveIndex(idx);
-    const el = runwayRef.current;
-    if (!el || typeof window === 'undefined') return;
-    const rect = el.getBoundingClientRect();
-    const elTop = rect.top + window.scrollY;
-    const maxScroll = Math.max(1, el.offsetHeight - window.innerHeight);
-    const targets = [0.05, 0.5, 0.92];
-    window.scrollTo({
-      top: Math.max(0, elTop + maxScroll * targets[idx]),
-      behavior: prefersReducedMotion ? 'auto' : 'smooth',
-    });
-  };
-
   return (
-    <section id="how-it-works" className="relative bg-white scroll-mt-24">
-      {/* Scroll Runway driving the Sticky Colossal Dial */}
-      <div ref={runwayRef} className="relative min-h-[195vh] lg:min-h-[215vh]">
-        <div className="sticky top-[68px] sm:top-[76px] lg:top-[84px] h-[calc(100dvh-68px)] sm:h-[calc(100dvh-76px)] lg:h-[calc(100dvh-84px)] w-full overflow-hidden bg-white flex flex-col justify-between">
-          {/* Top Minimal Step Header inside Sticky Viewport */}
-          <div className="relative z-20 w-full max-w-[1440px] mx-auto px-5 sm:px-8 lg:px-12 pt-5 sm:pt-7 flex flex-col sm:flex-row sm:items-start justify-between gap-4">
-            <div className="max-w-md space-y-2">
-              <div className="inline-flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.11em] text-[#C83200] font-semibold">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#FF591D]" />
-                <span>{currentStep.tag}</span>
-              </div>
-              <h2 className="font-display text-[26px] sm:text-[34px] font-bold leading-[1.06] tracking-[-0.035em] text-black">
-                {currentStep.title}
-              </h2>
-              <p className="text-[14px] sm:text-[15px] leading-relaxed text-[#525252]">
-                {currentStep.desc}
-              </p>
-            </div>
-
-            {/* Interactive Step Switcher Pills (allows instant jump as well as scrolling) */}
-            <div className="flex flex-col sm:items-end gap-2.5 shrink-0">
-              <div className="inline-flex items-center gap-1.5 p-1 rounded-full bg-[#F5F5F5] border border-black/[0.12] select-none">
-                {CALL_STEPS.map((s, idx) => {
-                  const active = idx === activeIndex;
-                  return (
-                    <button
-                      key={s.num}
-                      type="button"
-                      aria-pressed={active}
-                      onClick={() => jumpToStep(idx)}
-                      className={`min-h-[44px] sm:min-h-[36px] px-3.5 rounded-full font-mono text-[11px] font-semibold transition-colors cursor-pointer ${
-                        active
-                          ? 'bg-black text-white shadow-xs'
-                          : 'bg-white text-[#171717] hover:bg-black/[0.06] hover:text-black'
-                      }`}
-                    >
-                      ШАГ {s.num}
-                    </button>
-                  );
-                })}
-              </div>
-              <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white border border-black/[0.08] font-mono text-[11px] text-black shadow-[0_4px_14px_rgba(0,0,0,0.04)]">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#10B981]" />
-                <span>{currentStep.chip}</span>
-              </div>
-            </div>
+    <section id="how-it-works" className="relative bg-white py-20 lg:py-28 scroll-mt-24">
+      <div className="w-full max-w-[1440px] mx-auto px-5 sm:px-8 lg:px-12 space-y-12">
+        {/* Clean Apple-style Section Header */}
+        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
+          <div className="space-y-3 max-w-2xl">
+            <h2 className="font-display font-bold text-[#1d1d1f] text-[36px] sm:text-[52px] lg:text-[64px] leading-[1.02] tracking-[-0.04em]">
+              Как проходит звонок
+            </h2>
+            <p className="text-[15px] sm:text-[17px] leading-relaxed text-[#6e6e73]">
+              Весь путь от первого гудка до готовой записи в вашем журнале занимает меньше минуты — без ожидания на линии и потерянных обращений.
+            </p>
           </div>
 
-          {/* COLOSSAL ARCHING SVG CLOCK DIAL + GIANT NUMERAL + OVERSIZED #FF591D CLOCK HAND */}
-          <motion.div
-            style={{ scale: dialScale }}
-            className="relative flex-1 flex items-end justify-center pointer-events-none select-none overflow-hidden"
+          <button
+            type="button"
+            onClick={onOpenAuth}
+            className="self-start lg:self-auto inline-flex items-center gap-2.5 h-12 px-6 rounded-full bg-[#1d1d1f] hover:bg-black text-white text-[14px] font-semibold transition-colors cursor-pointer shrink-0"
           >
-            {/* Colossal SVG Dial positioned so its upper arch spans edge-to-edge */}
-            <div className="relative w-[min(1260px,138vw)] aspect-square translate-y-[44%] sm:translate-y-[42%] flex items-center justify-center">
-              <svg
-                viewBox="0 0 1000 1000"
-                className="w-full h-full -rotate-90"
-                aria-hidden="true"
-              >
-                {/* Radial perimeter tick marks (exact shopify.design dial) */}
-                {DIAL_TICKS.map((deg, idx) => (
-                  <line
-                    key={idx}
-                    x1="500"
-                    y1="30"
-                    x2="500"
-                    y2={idx % 5 === 0 ? '48' : '42'}
-                    stroke="rgba(0,0,0,0.16)"
-                    strokeWidth={idx % 5 === 0 ? '2' : '1.25'}
-                    transform={`rotate(${deg} 500 500)`}
-                  />
-                ))}
-                {/* Faint outer circle */}
-                <circle
-                  cx="500"
-                  cy="500"
-                  r="480"
-                  fill="none"
-                  stroke="rgba(0,0,0,0.06)"
-                  strokeWidth="1.5"
-                />
-                {/* Scroll-scrubbed #FF591D vermilion progress arc */}
-                <motion.circle
-                  cx="500"
-                  cy="500"
-                  r="480"
-                  fill="none"
-                  stroke="#FF591D"
-                  strokeWidth="3"
-                  strokeLinecap="round"
-                  strokeDasharray={CIRCUMFERENCE}
-                  style={{ strokeDashoffset }}
-                />
-              </svg>
-
-              {/* GIANT MONUMENTAL BLACK NUMERAL (01 / 02 / 03) */}
-              <div className="absolute inset-x-0 top-[14%] sm:top-[12%] flex justify-center">
-                <span className="font-display font-extrabold text-black text-[180px] sm:text-[310px] lg:text-[420px] leading-[0.82] tracking-[-0.06em] tabular-nums">
-                  {currentStep.num}
-                </span>
-              </div>
-
-              {/* OVERSIZED GLOSSY #FF591D ORANGE CLOCK HAND (exact shopify.design center-bottom pivot hand) */}
-              <motion.div
-                style={{ rotate: handRotate }}
-                className="absolute inset-0 flex items-center justify-center will-change-transform"
-              >
-                <div className="relative flex flex-col items-center -translate-y-[18%]">
-                  {/* Long tapered glossy orange clock arm */}
-                  <div
-                    className="w-[18px] sm:w-[24px] h-[250px] sm:h-[380px] lg:h-[440px] rounded-full"
-                    style={{
-                      background:
-                        'linear-gradient(90deg, #FF7B42 0%, #FF591D 52%, #D93B04 100%)',
-                      boxShadow: '0 18px 34px rgba(255, 89, 29, 0.35)',
-                    }}
-                  />
-                  {/* Glossy circular pivot hub */}
-                  <div
-                    className="-mt-10 w-[72px] h-[72px] sm:w-[96px] sm:h-[96px] rounded-full"
-                    style={{
-                      background:
-                        'radial-gradient(circle at 32% 30%, #FF8A54 0%, #FF591D 58%, #C93300 100%)',
-                      boxShadow: '0 14px 30px rgba(255, 89, 29, 0.35)',
-                    }}
-                  />
-                </div>
-              </motion.div>
-            </div>
-          </motion.div>
+            <span>Оставить заявку</span>
+            <ArrowRightIcon size={16} aria-hidden="true" />
+          </button>
         </div>
-      </div>
 
-      {/* ASYMMETRIC MANIFESTO EXIT BAND (exact shopify.design lower countdown lockup: bold manifesto + black 44px pill + 44px circle arrow) */}
-      <div className="w-full max-w-[1440px] mx-auto px-5 sm:px-8 lg:px-12 pt-10 pb-20 lg:pb-28">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-end">
-          <div className="lg:col-span-5 lg:col-start-2">
-            <h3 className="font-display text-[32px] sm:text-[42px] lg:text-[48px] font-bold leading-[1.04] tracking-[-0.04em] text-black">
-              Ни один звонок
-              <br />
-              не уходит в пустоту.
-              <br />
-              Даже ночью.
-            </h3>
-          </div>
+        {/* 3 Clean Equal Cards in One Row */}
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 items-stretch">
+          {CALL_STEPS.map((step, idx) => {
+            const Icon = step.icon;
+            return (
+              <ScrollReveal key={step.num} delayMs={idx * 50} className="h-full">
+                <div className="h-full rounded-[24px] bg-[#F5F5F7] border border-black/[0.06] p-7 sm:p-8 flex flex-col justify-between gap-8">
+                  <div className="space-y-5">
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="w-11 h-11 rounded-[14px] bg-white border border-black/[0.07] shadow-[0_2px_8px_-2px_rgba(15,23,42,0.06)] text-[#1d1d1f] flex items-center justify-center">
+                        <Icon size={20} aria-hidden="true" />
+                      </span>
+                      <span className="text-[13px] font-semibold text-[#86868b]">
+                        Шаг {step.num}
+                      </span>
+                    </div>
 
-          <div className="lg:col-span-5 flex flex-col items-start gap-2">
-            <button
-              type="button"
-              onClick={onOpenAuth}
-              className="group inline-flex items-center gap-3 h-[48px] pl-5 pr-4 rounded-full bg-black hover:bg-[#1f1f1f] text-white text-[13.5px] font-semibold transition-colors cursor-pointer"
-            >
-              <span className="w-5 h-5 rounded-[5px] bg-[#6BFF91] text-black inline-flex items-center justify-center font-display text-[11px] font-extrabold">
-                V
-              </span>
-              <span>Оставить заявку</span>
-              <span className="w-7 h-7 rounded-full bg-white/15 group-hover:bg-[#FE432A] text-white inline-flex items-center justify-center transition-colors">
-                <ArrowRightIcon size={15} />
-              </span>
-            </button>
-            <span className="font-mono text-[11px] text-[#525252]">
-              Запуск за 1–2 рабочих дня · отключение в любой момент без штрафов
-            </span>
-          </div>
+                    <div className="space-y-2.5">
+                      <h3 className="font-display text-[22px] sm:text-[24px] font-bold leading-[1.15] tracking-[-0.025em] text-[#1d1d1f]">
+                        {step.title}
+                      </h3>
+                      <p className="text-[14.5px] leading-relaxed text-[#525252]">
+                        {step.desc}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="pt-4 border-t border-black/[0.07] text-[12.5px] font-medium text-[#6e6e73]">
+                    {step.meta}
+                  </div>
+                </div>
+              </ScrollReveal>
+            );
+          })}
         </div>
       </div>
     </section>

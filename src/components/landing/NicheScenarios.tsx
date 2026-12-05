@@ -5,7 +5,6 @@ import {
   ArrowRightUpIcon,
   AltArrowLeftIcon,
   AltArrowRightIcon,
-  CheckCircleIcon,
 } from '@solar-icons/react/bold-duotone';
 import { VoiceSimulator } from '../../lib/speechSynth';
 import { BusinessNiche, VoiceId } from '../../types';
@@ -309,7 +308,6 @@ export const NicheScenarios: React.FC<NicheScenariosProps> = ({
     0,
     EDITORIAL_CARDS.findIndex((c) => c.cardId === selectedCardId)
   );
-  const activeCard = EDITORIAL_CARDS[activeIndex] || EDITORIAL_CARDS[0];
 
   const handlePlay = (card: EditorialNicheCard, e: React.MouseEvent) => {
     e.stopPropagation();
@@ -517,56 +515,6 @@ export const NicheScenarios: React.FC<NicheScenariosProps> = ({
               </div>
             );
           })}
-        </div>
-      </div>
-
-      {/* Minimal Editorial Scenario Detail Bar beneath Carousel */}
-      <div className="w-full max-w-[1440px] mx-auto px-5 sm:px-8 lg:px-12 mt-6">
-        <div className="border-t border-black/[0.1] pt-7 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-          <div className="space-y-3 max-w-2xl">
-            <div className="font-mono text-[11px] uppercase tracking-[0.1em] text-[#737373]">
-              {activeCard.company}
-            </div>
-            <ul className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-[13px] text-[#262626]">
-              {activeCard.tasks.map((task) => (
-                <li key={task} className="flex items-start gap-2">
-                  <CheckCircleIcon size={16} className="text-black shrink-0 mt-0.5" />
-                  <span className="leading-snug">{task}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => onTestNiche(activeCard.demoNiche)}
-              className="inline-flex items-center gap-2 h-[44px] px-5 rounded-full bg-black hover:bg-[#FE432A] text-white text-[13px] font-medium transition-colors cursor-pointer"
-            >
-              <span>Послушать демо</span>
-              <ArrowRightUpIcon size={16} />
-            </button>
-            <a
-              href={activeCard.seoSlug}
-              onClick={(e) => {
-                if (onNavigateRoute && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
-                  e.preventDefault();
-                  onNavigateRoute(activeCard.seoSlug);
-                }
-              }}
-              className="inline-flex items-center gap-1.5 h-[44px] px-5 rounded-full border border-black/[0.15] hover:border-black bg-white text-black text-[13px] font-medium transition-colors"
-            >
-              <span>Подробнее о сфере</span>
-              <ArrowRightUpIcon size={15} aria-hidden="true" />
-            </a>
-            <button
-              type="button"
-              onClick={onOpenAuth}
-              className="inline-flex items-center h-[44px] px-5 rounded-full bg-[#F5F5F5] hover:bg-[#D8E738] text-black text-[13px] font-medium transition-colors cursor-pointer"
-            >
-              Оставить заявку
-            </button>
-          </div>
         </div>
       </div>
     </section>

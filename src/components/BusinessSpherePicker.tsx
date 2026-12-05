@@ -124,7 +124,7 @@ export const BusinessSpherePicker: React.FC<BusinessSpherePickerProps> = ({
     ? 'Другое (своя сфера деятельности)'
     : matchedPreset
     ? matchedPreset.label
-    : value || 'Выберите сферу бизнеса или найдите поиском…';
+    : value || 'Выберите сферу бизнеса…';
 
   return (
     <div ref={rootRef} onKeyDown={handleKeyDown} className="space-y-2 relative">
@@ -137,14 +137,14 @@ export const BusinessSpherePicker: React.FC<BusinessSpherePickerProps> = ({
         aria-invalid={invalid ? true : undefined}
         aria-describedby={describedBy}
         onClick={() => setIsOpen((prev) => !prev)}
-        className={`w-full min-h-[46px] px-3.5 py-2.5 rounded-[12px] border text-left text-[14px] flex items-center justify-between gap-2 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 ${
+        className={`w-full min-h-[46px] px-3.5 py-2.5 rounded-[14px] border text-left text-[14px] flex items-center justify-between gap-2 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 ${
           isDark
             ? invalid
               ? 'bg-black/60 border-rose-500 text-white focus-visible:outline-rose-400'
               : 'bg-black/60 border-white/15 hover:border-white/30 text-white focus-visible:outline-white'
             : invalid
-            ? 'bg-[#FFF5F3] border-[#FE432A] text-black focus-visible:outline-[#FE432A]'
-            : 'bg-[#F5F5F5] hover:bg-[#EFEFEF] border-black/[0.1] text-black focus-visible:outline-black'
+            ? 'bg-[#FFF5F3] border-[#FE432A] text-[#1d1d1f] focus-visible:outline-[#FE432A]'
+            : 'bg-[#F5F5F7] hover:bg-[#EFEFF4] border-black/[0.08] text-[#1d1d1f] focus-visible:outline-black'
         }`}
       >
         <span

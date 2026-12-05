@@ -342,7 +342,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onExitToLanding }) => {
       `📧 Логин (Email): ${createdCredentials.email}\n` +
       `🔑 Пароль: ${createdCredentials.password}\n\n` +
       `💳 Тариф: 0 BYN/мес абонплата · 0.65 BYN/мин по факту в конце месяца (защитный лимит постоплаты 100 BYN).\n` +
-      `📞 Чтобы включить перехват неотвеченных через 12 секунд звонков, наберите на рабочем телефоне: **61*НОМЕР_ШЛЮЗА**12# и вызов.`;
+      `📞 SIP-линия вашей облачной АТС подключена — приём звонков можно ставить на паузу и включать в 1 клик в личном кабинете.`;
     void navigator.clipboard?.writeText(text);
     showToast('Готовое сообщение с доступами скопировано в буфер обмена!');
   };
@@ -1105,7 +1105,7 @@ ${rowsHtml}
               <div className="flex flex-wrap items-center gap-2">
                 {[
                   { id: 'agent' as const, label: '1. Сценарий, прайс и часы работы' },
-                  { id: 'phone' as const, label: '2. Телефония, SIP и переадресация' },
+                  { id: 'phone' as const, label: '2. Телефония и SIP-линия ВАТС' },
                   { id: 'integrations' as const, label: '3. Telegram, YCLIENTS и CRM' },
                   { id: 'tester' as const, label: '4. Живой тест диалога' },
                 ].map((t) => (
@@ -1837,7 +1837,7 @@ ${rowsHtml}
 
             <div className="space-y-3 text-xs">
               <div>
-                <label className="block text-[#404040] mb-1">Выделенный номер шлюза (для переадресации *61*):</label>
+                <label className="block text-[#404040] mb-1">Номер линии клиента (АОН / SIP DID):</label>
                 <input
                   type="text"
                   value={sipFormDid}
@@ -1957,7 +1957,7 @@ ${rowsHtml}
                     className="flex-1 py-2.5 px-4 rounded-full bg-[#0A0A0A] hover:bg-[#262626] text-white font-semibold text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer"
                   >
                     <CopyIcon size={15} />
-                    <span>Скопировать доступы и код *61*</span>
+                    <span>Скопировать сообщение с доступами</span>
                   </button>
                   <button
                     type="button"

@@ -1801,10 +1801,9 @@ if ($action === 'update_number_rental_mode') {
                     $clientEmail = (string)($freshUser['email'] ?? '');
                     $clientCompany = (string)($freshUser['company_name'] ?? 'Компания РБ');
                     @voxi_notify_admin_telegram(
-                        "📞 <b>Запрос на выделение номера А1 ВАТС</b>\n"
+                        "📞 <b>Запрос на помощь с подключением облачной АТС (SIP)</b>\n"
                         . "Компания: <b>{$clientCompany}</b>\n"
-                        . "Email: <code>{$clientEmail}</code>\n"
-                        . "Режим: аренда номера (15 BYN/мес)"
+                        . "Email: <code>{$clientEmail}</code>"
                     );
                 }
             } catch (Throwable $ne) {

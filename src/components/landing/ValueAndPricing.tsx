@@ -2,10 +2,8 @@ import React, { useState } from 'react';
 import {
   CheckCircleIcon,
   ArrowRightUpIcon,
-  PhoneCallingRoundedIcon,
-  DocumentTextIcon,
-  ClockCircleIcon,
   ShieldCheckIcon,
+  AltArrowDownIcon,
 } from '@solar-icons/react/bold-duotone';
 import { ScrollReveal } from './ScrollReveal';
 
@@ -24,6 +22,7 @@ export const ValueAndPricing: React.FC<ValueAndPricingProps> = ({
   const [averageCheck, setAverageCheck] = useState<number>(defaultAverageCheck);
   const [conversionPercent, setConversionPercent] = useState<number>(25);
   const [marginPercent, setMarginPercent] = useState<number>(100); // 100 = оборот (выручка), 40 = маржа 40%
+  const [showAdvancedCalc, setShowAdvancedCalc] = useState<boolean>(false);
 
   // Calculator math (unified 0.65 BYN/min postpaid rate, 0 BYN/mo fixed fee)
   const callsPerMonth = callsPerDay * 30;
@@ -53,16 +52,6 @@ export const ValueAndPricing: React.FC<ValueAndPricingProps> = ({
       <div className="w-full max-w-[1440px] mx-auto px-5 sm:px-8 lg:px-12 space-y-20 lg:space-y-28">
         {/* PART 1: Value / ROI Calculator in BYN */}
         <div className="space-y-10">
-          <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-4">
-            <span className="font-mono text-[11px] tracking-[0.11em] uppercase text-black shrink-0">
-              КАЛЬКУЛЯТОР ОКУПАЕМОСТИ · BYN
-            </span>
-            <div className="hidden sm:block h-px flex-1 bg-black/[0.08]" aria-hidden="true" />
-            <span className="font-mono text-[11px] tracking-[0.11em] uppercase text-[#737373] shrink-0">
-              ВЫРУЧКА ИЛИ МАРЖА НА ВЫБОР
-            </span>
-          </div>
-
           <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
             <h2 className="font-display font-bold text-black text-[40px] sm:text-[62px] lg:text-[80px] leading-[0.95] tracking-[-0.045em] max-w-3xl">
               Сколько денег
@@ -178,98 +167,120 @@ export const ValueAndPricing: React.FC<ValueAndPricingProps> = ({
                     </div>
                   </div>
 
-                  {/* Conversion & Margin Selectors */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
-                    <div className="space-y-1.5">
-                      <span className="block text-[13px] font-medium text-black">
-                        Конверсия звонка в запись
+                  {/* Collapsible Advanced Conversion & Margin Selectors */}
+                  <div className="pt-2 border-t border-black/[0.08]">
+                    <button
+                      type="button"
+                      aria-expanded={showAdvancedCalc}
+                      onClick={() => setShowAdvancedCalc((prev) => !prev)}
+                      className="inline-flex items-center gap-2 text-[12.5px] font-semibold text-[#525252] hover:text-black transition-colors cursor-pointer"
+                    >
+                      <span>
+                        Параметры расчёта: конверсия {conversionPercent}% ·{' '}
+                        {marginPercent === 100 ? 'оборот' : `маржа ${marginPercent}%`}
                       </span>
-                      <div
-                        role="group"
-                        aria-label="Доля конверсии отвеченных звонков в запись"
-                        className="inline-flex flex-wrap items-center gap-1 p-1 rounded-full bg-white border border-black/[0.08]"
-                      >
-                        {[
-                          { pct: 20, label: '20%' },
-                          { pct: 25, label: '25% база' },
-                          { pct: 35, label: '35%' },
-                        ].map((opt) => {
-                          const active = conversionPercent === opt.pct;
-                          return (
-                            <button
-                              key={opt.pct}
-                              type="button"
-                              aria-pressed={active}
-                              onClick={() => setConversionPercent(opt.pct)}
-                              className={`px-2.5 py-1 rounded-full font-mono text-[11px] font-semibold transition-colors cursor-pointer ${
-                                active
-                                  ? 'bg-black text-white'
-                                  : 'text-[#525252] hover:text-black'
-                              }`}
-                            >
-                              {opt.label}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
+                      <AltArrowDownIcon
+                        size={15}
+                        aria-hidden="true"
+                        className={`transition-transform duration-150 ${showAdvancedCalc ? 'rotate-180' : ''}`}
+                      />
+                    </button>
 
-                    <div className="space-y-1.5">
-                      <span className="block text-[13px] font-medium text-black">
-                        Режим расчёта (оборот / маржа)
-                      </span>
-                      <div
-                        role="group"
-                        aria-label="Считать по выручке или по маржинальной прибыли"
-                        className="inline-flex flex-wrap items-center gap-1 p-1 rounded-full bg-white border border-black/[0.08]"
-                      >
-                        {[
-                          { pct: 100, label: '100% оборот' },
-                          { pct: 50, label: '50% маржа' },
-                          { pct: 35, label: '35% маржа' },
-                        ].map((opt) => {
-                          const active = marginPercent === opt.pct;
-                          return (
-                            <button
-                              key={opt.pct}
-                              type="button"
-                              aria-pressed={active}
-                              onClick={() => setMarginPercent(opt.pct)}
-                              className={`px-2.5 py-1 rounded-full font-mono text-[11px] font-semibold transition-colors cursor-pointer ${
-                                active
-                                  ? 'bg-black text-white'
-                                  : 'text-[#525252] hover:text-black'
-                              }`}
+                    {showAdvancedCalc && (
+                      <div className="mt-4 space-y-4">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                          <div className="space-y-1.5">
+                            <span className="block text-[12.5px] font-medium text-black">
+                              Конверсия звонка в запись
+                            </span>
+                            <div
+                              role="group"
+                              aria-label="Доля конверсии отвеченных звонков в запись"
+                              className="inline-flex flex-wrap items-center gap-1 p-1 rounded-full bg-white border border-black/[0.08]"
                             >
-                              {opt.label}
-                            </button>
-                          );
-                        })}
+                              {[
+                                { pct: 20, label: '20%' },
+                                { pct: 25, label: '25% база' },
+                                { pct: 35, label: '35%' },
+                              ].map((opt) => {
+                                const active = conversionPercent === opt.pct;
+                                return (
+                                  <button
+                                    key={opt.pct}
+                                    type="button"
+                                    aria-pressed={active}
+                                    onClick={() => setConversionPercent(opt.pct)}
+                                    className={`px-2.5 py-1 rounded-full font-mono text-[11px] font-semibold transition-colors cursor-pointer ${
+                                      active
+                                        ? 'bg-black text-white'
+                                        : 'text-[#525252] hover:text-black'
+                                    }`}
+                                  >
+                                    {opt.label}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+
+                          <div className="space-y-1.5">
+                            <span className="block text-[12.5px] font-medium text-black">
+                              Режим расчёта (оборот / маржа)
+                            </span>
+                            <div
+                              role="group"
+                              aria-label="Считать по выручке или по маржинальной прибыли"
+                              className="inline-flex flex-wrap items-center gap-1 p-1 rounded-full bg-white border border-black/[0.08]"
+                            >
+                              {[
+                                { pct: 100, label: '100% оборот' },
+                                { pct: 50, label: '50% маржа' },
+                                { pct: 35, label: '35% маржа' },
+                              ].map((opt) => {
+                                const active = marginPercent === opt.pct;
+                                return (
+                                  <button
+                                    key={opt.pct}
+                                    type="button"
+                                    aria-pressed={active}
+                                    onClick={() => setMarginPercent(opt.pct)}
+                                    className={`px-2.5 py-1 rounded-full font-mono text-[11px] font-semibold transition-colors cursor-pointer ${
+                                      active
+                                        ? 'bg-black text-white'
+                                        : 'text-[#525252] hover:text-black'
+                                    }`}
+                                  >
+                                    {opt.label}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        </div>
+
+                        <p className="text-[12px] text-[#525252] leading-relaxed">
+                          Средняя длительность диалога — 1,5 мин. Для оценки валовой прибыли за вычетом материалов и зарплаты переключите режим на «50% маржа» или «35% маржа».
+                        </p>
                       </div>
-                    </div>
+                    )}
                   </div>
-                </div>
-
-                {/* Model Assumption Note */}
-                <div className="pt-5 border-t border-black/[0.08] text-[12px] text-[#525252] leading-relaxed">
-                  Допущения расчёта: базовая конверсия в запись — <strong>{conversionPercent}%</strong> (с учётом справочных и повторных звонков), средняя длительность диалога — 1,5 мин. Чтобы оценить чистую валовую прибыль за вычетом запчастей, материалов или зарплаты мастера, переключите режим с «100% оборот» на «50% маржа» или «35% маржа».
                 </div>
               </div>
 
-              {/* Right 5 Cols: Pure Obsidian Value Summary */}
-              <div className="lg:col-span-5 rounded-[28px] bg-[#0A0A0A] text-white p-7 sm:p-9 lg:p-10 flex flex-col justify-between gap-7">
+              {/* Right 5 Cols: Clean Obsidian Value Summary */}
+              <div className="lg:col-span-5 rounded-[28px] bg-[#141416] text-white p-7 sm:p-9 lg:p-10 flex flex-col justify-between gap-7">
                 <div className="space-y-6">
                   <div>
-                    <span className="editorial-mono text-white/55">
+                    <span className="text-[13px] font-medium text-white/65">
                       {marginPercent === 100
-                        ? 'ОЦЕНКА СОХРАНЁННОГО ОБОРОТА (ВЫРУЧКИ)'
-                        : `ОЦЕНКА ВАЛОВОЙ ПРИБЫЛИ (МАРЖА ${marginPercent}%)`}
+                        ? 'Сохранённый оборот в месяц'
+                        : `Валовая прибыль в месяц (маржа ${marginPercent}%)`}
                     </span>
-                    <div className="mt-2 font-display text-[42px] sm:text-[52px] font-extrabold leading-none tracking-[-0.04em] text-[#6BFF91] tabular-nums">
+                    <div className="mt-2 font-display text-[42px] sm:text-[52px] font-extrabold leading-none tracking-[-0.04em] text-white tabular-nums">
                       +{netGainMonth.toLocaleString('ru-RU')} BYN
                     </div>
-                    <p className="mt-2 text-[13px] text-white/65">
-                      за вычетом расчётного счёта Voxi.by (без НДС; без учёта тарифа вашего оператора за переадресацию SIM)
+                    <p className="mt-2 text-[13px] text-white/60">
+                      за вычетом расчётного счёта Voxi.by (без НДС; 0 BYN за вызов внутри вашей облачной АТС)
                     </p>
                   </div>
 
@@ -331,75 +342,58 @@ export const ValueAndPricing: React.FC<ValueAndPricingProps> = ({
 
         {/* PART 2: Unified Postpaid BYN Pricing */}
         <div id="pricing" className="pt-8 space-y-12 scroll-mt-24">
-          <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-4">
-            <span className="font-mono text-[11px] tracking-[0.11em] uppercase text-black shrink-0">
-              ЕДИНЫЙ ТАРИФ ПОСТОПЛАТЫ · БЕЗ НДС
-            </span>
-            <div className="hidden sm:block h-px flex-1 bg-black/[0.08]" aria-hidden="true" />
-            <span className="font-mono text-[11px] tracking-[0.11em] uppercase text-[#737373] shrink-0">
-              ЕРИП · BEPAID · УНП 193991846
-            </span>
-          </div>
-
-          <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
-            <div className="max-w-2xl space-y-4">
-              <h2 className="font-display font-bold text-black text-[40px] sm:text-[62px] lg:text-[78px] leading-[0.95] tracking-[-0.045em]">
-                Без абонплаты.
-                <br />
-                Оплата по факту
-              </h2>
-              <p className="text-[15px] leading-relaxed text-[#525252]">
-                Никаких пакетов сгорающих минут и обязательного срока договора: инженер Voxi.by за 1–2 рабочих дня настраивает ИИ-администратора под ваш прайс и номер РБ, а вы оплачиваете только состоявшиеся секунды разговоров (ИП Беляков К. О., УНП 193991846, без НДС).
-              </p>
-            </div>
-
-            <div className="shrink-0 inline-flex items-center gap-2.5 px-4 py-2.5 rounded-full bg-[#F5F5F5] border border-black/[0.08] font-mono text-[11.5px] font-semibold text-black">
-              <span className="w-2 h-2 rounded-full bg-[#10B981]" aria-hidden="true" />
-              <span>ЗАПУСК ЗА 1–2 ДНЯ · ОТМЕНА БЕЗ ШТРАФОВ</span>
-            </div>
+          <div className="max-w-2xl space-y-4">
+            <h2 className="font-display font-bold text-[#1d1d1f] text-[40px] sm:text-[62px] lg:text-[72px] leading-[0.96] tracking-[-0.045em]">
+              Без абонплаты.
+              <br />
+              Оплата по факту
+            </h2>
+            <p className="text-[15px] sm:text-[16px] leading-relaxed text-[#525252]">
+              Никаких пакетов сгорающих минут и обязательного срока договора: инженер за 1–2 рабочих дня настраивает сценарий под ваш прайс и облачную АТС, а вы оплачиваете только состоявшиеся секунды разговоров (ИП Беляков К. О., УНП 193991846, без НДС).
+            </p>
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
-            {/* Left 7 Cols: Featured Obsidian Unified Postpaid Card */}
+            {/* Left 7 Cols: Featured Unified Postpaid Card */}
             <ScrollReveal delayMs={0} className="lg:col-span-7">
-              <div className="h-full rounded-[28px] bg-[#0A0A0A] text-white p-7 sm:p-9 lg:p-10 flex flex-col justify-between gap-8">
+              <div className="h-full rounded-[28px] bg-[#141416] text-white p-7 sm:p-9 lg:p-10 flex flex-col justify-between gap-8">
                 <div className="space-y-6">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="editorial-mono text-[#6BFF91]">
-                      ГОЛОСОВОЙ ИИ-АДМИНИСТРАТОР · ПОСТОПЛАТА
+                    <span className="text-[13.5px] font-medium text-white/70">
+                      Единый тариф постоплаты
                     </span>
-                    <span className="font-mono text-[11px] font-semibold uppercase tracking-wider px-3 py-1 rounded-full bg-[#D8E738] text-black">
-                      БЕЗ АБОНПЛАТЫ
+                    <span className="text-[12px] font-semibold px-3 py-1 rounded-full bg-white/12 text-white">
+                      Без абонплаты
                     </span>
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 pt-1">
                     <div className="rounded-[20px] bg-white/[0.06] border border-white/[0.1] p-5">
-                      <div className="font-mono text-[11px] uppercase tracking-wider text-white/60">
+                      <div className="text-[12.5px] font-medium text-white/65">
                         Настройка и абонплата
                       </div>
                       <div className="mt-2 flex items-baseline gap-1.5">
                         <span className="font-display text-[44px] font-extrabold leading-none tracking-[-0.04em] text-white">
                           0
                         </span>
-                        <span className="font-mono text-[13px] font-semibold text-white/65">
+                        <span className="text-[13.5px] font-medium text-white/65">
                           BYN / мес
                         </span>
                       </div>
                       <p className="mt-2 text-[12.5px] text-white/70 leading-snug">
-                        Инженер собирает сценарий, подключает номер и CRM за 1–2 рабочих дня
+                        Инженер собирает сценарий, подключает АТС и CRM за 1–2 рабочих дня
                       </p>
                     </div>
 
-                    <div className="rounded-[20px] bg-white/[0.06] border border-[#6BFF91]/35 p-5">
-                      <div className="font-mono text-[11px] uppercase tracking-wider text-[#6BFF91]">
+                    <div className="rounded-[20px] bg-white/[0.08] border border-white/20 p-5">
+                      <div className="text-[12.5px] font-medium text-white/80">
                         Посекундная ставка
                       </div>
                       <div className="mt-2 flex items-baseline gap-1.5">
-                        <span className="font-display text-[44px] font-extrabold leading-none tracking-[-0.04em] text-[#6BFF91]">
+                        <span className="font-display text-[44px] font-extrabold leading-none tracking-[-0.04em] text-white">
                           0.65
                         </span>
-                        <span className="font-mono text-[13px] font-semibold text-white/80">
+                        <span className="text-[13.5px] font-medium text-white/75">
                           BYN / мин · без НДС
                         </span>
                       </div>
@@ -407,11 +401,6 @@ export const ValueAndPricing: React.FC<ValueAndPricingProps> = ({
                         Гудки, автоответчики и сбросы до 5 сек — 0 BYN · с 6-й сек посекундно без мин. порога
                       </p>
                     </div>
-                  </div>
-
-                  {/* Upfront Telecom Forwarding Disclosure right inside pricing card */}
-                  <div className="rounded-[16px] bg-white/[0.05] border border-white/[0.1] px-4 py-3 text-[12.5px] text-white/80 leading-relaxed">
-                    <strong className="text-white">Важно о связи оператора:</strong> при прямом SIP-подключении облачной АТС (А1, МТС, Unitalk, Белтелеком) доплат оператору за переадресацию нет. При условной переадресации с обычной SIM-карты переадресованные минуты оплачиваются вашему оператору связи по тарифу вашей SIM.
                   </div>
 
                   <ul className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-2 border-t border-white/[0.12] text-[13.5px] text-white/85">
@@ -429,7 +418,7 @@ export const ValueAndPricing: React.FC<ValueAndPricingProps> = ({
                     </li>
                     <li className="flex items-start gap-2.5">
                       <CheckCircleIcon size={17} className="text-[#6BFF91] shrink-0 mt-0.5" />
-                      <span>Отключение в любой день без штрафов (пауза в кабинете или ##002#)</span>
+                      <span>Отключение в любой день без штрафов (пауза в кабинете в 1 клик)</span>
                     </li>
                   </ul>
                 </div>
@@ -445,130 +434,58 @@ export const ValueAndPricing: React.FC<ValueAndPricingProps> = ({
               </div>
             </ScrollReveal>
 
-            {/* Right 5 Cols: Transparent Postpaid Threshold, 5-Min Ceiling & Smart Anti-Spam */}
+            {/* Right 5 Cols: Clean 3-Guarantee Summary Card (full details live in FAQ) */}
             <ScrollReveal delayMs={80} className="lg:col-span-5">
-              <div className="h-full rounded-[28px] bg-[#F5F5F5] border border-black/[0.08] p-7 sm:p-9 flex flex-col justify-between gap-6">
+              <div className="h-full rounded-[28px] bg-[#F5F5F7] border border-black/[0.06] p-7 sm:p-9 flex flex-col justify-between gap-6">
                 <div className="space-y-5">
-                  <div className="inline-flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.1em] text-[#1C3B36] font-semibold">
-                    <ShieldCheckIcon size={17} />
-                    <span>ПРОЗРАЧНЫЙ КОНТРОЛЬ СЧЁТА</span>
+                  <div className="inline-flex items-center gap-2 text-[13px] text-[#525252] font-medium">
+                    <ShieldCheckIcon size={17} className="text-[#1d1d1f]" />
+                    <span>Прозрачные условия</span>
                   </div>
 
-                  <div>
-                    <h3 className="font-display text-[26px] font-bold tracking-tight text-black leading-tight">
-                      Что происходит при высоком потоке звонков и достижении порога
-                    </h3>
-                    <p className="mt-2 text-[13.5px] text-[#525252] leading-relaxed">
-                      При небольшом потоке вы оплачиваете счёт один раз — 1-го числа следующего месяца (7 дней на оплату). Для защиты бюджета работают 3 прозрачных правила:
-                    </p>
-                  </div>
+                  <h3 className="font-display text-[26px] font-bold tracking-tight text-black leading-tight">
+                    Без скрытых платежей и мелкого шрифта
+                  </h3>
 
                   <div className="space-y-3 text-[13px]">
                     <div className="rounded-[18px] bg-white border border-black/[0.07] p-4">
                       <div className="font-semibold text-black">
-                        1. Уведомление на 80 BYN · пауза только на 100 BYN
+                        Контроль бюджета 80 / 100 BYN
                       </div>
                       <p className="mt-1 text-[12.5px] text-[#525252] leading-snug">
-                        На <strong>80 BYN</strong> приходит SMS со ссылкой оплаты в 1 клик (ЕРИП/карта), а <strong>бот продолжает работать без остановки</strong>. Только если счёт достиг <strong>100 BYN</strong> без оплаты, ИИ-приём ставится на паузу до погашения (звонки остаются на вашей линии).
+                        На 80 BYN приходит SMS для оплаты в 1 клик (ЕРИП/карта); пауза срабатывает только на 100 BYN.
                       </p>
                     </div>
 
                     <div className="rounded-[18px] bg-white border border-black/[0.07] p-4">
                       <div className="font-semibold text-black">
-                        2. Лимит до 5 минут и вежливое завершение
+                        Защита от лишних списаний
                       </div>
                       <p className="mt-1 text-[12.5px] text-[#525252] leading-snug">
-                        5 минут достаточно для подробной консультации в клинике или автошколе. Если время истекло, бот не бросает трубку молча, а вежливо прощается и передаёт номер администратору для перезвона.
+                        Короткие звонки до 5 сек — 0 BYN, лимит разговора до 5 мин и фильтр циклических роботов-обзвонщиков.
                       </p>
                     </div>
 
                     <div className="rounded-[18px] bg-white border border-black/[0.07] p-4">
                       <div className="font-semibold text-black">
-                        3. Антиспам с защитой от обрывов связи
+                        Официально для бухгалтерии РБ
                       </div>
                       <p className="mt-1 text-[12.5px] text-[#525252] leading-snug">
-                        Циклические роботы-обзвонщики (от 5 длинных дозвонов в час) отсекаются, но короткие обрывы сотовой связи короче 15 секунд не блокируют живого клиента.
+                        ИП Беляков К. О. (УНП 193991846), расчёты без НДС через bePaid / ЕРИП, акты по пост. Минфина № 13.
                       </p>
                     </div>
                   </div>
                 </div>
 
-                <div className="pt-3 border-t border-black/[0.08] font-mono text-[11px] text-[#525252]">
-                  Договор с фиксацией УНП юрлица / ИП · оплата через bePaid и ЕРИП
-                </div>
+                <a
+                  href="#faq"
+                  className="pt-3 border-t border-black/[0.08] font-mono text-[11px] text-[#525252] hover:text-black transition-colors inline-flex items-center justify-between gap-2"
+                >
+                  <span>Подробности про SIP-подключение и налоги — в FAQ</span>
+                  <ArrowRightUpIcon size={14} />
+                </a>
               </div>
             </ScrollReveal>
-          </div>
-
-          {/* Full Billing, Telecom & Accounting Clarity Grid (4 explicit disclosures) */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-            <div className="rounded-[22px] bg-[#F5F5F5] border border-black/[0.06] p-6 flex items-start gap-4">
-              <span className="w-10 h-10 rounded-[12px] bg-white border border-black/[0.08] flex items-center justify-center text-black shrink-0">
-                <ClockCircleIcon size={19} />
-              </span>
-              <div className="space-y-1 text-[13px]">
-                <div className="flex flex-wrap items-center gap-2 font-semibold text-black">
-                  <span>Честная посекундная тарификация с 6-й секунды</span>{' '}
-                  <span className="font-mono text-[10.5px] px-2 py-0.5 rounded-full bg-white border border-black/[0.08]">
-                    0,65 BYN/мин
-                  </span>
-                </div>
-                <p className="text-[#525252] leading-relaxed">
-                  Гудки до снятия трубки, автоответчики и короткие вызовы <strong>до 5 секунд включительно стоят 0 BYN</strong>. Начиная с 6-й секунды длительность считается строго посекундно (например, звонок 10 сек = ~0,11 BYN, 40 сек = ~0,43 BYN) без минимального 15-секундного порога и без округления до целых минут.
-                </p>
-              </div>
-            </div>
-
-            <div className="rounded-[22px] bg-[#F5F5F5] border border-black/[0.06] p-6 flex items-start gap-4">
-              <span className="w-10 h-10 rounded-[12px] bg-white border border-black/[0.08] flex items-center justify-center text-black shrink-0">
-                <PhoneCallingRoundedIcon size={19} />
-              </span>
-              <div className="space-y-1 text-[13px]">
-                <div className="flex flex-wrap items-center gap-2 font-semibold text-black">
-                  <span>Кто оплачивает переадресацию оператору</span>{' '}
-                  <span className="font-mono text-[10.5px] px-2 py-0.5 rounded-full bg-white border border-black/[0.08]">
-                    Тариф вашей SIM / SIP
-                  </span>
-                </div>
-                <p className="text-[#525252] leading-relaxed">
-                  При подключении через условную переадресацию с обычной SIM-карты переадресованный вызов тарифицируется вашим мобильным оператором (А1, МТС, Белтелеком) как исходящий звонок внутри РБ по вашему тарифу. При прямом SIP-подключении облачной АТС плата за переадресацию равна 0 BYN.
-                </p>
-              </div>
-            </div>
-
-            <div className="rounded-[22px] bg-[#F5F5F5] border border-black/[0.06] p-6 flex items-start gap-4">
-              <span className="w-10 h-10 rounded-[12px] bg-white border border-black/[0.08] flex items-center justify-center text-black shrink-0">
-                <PhoneCallingRoundedIcon size={19} />
-              </span>
-              <div className="space-y-1 text-[13px]">
-                <div className="flex flex-wrap items-center gap-2 font-semibold text-black">
-                  <span>На каких тарифах А1 и МТС работает прямой SIP</span>{' '}
-                  <span className="font-mono text-[10.5px] px-2 py-0.5 rounded-full bg-[#6BFF91] text-black">
-                    С 1-го гудка
-                  </span>
-                </div>
-                <p className="text-[#525252] leading-relaxed">
-                  Прямое внутреннее SIP-подключение (0 BYN за переадресацию) доступно юрлицам и ИП на корпоративных тарифах с услугой «Виртуальная АТС» у А1, «Облачная АТС» у МТС, а также на номерах Unitalk и Битрикс24. Для городских номеров «Белтелеком» и обычных SIM-карт без облачной АТС инженер настраивает условную переадресацию на вашу виртуальную SIP-линию.
-                </p>
-              </div>
-            </div>
-
-            <div className="rounded-[22px] bg-[#F5F5F5] border border-black/[0.06] p-6 flex items-start gap-4">
-              <span className="w-10 h-10 rounded-[12px] bg-white border border-black/[0.08] flex items-center justify-center text-black shrink-0">
-                <DocumentTextIcon size={19} />
-              </span>
-              <div className="space-y-1 text-[13px]">
-                <div className="flex flex-wrap items-center gap-2 font-semibold text-black">
-                  <span>Бухгалтерия, акты и учёт без НДС</span>{' '}
-                  <span className="font-mono text-[10.5px] px-2 py-0.5 rounded-full bg-[#D8E738] text-black">
-                    Минфин № 13 · без НДС
-                  </span>
-                </div>
-                <p className="text-[#525252] leading-relaxed">
-                  Договор с резидентом РБ — ИП Беляков К. О. (УНП 193991846), расчёты <strong>без НДС</strong> согласно НК РБ. Обратите внимание для компаний на ОСН (плательщиков НДС): <strong>входящий НДС к вычету не предъявляется</strong>, полная сумма одностороннего акта (пост. Минфина РБ № 13) относится на затраты.
-                </p>
-              </div>
-            </div>
           </div>
         </div>
       </div>
