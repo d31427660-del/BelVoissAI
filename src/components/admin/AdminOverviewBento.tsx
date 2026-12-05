@@ -252,13 +252,23 @@ export const AdminOverviewBento: React.FC<AdminOverviewBentoProps> = ({
               <div key={lr.id} className="py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
                 <div>
                   <div className="font-semibold text-[#14141A]">
-                    {lr.contactName}{' '}
+                    {lr.contactName}
+                    {lr.companyName && lr.companyName !== lr.contactName ? (
+                      <span className="font-normal text-[#525866]"> ({lr.companyName})</span>
+                    ) : null}{' '}
                     <span className="text-[#2F44FF] font-mono ml-1">{lr.ownerPhone}</span>
                   </div>
                   <div className="text-[11px] text-[#6B7280]">
                     {lr.businessSphere}
+                    {lr.contactChannel ? ` • ${lr.contactChannel === 'call' ? 'Звонок' : lr.contactChannel === 'viber' ? 'Viber' : 'Telegram'}` : ''}
+                    {lr.telegramUsername ? ` (${lr.telegramUsername})` : ''}
                     {lr.unp ? ` • УНП ${lr.unp}` : ''} • {lr.createdAt}
                   </div>
+                  {lr.commentOrLink ? (
+                    <div className="text-[11px] text-[#525866] mt-0.5 break-all">
+                      {lr.commentOrLink}
+                    </div>
+                  ) : null}
                 </div>
                 <button
                   type="button"

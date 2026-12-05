@@ -215,12 +215,26 @@ export async function ispConfirmResetPassword(
   };
 }
 
+export type LeadContactChannel = 'telegram' | 'call' | 'viber';
+
 export async function ispSubmitLead(payload: {
   contactName: string;
   companyName?: string;
   ownerPhone: string;
   businessSphere: string;
   unp?: string;
+  contactChannel?: LeadContactChannel;
+  telegramUsername?: string;
+  commentOrLink?: string;
+  sourcePage?: string;
+  sourceNiche?: string;
+  voiceTestNiche?: string;
+  voiceTestVoice?: string;
+  utmSource?: string;
+  utmMedium?: string;
+  utmCampaign?: string;
+  utmContent?: string;
+  utmTerm?: string;
 }): Promise<{ ok: boolean; leadId?: string; message: string }> {
   const { isJson, data } = await callIspDb('submit_lead', {
     method: 'POST',

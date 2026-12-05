@@ -1233,11 +1233,22 @@ ${rowsHtml}
                               className="py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
                             >
                               <div>
-                                <span className="font-semibold text-black">{lr.contactName}</span>{' '}
+                                <span className="font-semibold text-black">{lr.contactName}</span>
+                                {lr.companyName && lr.companyName !== lr.contactName ? (
+                                  <span className="text-[#525252]"> ({lr.companyName})</span>
+                                ) : null}{' '}
                                 <span className="text-emerald-700">• {lr.businessSphere}</span>
                                 <div className="text-[#737373] font-mono text-[11px]">
-                                  {lr.ownerPhone} {lr.unp ? `• УНП ${lr.unp}` : ''} • {lr.createdAt}
+                                  {lr.ownerPhone}
+                                  {lr.contactChannel ? ` • ${lr.contactChannel === 'call' ? 'Звонок' : lr.contactChannel === 'viber' ? 'Viber' : 'Telegram'}` : ''}
+                                  {lr.telegramUsername ? ` (${lr.telegramUsername})` : ''}
+                                  {lr.unp ? ` • УНП ${lr.unp}` : ''} • {lr.createdAt}
                                 </div>
+                                {lr.commentOrLink ? (
+                                  <div className="text-[11px] text-[#525252] mt-0.5 break-all">
+                                    {lr.commentOrLink}
+                                  </div>
+                                ) : null}
                               </div>
                               <button
                                 type="button"

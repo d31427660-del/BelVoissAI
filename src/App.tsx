@@ -13,6 +13,7 @@ import { NicheLandingPage } from './components/landing/NicheLandingPage';
 import { Footer, LegalDocType } from './components/Footer';
 import { CookieConsentBanner } from './components/CookieConsentBanner';
 import { getNichePageByPath, NichePageConfig } from './lib/nichePages';
+import { BELARUS_BUSINESS_SPHERES } from './lib/belarusSpheres';
 import {
   DEFAULT_AGENT_CONFIG,
   DEFAULT_SIP_SETTINGS,
@@ -43,6 +44,62 @@ const VoiceTestModal = lazy(() =>
 const AuthModal = lazy(() =>
   import('./components/AuthModal').then((m) => ({ default: m.AuthModal }))
 );
+
+interface CapturedUtmParams {
+  utmSource?: string;
+  utmMedium?: string;
+  utmCampaign?: string;
+  utmContent?: string;
+  utmTerm?: string;
+}
+
+const UTM_STORAGE_KEY = 'voxi_utm_params';
+
+function readAndPersistUtmParams(): CapturedUtmParams {
+  if (typeof window === 'undefined') return {};
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const fromUrl: CapturedUtmParams = {
+      utmSource: params.get('utm_source')?.trim() || undefined,
+      utmMedium: params.get('utm_medium')?.trim() || undefined,
+      utmCampaign: params.get('utm_campaign')?.trim() || undefined,
+      utmContent: params.get('utm_content')?.trim() || undefined,
+      utmTerm: params.get('utm_term')?.trim() || undefined,
+    };
+    const hasUrlUtm = Object.values(fromUrl).some(Boolean);
+    if (hasUrlUtm) {
+      sessionStorage.setItem(UTM_STORAGE_KEY, JSON.stringify(fromUrl));
+      return fromUrl;
+    }
+    const raw = sessionStorage.getItem(UTM_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') return parsed as CapturedUtmParams;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return {};
+}
+
+function resolveInitialSphere(
+  activeNichePage: NichePageConfig | null,
+  voiceSelection: { niche: BusinessNiche; voice: VoiceId } | null
+): string | undefined {
+  if (activeNichePage) {
+    const exactMatch = BELARUS_BUSINESS_SPHERES.find(
+      (s) => s.label.toLowerCase() === activeNichePage.shortLabel.toLowerCase()
+    );
+    if (exactMatch) return exactMatch.label;
+    const nicheMatch = BELARUS_BUSINESS_SPHERES.find((s) => s.niche === activeNichePage.niche);
+    return nicheMatch?.label || activeNichePage.shortLabel;
+  }
+  if (voiceSelection && voiceSelection.niche !== 'custom') {
+    const nicheMatch = BELARUS_BUSINESS_SPHERES.find((s) => s.niche === voiceSelection.niche);
+    return nicheMatch?.label;
+  }
+  return undefined;
+}
 const AdminPanel = lazy(() =>
   import('./components/admin/AdminPanel').then((m) => ({ default: m.AdminPanel }))
 );
@@ -139,6 +196,8 @@ export function App() {
     () => initialRouteAuthMode || 'signin'
   );
   const [isVoiceTestModalOpen, setIsVoiceTestModalOpen] = useState(false);
+  const [hasTriedVoiceDemo, setHasTriedVoiceDemo] = useState(false);
+  const [capturedUtm] = useState<CapturedUtmParams>(() => readAndPersistUtmParams());
   const [pendingPackageId, setPendingPackageId] = useState<'pack_300' | 'pack_1000' | null>(null);
   const [pendingVoiceTestSelection, setPendingVoiceTestSelection] = useState<{
     niche: BusinessNiche;
@@ -172,6 +231,13 @@ export function App() {
   const [sipSettings, setSipSettings] = useState<SipSettings>(DEFAULT_SIP_SETTINGS);
   const [telegramSettings, setTelegramSettings] = useState<TelegramSettings>(DEFAULT_TELEGRAM_SETTINGS);
   const [webhookSettings, setWebhookSettings] = useState<WebhookSettings>(DEFAULT_WEBHOOK_SETTINGS);
+
+  // Track when user has already opened the interactive voice demo
+  useEffect(() => {
+    if (isVoiceTestModalOpen) {
+      setHasTriedVoiceDemo(true);
+    }
+  }, [isVoiceTestModalOpen]);
 
   // Open AuthModal automatically if user clicked a password-reset link from email
   useEffect(() => {
@@ -751,6 +817,16 @@ export function App() {
             initialMode={authModalInitialMode}
             initialResetEmail={resetLinkData?.email}
             initialResetToken={resetLinkData?.token}
+            hasTriedVoiceDemo={hasTriedVoiceDemo}
+            onOpenVoiceTest={() => setIsVoiceTestModalOpen(true)}
+            leadContext={{
+              sourcePage: typeof window !== 'undefined' ? window.location.pathname : '/',
+              sourceNiche: activeNichePage?.shortLabel,
+              initialSphere: resolveInitialSphere(activeNichePage, pendingVoiceTestSelection),
+              voiceTestNiche: pendingVoiceTestSelection?.niche,
+              voiceTestVoice: pendingVoiceTestSelection?.voice,
+              ...capturedUtm,
+            }}
             onClose={(reason) => {
               setIsAuthModalOpen(false);
               if (reason !== 'authenticated') {

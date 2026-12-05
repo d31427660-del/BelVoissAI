@@ -88,6 +88,10 @@ export interface LeadRequestItem {
   ownerPhone: string;
   businessSphere: string;
   unp: string;
+  contactChannel?: 'telegram' | 'call' | 'viber' | string;
+  telegramUsername?: string;
+  commentOrLink?: string;
+  leadContext?: Record<string, string> | null;
   status: string;
   createdAt: string;
 }

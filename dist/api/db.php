@@ -491,6 +491,13 @@ if ($action === 'admin_data') {
         $stmtLeads = $pdo->query('SELECT * FROM lead_requests ORDER BY created_at DESC LIMIT 50');
         $leadRows = $stmtLeads ? $stmtLeads->fetchAll() : [];
         foreach ($leadRows as $lr) {
+            $leadContext = null;
+            if (!empty($lr['lead_context_json'])) {
+                $decodedCtx = json_decode((string)$lr['lead_context_json'], true);
+                if (is_array($decodedCtx)) {
+                    $leadContext = $decodedCtx;
+                }
+            }
             $leadRequests[] = [
                 'id' => (string)$lr['id'],
                 'contactName' => (string)$lr['contact_name'],
@@ -498,6 +505,10 @@ if ($action === 'admin_data') {
                 'ownerPhone' => (string)$lr['owner_phone'],
                 'businessSphere' => (string)$lr['business_sphere'],
                 'unp' => (string)($lr['unp'] ?? ''),
+                'contactChannel' => (string)($lr['contact_channel'] ?? 'telegram'),
+                'telegramUsername' => (string)($lr['telegram_username'] ?? ''),
+                'commentOrLink' => (string)($lr['comment_or_link'] ?? ''),
+                'leadContext' => $leadContext,
                 'status' => (string)($lr['status'] ?? 'new'),
                 'createdAt' => !empty($lr['created_at']) ? date('d.m.Y H:i', strtotime((string)$lr['created_at'])) : date('d.m.Y H:i'),
             ];
@@ -811,8 +822,28 @@ if ($action === 'submit_lead') {
     $unpRaw = trim((string)($body['unp'] ?? ''));
     $unpDigits = preg_replace('/\D+/', '', $unpRaw) ?? '';
 
+    $channelRaw = strtolower(trim((string)($body['contactChannel'] ?? 'telegram')));
+    $contactChannel = in_array($channelRaw, ['telegram', 'call', 'viber'], true) ? $channelRaw : 'telegram';
+    $telegramUsernameRaw = trim((string)($body['telegramUsername'] ?? ''));
+    $telegramUsername = mb_substr(ltrim($telegramUsernameRaw, '@'), 0, 60);
+    if ($telegramUsername !== '') {
+        $telegramUsername = '@' . $telegramUsername;
+    }
+    $commentOrLink = mb_substr(trim((string)($body['commentOrLink'] ?? '')), 0, 500);
+
+    $leadContext = [];
+    foreach (['sourcePage', 'sourceNiche', 'voiceTestNiche', 'voiceTestVoice', 'utmSource', 'utmMedium', 'utmCampaign', 'utmContent', 'utmTerm'] as $ctxKey) {
+        $val = mb_substr(trim((string)($body[$ctxKey] ?? '')), 0, 200);
+        if ($val !== '') {
+            $leadContext[$ctxKey] = $val;
+        }
+    }
+    $leadContextJson = !empty($leadContext)
+        ? json_encode($leadContext, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)
+        : null;
+
     if ($contactName === '') {
-        voxi_json(['ok' => false, 'error' => 'Пожалуйста, укажите имя и название компании'], 400);
+        voxi_json(['ok' => false, 'error' => 'Пожалуйста, укажите ваше имя'], 400);
     }
     $phoneDigits = preg_replace('/\D+/', '', $phoneRaw) ?? '';
     if (!preg_match('/^375(29|33|44|25|17|15|16|21|22|23)\d{7}$/', $phoneDigits)) {
@@ -827,17 +858,33 @@ if ($action === 'submit_lead') {
 
     $leadId = voxi_uuid();
     $formattedPhone = '+' . $phoneDigits;
-    $insertLead = static function () use ($pdo, $leadId, $contactName, $companyName, $formattedPhone, $sphere, $unpDigits): void {
+    $insertLead = static function () use (
+        $pdo,
+        $leadId,
+        $contactName,
+        $companyName,
+        $formattedPhone,
+        $sphere,
+        $unpDigits,
+        $contactChannel,
+        $telegramUsername,
+        $commentOrLink,
+        $leadContextJson
+    ): void {
         $pdo->prepare(
-            'INSERT INTO lead_requests (id, contact_name, company_name, owner_phone, business_sphere, unp, status, ip_address)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+            'INSERT INTO lead_requests (id, contact_name, company_name, owner_phone, business_sphere, unp, contact_channel, telegram_username, comment_or_link, lead_context_json, status, ip_address)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
         )->execute([
             $leadId,
             $contactName,
-            $companyName !== '' ? $companyName : $contactName,
+            $companyName !== '' ? $companyName : null,
             $formattedPhone,
             $sphere,
             $unpDigits !== '' ? $unpDigits : null,
+            $contactChannel,
+            $telegramUsername !== '' ? $telegramUsername : null,
+            $commentOrLink !== '' ? $commentOrLink : null,
+            $leadContextJson,
             'new',
             voxi_client_ip(),
         ]);
@@ -848,7 +895,7 @@ if ($action === 'submit_lead') {
         $insertLead();
         $savedToDb = true;
     } catch (Throwable $le) {
-        error_log('[voxi][submit_lead] First DB save attempt failed, ensuring table: ' . $le->getMessage());
+        error_log('[voxi][submit_lead] First DB save attempt failed, ensuring table & columns: ' . $le->getMessage());
         try {
             $pdo->exec(
                 "CREATE TABLE IF NOT EXISTS `lead_requests` (
@@ -858,6 +905,10 @@ if ($action === 'submit_lead') {
                   `owner_phone` VARCHAR(64) NOT NULL,
                   `business_sphere` VARCHAR(191) NOT NULL,
                   `unp` VARCHAR(32) DEFAULT NULL,
+                  `contact_channel` VARCHAR(24) NOT NULL DEFAULT 'telegram',
+                  `telegram_username` VARCHAR(64) DEFAULT NULL,
+                  `comment_or_link` TEXT DEFAULT NULL,
+                  `lead_context_json` TEXT DEFAULT NULL,
                   `status` VARCHAR(24) NOT NULL DEFAULT 'new',
                   `ip_address` VARCHAR(64) DEFAULT NULL,
                   `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -865,6 +916,18 @@ if ($action === 'submit_lead') {
                   KEY `lead_requests_created_idx` (`created_at`)
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
             );
+            foreach ([
+                "ALTER TABLE `lead_requests` ADD COLUMN `contact_channel` VARCHAR(24) NOT NULL DEFAULT 'telegram' AFTER `unp`",
+                "ALTER TABLE `lead_requests` ADD COLUMN `telegram_username` VARCHAR(64) DEFAULT NULL AFTER `contact_channel`",
+                "ALTER TABLE `lead_requests` ADD COLUMN `comment_or_link` TEXT DEFAULT NULL AFTER `telegram_username`",
+                "ALTER TABLE `lead_requests` ADD COLUMN `lead_context_json` TEXT DEFAULT NULL AFTER `comment_or_link`",
+            ] as $alterSql) {
+                try {
+                    $pdo->exec($alterSql);
+                } catch (Throwable) {
+                    // Column already exists
+                }
+            }
             $insertLead();
             $savedToDb = true;
         } catch (Throwable $le2) {
@@ -873,17 +936,57 @@ if ($action === 'submit_lead') {
     }
 
     $safeName = htmlspecialchars($contactName, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+    $safeCompany = $companyName !== '' ? htmlspecialchars($companyName, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') : '';
     $safeSphere = htmlspecialchars($sphere, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
     $safePhone = htmlspecialchars($formattedPhone, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+    $channelLabels = [
+        'telegram' => 'Telegram',
+        'call' => 'Звонок',
+        'viber' => 'Viber',
+    ];
+    $channelLabel = $channelLabels[$contactChannel] ?? 'Telegram';
+    $companyLine = $safeCompany !== '' ? "\n🏢 Компания: <b>{$safeCompany}</b>" : '';
+    $tgUserLine = $telegramUsername !== '' ? ' (' . htmlspecialchars($telegramUsername, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . ')' : '';
     $unpLine = $unpDigits !== '' ? "\n🧾 УНП: <code>{$unpDigits}</code>" : "\n🧾 УНП: <i>уточнить при подключении</i>";
+    $commentLine = $commentOrLink !== ''
+        ? "\n🔗 Сайт / комментарий: " . htmlspecialchars($commentOrLink, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8')
+        : '';
+
+    $contextParts = [];
+    if (!empty($leadContext['sourceNiche'])) {
+        $contextParts[] = 'Ниша: ' . htmlspecialchars($leadContext['sourceNiche'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+    }
+    if (!empty($leadContext['sourcePage'])) {
+        $contextParts[] = 'Стр: ' . htmlspecialchars($leadContext['sourcePage'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+    }
+    if (!empty($leadContext['voiceTestNiche']) || !empty($leadContext['voiceTestVoice'])) {
+        $vtNiche = htmlspecialchars((string)($leadContext['voiceTestNiche'] ?? '—'), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        $vtVoice = htmlspecialchars((string)($leadContext['voiceTestVoice'] ?? '—'), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        $contextParts[] = "Демо голоса: {$vtNiche} / {$vtVoice}";
+    }
+    $utmParts = [];
+    foreach (['utmSource' => 'src', 'utmMedium' => 'med', 'utmCampaign' => 'cmp', 'utmContent' => 'cnt', 'utmTerm' => 'trm'] as $k => $short) {
+        if (!empty($leadContext[$k])) {
+            $utmParts[] = $short . '=' . htmlspecialchars($leadContext[$k], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        }
+    }
+    if (!empty($utmParts)) {
+        $contextParts[] = 'UTM: ' . implode(', ', $utmParts);
+    }
+    $contextLine = !empty($contextParts) ? "\n📍 Контекст: <i>" . implode(' · ', $contextParts) . '</i>' : '';
+
     $siteUrl = voxi_public_site_base_url();
 
     $telegramSent = voxi_notify_admin_telegram(
         "🔥 <b>Заявка на подключение под ключ (Voxi.by)</b>\n\n"
-        . "👤 Имя / Компания: <b>{$safeName}</b>\n"
+        . "👤 Имя: <b>{$safeName}</b>"
+        . $companyLine . "\n"
         . "📱 Телефон: <code>{$safePhone}</code>\n"
+        . "💬 Канал связи: <b>{$channelLabel}</b>{$tgUserLine}\n"
         . "🏷 Сфера бизнеса: <b>{$safeSphere}</b>"
-        . $unpLine . "\n"
+        . $unpLine
+        . $commentLine
+        . $contextLine . "\n"
         . "🕒 Время: <b>" . date('d.m.Y H:i') . "</b>\n\n"
         . "👉 <a href=\"{$siteUrl}/admin\">Создать клиента в #admin</a>"
     );
