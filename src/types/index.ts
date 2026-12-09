@@ -7,6 +7,52 @@ export type BusinessNiche =
 
 export type VoiceId = 'anna' | 'maxim';
 export type CallSentiment = 'positive' | 'neutral' | 'negative';
+export type CallGoalType = 'book_slot' | 'callback_request' | 'calculate_quote';
+
+export interface AgentServiceItem {
+  id: string;
+  name: string;
+  price: string;
+}
+
+export interface AgentTeamMember {
+  id: string;
+  name: string;
+  role?: string;
+  phoneOrExt?: string;
+  telegramChatId?: string;
+}
+
+export interface AgentObjectItem {
+  id: string;
+  title: string;
+  details: string;
+  assigneeId?: string;
+}
+
+export interface AgentModulesConfig {
+  services: {
+    enabled: boolean;
+    items: AgentServiceItem[];
+  };
+  objects: {
+    enabled: boolean;
+    dutyMode: boolean;
+    items: AgentObjectItem[];
+  };
+  team: {
+    enabled: boolean;
+    members: AgentTeamMember[];
+  };
+  qualification: {
+    enabled: boolean;
+    callGoal: CallGoalType;
+    questions: string[];
+  };
+  knowledge: {
+    enabled: boolean;
+  };
+}
 
 export interface YclientsSlotConfig {
   isEnabled: boolean;
@@ -54,6 +100,7 @@ export interface AgentConfig {
   workingHours: string;
   pricingAndServices: string;
   knowledgeBase: string;
+  modulesConfig?: AgentModulesConfig;
   firstMessage: string;
   // Direct Caller Notifications (Priority 1)
   callerNotification?: CallerNotificationConfig;
@@ -123,6 +170,11 @@ export interface CapturedLeadData {
   clientName?: string;
   phone?: string;
   service?: string;
+  topicKind?: 'service' | 'object' | 'inquiry';
+  objectOrTopic?: string;
+  qualificationAnswers?: string;
+  assignedAgentName?: string;
+  assignedAgentNotified?: boolean;
   preferredDate?: string;
   preferredTime?: string;
   cityOrBranch?: string;

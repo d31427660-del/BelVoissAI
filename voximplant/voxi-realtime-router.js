@@ -18,6 +18,13 @@ VoxEngine.addEventListener(AppEvents.CallAlerting, async (e) => {
   const toURI = e.toURI || '';
   const fromURI = e.fromURI || '';
   const sipRegHeader = (e.headers && (e.headers['VI-SIP-Reg-ID'] || e.headers['X-SIP-Reg-ID'])) || '';
+  const diversionHeader =
+    (e.headers &&
+      (e.headers['Diversion'] ||
+        e.headers['History-Info'] ||
+        e.headers['X-Diversion'] ||
+        e.headers['X-Forwarded-For-Ext'])) ||
+    '';
 
   const WEBHOOK_URL = VoxEngine.getSecretValue('voxi_webhook_url') || 'https://voxi.by/api/voice-webhook';
   const WEBHOOK_SECRET = VoxEngine.getSecretValue('voxi_webhook_secret') || '';
@@ -75,6 +82,7 @@ VoxEngine.addEventListener(AppEvents.CallAlerting, async (e) => {
           userId: userId,
           callerNumber: callerNumber,
           destination: destination,
+          diversionHeader: diversionHeader,
           durationSeconds: durationSeconds,
           endedReason: endedReason,
           transcript: transcript,
@@ -114,6 +122,7 @@ VoxEngine.addEventListener(AppEvents.CallAlerting, async (e) => {
         toURI: toURI,
         fromURI: fromURI,
         callerNumber: callerNumber,
+        diversionHeader: diversionHeader,
       },
       3
     );

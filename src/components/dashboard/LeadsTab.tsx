@@ -993,6 +993,11 @@ export const LeadsTab: React.FC<LeadsTabProps> = ({
                         >
                           {statusBadgeLabel}
                         </span>
+                        {log.capturedData?.assignedAgentName && (
+                          <span className="font-mono text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-[#0A0A0A] text-[#6BFF91]">
+                            Ответственный: {log.capturedData.assignedAgentName}
+                          </span>
+                        )}
                         <span className="font-mono text-[11px] text-[#737373]">
                           {log.timestamp}
                         </span>
@@ -1048,14 +1053,18 @@ export const LeadsTab: React.FC<LeadsTabProps> = ({
                   </div>
                 </div>
 
-                {/* Details row: Service, Time, Price */}
+                {/* Details row: Service/Object/Inquiry, Time, Price */}
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3.5 rounded-[14px] bg-[#F5F5F5] border border-black/[0.06] text-[12.5px]">
                   <div>
                     <span className="font-mono text-[10px] uppercase tracking-[0.08em] text-[#737373] block mb-0.5">
-                      Услуга
+                      {log.capturedData?.topicKind === 'object' || agent.modulesConfig?.objects?.enabled
+                        ? 'Объект'
+                        : log.capturedData?.topicKind === 'inquiry'
+                        ? 'Заявка'
+                        : 'Услуга'}
                     </span>
                     <span className="font-semibold text-black">
-                      {log.capturedData?.service || 'Консультация по услугам'}
+                      {log.capturedData?.objectOrTopic || log.capturedData?.service || 'Консультация по обращению'}
                     </span>
                   </div>
 
@@ -1084,6 +1093,14 @@ export const LeadsTab: React.FC<LeadsTabProps> = ({
                     </span>
                   </div>
                 </div>
+
+                {/* Qualification details (if captured) */}
+                {log.capturedData?.qualificationAnswers && (
+                  <p className="text-[12.5px] text-[#404040] leading-relaxed">
+                    <strong className="text-black font-semibold">Детали квалификации:</strong>{' '}
+                    {log.capturedData.qualificationAnswers}
+                  </p>
+                )}
 
                 {/* AI Summary */}
                 {log.summary && (

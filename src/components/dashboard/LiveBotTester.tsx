@@ -110,8 +110,26 @@ export const LiveBotTester: React.FC<LiveBotTesterProps> = ({ agent, onCallCompl
 
   const voiceLabel = agent.voice === 'maxim' ? 'Максим' : 'Анна';
 
-  const quickQuestions =
-    NICHE_QUICK_QUESTIONS[agent.niche] || NICHE_QUICK_QUESTIONS.driving_school;
+  const quickQuestions = React.useMemo(() => {
+    const mods = agent.modulesConfig;
+    if (mods?.objects?.enabled) {
+      return [
+        { label: 'Звоню по объявлению', query: 'Здравствуйте, звоню по квартире на Притыцкого, 83, она ещё актуальна?' },
+        { label: 'Хочу посмотреть завтра', query: 'Можно записаться на просмотр завтра после 18:00?' },
+        { label: 'Покупка в кредит', query: 'Мы рассматриваем покупку с привлечением кредита, это подойдёт?' },
+        { label: 'Соедините с агентом', query: 'Соедините меня с ответственным специалистом' },
+      ];
+    }
+    if (mods?.qualification?.enabled && !mods?.services?.enabled) {
+      return [
+        { label: 'Нужен расчёт стоимости', query: 'Здравствуйте, сколько будет стоить заказать под ключ?' },
+        { label: 'Сроки выполнения', query: 'Какие у вас сроки и когда может приехать специалист?' },
+        { label: 'Перезвоните мне', query: 'Передайте менеджеру, пусть перезвонит мне сегодня вечером' },
+        { label: 'Соедините с менеджером', query: 'Соедините меня с живым менеджером' },
+      ];
+    }
+    return NICHE_QUICK_QUESTIONS[agent.niche] || NICHE_QUICK_QUESTIONS.driving_school;
+  }, [agent.modulesConfig, agent.niche]);
 
   const formatCallTime = useCallback((seconds: number) => {
     const mins = Math.floor(seconds / 60);

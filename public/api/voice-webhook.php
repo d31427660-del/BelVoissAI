@@ -33,6 +33,7 @@ $destination = trim((string)($msg['destination'] ?? ''));
 $toUri = trim((string)($msg['toURI'] ?? ''));
 $userId = trim((string)($msg['userId'] ?? ''));
 $callerNumber = trim((string)($msg['callerNumber'] ?? '+375 (29) 000-00-00'));
+$diversionHeader = trim((string)($msg['diversionHeader'] ?? ''));
 
 /**
  * Извлекает имя SIP-пользователя из URI вида sip:user_105@sip.mts.by:5060
@@ -95,7 +96,12 @@ function voxi_extract_lead_with_yandex_gpt(array $cfg, array $transcript, string
                 'role' => 'system',
                 'text' => 'Извлеки из телефонного диалога строго JSON-объект без markdown-обёртки с полями: '
                     . '{"summary": "краткое резюме на русском в 1-2 предложения", "clientName": "имя клиента или пустая строка", '
-                    . '"service": "интересующая услуга или пустая строка", "preferredDate": "дата или пустая строка", '
+                    . '"service": "интересующая услуга, объект недвижимости или суть запроса", '
+                    . '"topicKind": "object если речь об объекте недвижимости/авто/аренде, inquiry если индивидуальная заявка/расчёт, иначе service", '
+                    . '"objectOrTopic": "адрес, название объекта или суть запроса (или пустая строка)", '
+                    . '"qualificationAnswers": "кратко ответы клиента на уточняющие вопросы (или пустая строка)", '
+                    . '"mentionedAssignee": "имя упомянутого специалиста/агента или пустая строка", '
+                    . '"preferredDate": "дата или пустая строка", '
                     . '"preferredTime": "время или пустая строка", "estimatedPriceByn": число_в_BYN_или_0}.',
             ],
             [
@@ -131,6 +137,135 @@ function voxi_extract_lead_with_yandex_gpt(array $cfg, array $transcript, string
     $text = preg_replace('/^```(?:json)?|```$/m', '', $text) ?? $text;
     $parsed = json_decode(trim($text), true);
     return is_array($parsed) ? $parsed : [];
+}
+
+/**
+ * Определяет ответственного сотрудника из модуля "Команда" по:
+ * 1) SIP Diversion / переадресованному номеру (кто не взял трубку)
+ * 2) совпадению названного объекта с каталогом объектов
+ * 3) упоминанию имени сотрудника в диалоге
+ *
+ * @return array{id: string, name: string, role?: string, phoneOrExt?: string, telegramChatId?: string}|null
+ */
+function voxi_match_assigned_team_member(
+    array $modulesCfg,
+    string $diversionHeader,
+    string $destination,
+    string $objectOrTopic,
+    string $mentionedAssignee,
+    string $summary
+): ?array {
+    $teamMod = isset($modulesCfg['team']) && is_array($modulesCfg['team']) ? $modulesCfg['team'] : null;
+    if (!$teamMod || empty($teamMod['enabled']) || empty($teamMod['members']) || !is_array($teamMod['members'])) {
+        return null;
+    }
+
+    $members = [];
+    $membersById = [];
+    foreach ($teamMod['members'] as $m) {
+        if (!is_array($m) || trim((string)($m['name'] ?? '')) === '') {
+            continue;
+        }
+        $members[] = $m;
+        if (!empty($m['id'])) {
+            $membersById[(string)$m['id']] = $m;
+        }
+    }
+    if (count($members) === 0) {
+        return null;
+    }
+
+    // 1. Сопоставление по SIP Diversion / добавочному номеру
+    $diversionPool = trim($diversionHeader . ' ' . $destination);
+    if ($diversionPool !== '') {
+        preg_match_all('/\d{2,15}/', $diversionPool, $divMatches);
+        $divNumbers = $divMatches[0] ?? [];
+        foreach ($members as $m) {
+            $rawPhone = trim((string)($m['phoneOrExt'] ?? ''));
+            $memberDigits = preg_replace('/\D+/', '', $rawPhone) ?? '';
+            if ($memberDigits === '') {
+                continue;
+            }
+            $memberTail = strlen($memberDigits) >= 7 ? substr($memberDigits, -7) : $memberDigits;
+            foreach ($divNumbers as $dn) {
+                if ($dn === $memberDigits || (strlen($memberTail) >= 7 && str_ends_with($dn, $memberTail))) {
+                    return $m;
+                }
+            }
+        }
+    }
+
+    // 2. Сопоставление по каталогу объектов (если не dutyMode)
+    $objMod = isset($modulesCfg['objects']) && is_array($modulesCfg['objects']) ? $modulesCfg['objects'] : null;
+    $searchText = mb_strtolower(trim($objectOrTopic . ' ' . $summary));
+    if ($objMod && !empty($objMod['enabled']) && empty($objMod['dutyMode']) && !empty($objMod['items']) && is_array($objMod['items']) && $searchText !== '') {
+        $bestScore = 0;
+        $bestAssigneeId = '';
+        foreach ($objMod['items'] as $item) {
+            if (!is_array($item) || empty($item['assigneeId'])) {
+                continue;
+            }
+            $title = mb_strtolower(trim((string)($item['title'] ?? '')));
+            if ($title === '') {
+                continue;
+            }
+            if (mb_stripos($searchText, $title) !== false) {
+                $bestScore = 100;
+                $bestAssigneeId = (string)$item['assigneeId'];
+                break;
+            }
+            preg_match_all('/[а-яёa-z0-9]{3,}/u', $title, $toks);
+            $score = 0;
+            foreach (($toks[0] ?? []) as $t) {
+                if (mb_stripos($searchText, $t) !== false) {
+                    $score++;
+                }
+            }
+            if ($score > $bestScore && $score >= 2) {
+                $bestScore = $score;
+                $bestAssigneeId = (string)$item['assigneeId'];
+            }
+        }
+        if ($bestAssigneeId !== '' && isset($membersById[$bestAssigneeId])) {
+            return $membersById[$bestAssigneeId];
+        }
+    }
+
+    // 3. Сопоставление по упомянутому имени специалиста
+    if ($mentionedAssignee !== '') {
+        $needle = mb_strtolower(trim($mentionedAssignee));
+        foreach ($members as $m) {
+            $mName = mb_strtolower(trim((string)$m['name']));
+            if ($mName !== '' && (mb_stripos($needle, $mName) !== false || mb_stripos($mName, $needle) !== false)) {
+                return $m;
+            }
+        }
+    }
+
+    return null;
+}
+
+function voxi_send_telegram_html(string $botToken, string $chatId, string $htmlText): bool
+{
+    if ($botToken === '' || $chatId === '') {
+        return false;
+    }
+    $ch = curl_init("https://api.telegram.org/bot{$botToken}/sendMessage");
+    curl_setopt_array($ch, [
+        CURLOPT_POST => true,
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_TIMEOUT => 5,
+        CURLOPT_HTTPHEADER => ['Content-Type: application/json'],
+        CURLOPT_POSTFIELDS => json_encode([
+            'chat_id' => $chatId,
+            'text' => $htmlText,
+            'parse_mode' => 'HTML',
+        ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+    ]);
+    $raw = @curl_exec($ch);
+    $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    unset($ch);
+    return is_string($raw) && $code >= 200 && $code < 300;
 }
 
 $pdo = null;
@@ -479,17 +614,58 @@ try {
 
     $callerName = trim((string)($structured['clientName'] ?? $msg['callerName'] ?? 'Клиент'));
     $summary = trim((string)($structured['summary'] ?? $msg['summary'] ?? 'Звонок обработан голосовым ИИ-администратором Voxi.by.'));
-    $service = trim((string)($structured['service'] ?? 'Консультация и запись'));
+    $modulesCfg = isset($agentConfigExtra['modulesConfig']) && is_array($agentConfigExtra['modulesConfig'])
+        ? $agentConfigExtra['modulesConfig']
+        : [];
+    $isObjectsMode = !empty($modulesCfg['objects']['enabled']);
+    $isQualificationOnly = !empty($modulesCfg['qualification']['enabled']) && empty($modulesCfg['services']['enabled']) && !$isObjectsMode;
+
+    $rawTopicKind = strtolower(trim((string)($structured['topicKind'] ?? '')));
+    if (in_array($rawTopicKind, ['service', 'object', 'inquiry'], true)) {
+        $topicKind = $rawTopicKind;
+    } elseif ($isObjectsMode) {
+        $topicKind = 'object';
+    } elseif ($isQualificationOnly) {
+        $topicKind = 'inquiry';
+    } else {
+        $topicKind = 'service';
+    }
+
+    $objectOrTopic = trim((string)($structured['objectOrTopic'] ?? ''));
+    $qualificationAnswers = trim((string)($structured['qualificationAnswers'] ?? ''));
+    $mentionedAssignee = trim((string)($structured['mentionedAssignee'] ?? ''));
+    $defaultTopicFallback = $topicKind === 'object'
+        ? 'Запрос по объекту'
+        : ($topicKind === 'inquiry' ? 'Заявка по звонку' : 'Консультация и запись');
+    $service = trim((string)($structured['service'] ?? '')) ?: ($objectOrTopic !== '' ? $objectOrTopic : $defaultTopicFallback);
     $preferredDate = trim((string)($structured['preferredDate'] ?? ''));
     $preferredTime = trim((string)($structured['preferredTime'] ?? ''));
     $dealValueByn = max(0.0, (float)($structured['estimatedPriceByn'] ?? $msg['dealValueByn'] ?? 0));
+
+    $assignedMember = voxi_match_assigned_team_member(
+        $modulesCfg,
+        $diversionHeader,
+        $destination,
+        $objectOrTopic !== '' ? $objectOrTopic : $service,
+        $mentionedAssignee,
+        $summary
+    );
+    $assignedAgentName = is_array($assignedMember) ? trim((string)($assignedMember['name'] ?? '')) : '';
+    $assignedAgentChatId = is_array($assignedMember) ? trim((string)($assignedMember['telegramChatId'] ?? '')) : '';
 
     $status = 'consultation';
     if (str_contains($endedReason, 'voicemail')) {
         $status = 'voicemail_detected';
     } elseif (str_contains($endedReason, 'forward') || str_contains($endedReason, 'transfer')) {
         $status = 'forwarded';
-    } elseif (!empty($structured['service']) || !empty($structured['preferredDate']) || ($callerName !== '' && $callerName !== 'Клиент') || $dealValueByn > 0) {
+    } elseif (
+        !empty($structured['service'])
+        || $objectOrTopic !== ''
+        || $qualificationAnswers !== ''
+        || !empty($structured['preferredDate'])
+        || ($callerName !== '' && $callerName !== 'Клиент')
+        || $dealValueByn > 0
+    ) {
         $status = 'lead_captured';
     }
 
@@ -497,6 +673,11 @@ try {
         'clientName' => $callerName,
         'phone' => $callerNumber,
         'service' => $service,
+        'topicKind' => $topicKind,
+        'objectOrTopic' => $objectOrTopic,
+        'qualificationAnswers' => $qualificationAnswers,
+        'assignedAgentName' => $assignedAgentName,
+        'assignedAgentNotified' => false,
         'preferredDate' => $preferredDate,
         'preferredTime' => $preferredTime,
         'estimatedPriceByn' => $dealValueByn,
@@ -548,36 +729,58 @@ try {
             ? (json_decode((string)$intRow['webhook_json'], true) ?: [])
             : [];
 
-        // 1. Уведомление в Telegram клиента
+        // 1. Уведомление в общий Telegram компании + дублирование лично ответственному агенту
         $tgBotToken = trim((string)($tgConfig['botToken'] ?? ($VOXI_CONFIG['telegram_bot_token'] ?? '')));
         $tgChatId = trim((string)($tgConfig['chatId'] ?? ''));
         $tgAllowedByKind = ($status === 'lead_captured')
             ? (($tgConfig['notifyOnLead'] ?? true) !== false)
             : (($tgConfig['notifyOnMissed'] ?? true) !== false);
+
+        $topicLabelLine = $topicKind === 'object'
+            ? '🏢 Объект: '
+            : ($topicKind === 'inquiry' ? '📋 Заявка: ' : '🛠 Услуга: ');
+        $whenStr = trim("{$preferredDate} {$preferredTime}") ?: 'Уточняется';
+        $qualLine = $qualificationAnswers !== ''
+            ? "💬 Детали: " . htmlspecialchars($qualificationAnswers, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . "\n"
+            : '';
+        $assigneeLine = $assignedAgentName !== ''
+            ? "👨‍💼 Ответственный: <b>" . htmlspecialchars($assignedAgentName, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . "</b>\n"
+            : '';
+
         if (!empty($tgConfig['isEnabled']) && $tgAllowedByKind && $tgBotToken !== '' && $tgChatId !== '') {
-            $whenStr = trim("{$preferredDate} {$preferredTime}") ?: 'Уточняется';
             $tgText = "📞 <b>Перехвачен звонок — " . htmlspecialchars($companyName, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . "</b>\n"
                     . "👤 Клиент: <b>" . htmlspecialchars($callerName, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . "</b>\n"
                     . "📱 Номер: <code>" . htmlspecialchars($callerNumber, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . "</code>\n"
-                    . "🛠 Услуга: " . htmlspecialchars($service, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . "\n"
+                    . $topicLabelLine . htmlspecialchars($service, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . "\n"
+                    . $qualLine
+                    . $assigneeLine
                     . "🕒 Время: " . htmlspecialchars($whenStr, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . "\n"
                     . "⏱ Длительность: {$durationSec} сек ({$costByn} BYN)\n\n"
                     . "📝 <b>Резюме диалога:</b>\n" . htmlspecialchars($summary, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 
-            $ch = curl_init("https://api.telegram.org/bot{$tgBotToken}/sendMessage");
-            curl_setopt_array($ch, [
-                CURLOPT_POST => true,
-                CURLOPT_RETURNTRANSFER => true,
-                CURLOPT_TIMEOUT => 5,
-                CURLOPT_HTTPHEADER => ['Content-Type: application/json'],
-                CURLOPT_POSTFIELDS => json_encode([
-                    'chat_id' => $tgChatId,
-                    'text' => $tgText,
-                    'parse_mode' => 'HTML',
-                ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
-            ]);
-            @curl_exec($ch);
-            unset($ch);
+            voxi_send_telegram_html($tgBotToken, $tgChatId, $tgText);
+        }
+
+        // Личное уведомление ответственному сотруднику/риелтору (если указан его Telegram Chat ID)
+        if ($tgBotToken !== '' && $assignedAgentChatId !== '' && $assignedAgentChatId !== $tgChatId && $tgAllowedByKind) {
+            $agentTgText = "🎯 <b>Заявка для вас (" . htmlspecialchars($assignedAgentName, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . ") — "
+                    . htmlspecialchars($companyName, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . "</b>\n"
+                    . "👤 Клиент: <b>" . htmlspecialchars($callerName, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . "</b>\n"
+                    . "📱 Номер: <code>" . htmlspecialchars($callerNumber, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . "</code>\n"
+                    . $topicLabelLine . htmlspecialchars($service, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . "\n"
+                    . $qualLine
+                    . "🕒 Время: " . htmlspecialchars($whenStr, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . "\n\n"
+                    . "📝 <b>Резюме диалога:</b>\n" . htmlspecialchars($summary, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+
+            if (voxi_send_telegram_html($tgBotToken, $assignedAgentChatId, $agentTgText)) {
+                $capturedData['assignedAgentNotified'] = true;
+                try {
+                    $pdo->prepare('UPDATE call_logs SET captured_data = ? WHERE id = ?')
+                        ->execute([json_encode($capturedData, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), $callId]);
+                } catch (Throwable) {
+                    // non-critical
+                }
+            }
         }
 
         // 2. Внешний CRM-вебхук (Битрикс24 / amoCRM / JSON)
@@ -585,13 +788,15 @@ try {
         $whSafe = (!empty($whConfig['isEnabled']) && $whUrl !== '') ? voxi_resolve_safe_webhook($whUrl) : ['error' => 'disabled', 'resolve' => []];
         if (!empty($whConfig['isEnabled']) && $whUrl !== '' && $whSafe['error'] === null) {
             $sendFormat = (string)($whConfig['sendFormat'] ?? 'json_standard');
+            $crmCommentsExtra = ($qualificationAnswers !== '' ? "\nДетали: {$qualificationAnswers}" : '')
+                . ($assignedAgentName !== '' ? "\nОтветственный: {$assignedAgentName}" : '');
             if ($sendFormat === 'bitrix24') {
                 $whPayload = [
                     'fields' => [
                         'TITLE' => "Перехват Voxi.by: {$callerName} ({$service})",
                         'NAME' => $callerName,
                         'PHONE' => [['VALUE' => $callerNumber, 'VALUE_TYPE' => 'WORK']],
-                        'COMMENTS' => "Услуга: {$service}\nВремя: {$preferredDate} {$preferredTime}\n{$summary}",
+                        'COMMENTS' => "Запрос: {$service}\nВремя: {$preferredDate} {$preferredTime}{$crmCommentsExtra}\n{$summary}",
                         'OPPORTUNITY' => $dealValueByn,
                         'CURRENCY_ID' => 'BYN',
                         'SOURCE_ID' => 'CALL',
@@ -604,7 +809,7 @@ try {
                     'custom_fields_values' => [
                         ['field_name' => 'Телефон', 'values' => [['value' => $callerNumber]]],
                         ['field_name' => 'Услуга', 'values' => [['value' => $service]]],
-                        ['field_name' => 'Примечание', 'values' => [['value' => $summary]]],
+                        ['field_name' => 'Примечание', 'values' => [['value' => trim($summary . $crmCommentsExtra)]]],
                     ],
                 ]];
             } else {

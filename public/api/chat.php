@@ -55,7 +55,63 @@ $workingHours = mb_substr((string)($ctx['workingHours'] ?? ''), 0, 160);
 $phone = mb_substr((string)($ctx['phone'] ?? ''), 0, 60);
 $pricing = mb_substr((string)($ctx['pricingAndServices'] ?? ''), 0, 1500);
 $kb = mb_substr((string)($ctx['knowledgeBase'] ?? ''), 0, 1500);
-$customPrompt = mb_substr((string)($ctx['systemPrompt'] ?? ''), 0, 1500);
+$customPrompt = mb_substr((string)($ctx['systemPrompt'] ?? ''), 0, 2200);
+
+// Формируем текстовую сводку активных модулей (объекты / ИИ-дежурный / команда / вопросы квалификации)
+$modulesCfg = isset($ctx['modulesConfig']) && is_array($ctx['modulesConfig']) ? $ctx['modulesConfig'] : null;
+$modulesTextParts = [];
+if (is_array($modulesCfg)) {
+    $objMod = isset($modulesCfg['objects']) && is_array($modulesCfg['objects']) ? $modulesCfg['objects'] : null;
+    if ($objMod && !empty($objMod['enabled'])) {
+        if (!empty($objMod['dutyMode'])) {
+            $modulesTextParts[] = 'Режим работы: ИИ-дежурный на перехвате звонков без фиксированного списка объектов. Вежливо уточняй, какой объект или адрес интересует клиента, и обещай скорый перезвон ответственного специалиста.';
+        } elseif (!empty($objMod['items']) && is_array($objMod['items'])) {
+            $teamMap = [];
+            if (!empty($modulesCfg['team']['members']) && is_array($modulesCfg['team']['members'])) {
+                foreach ($modulesCfg['team']['members'] as $tm) {
+                    if (is_array($tm) && !empty($tm['id']) && !empty($tm['name'])) {
+                        $teamMap[(string)$tm['id']] = trim((string)$tm['name']);
+                    }
+                }
+            }
+            $objLines = [];
+            foreach (array_slice($objMod['items'], 0, 30) as $idx => $oi) {
+                if (!is_array($oi) || trim((string)($oi['title'] ?? '')) === '') {
+                    continue;
+                }
+                $line = ($idx + 1) . '. ' . trim((string)$oi['title']);
+                if (trim((string)($oi['details'] ?? '')) !== '') {
+                    $line .= ' — ' . trim((string)$oi['details']);
+                }
+                $aId = (string)($oi['assigneeId'] ?? '');
+                if ($aId !== '' && isset($teamMap[$aId])) {
+                    $line .= ' (ответственный: ' . $teamMap[$aId] . ')';
+                }
+                $objLines[] = $line;
+            }
+            if (!empty($objLines)) {
+                $modulesTextParts[] = "Актуальные объекты / позиции:\n" . implode("\n", $objLines);
+            }
+        }
+    }
+    $qualMod = isset($modulesCfg['qualification']) && is_array($modulesCfg['qualification']) ? $modulesCfg['qualification'] : null;
+    if ($qualMod && !empty($qualMod['enabled'])) {
+        $goalMap = [
+            'callback_request' => 'зафиксировать запрос и пообещать скорый перезвон ответственного специалиста',
+            'calculate_quote' => 'собрать параметры заявки для точного расчёта менеджером (не выдумывать цены)',
+            'book_slot' => 'записать клиента на удобную дату и время',
+        ];
+        $goalCode = (string)($qualMod['callGoal'] ?? 'book_slot');
+        $modulesTextParts[] = 'Цель завершения звонка: ' . ($goalMap[$goalCode] ?? $goalMap['book_slot']) . '.';
+        if (!empty($qualMod['questions']) && is_array($qualMod['questions'])) {
+            $qClean = array_values(array_filter(array_map(static fn($q) => trim((string)$q), $qualMod['questions'])));
+            if (!empty($qClean)) {
+                $modulesTextParts[] = "Обязательные вопросы клиенту (задавай по одному за реплику):\n- " . implode("\n- ", array_slice($qClean, 0, 8));
+            }
+        }
+    }
+}
+$modulesSummaryText = mb_substr(implode("\n\n", $modulesTextParts), 0, 1800);
 
 $weekdaysRu = [
     1 => 'понедельник',
@@ -82,8 +138,10 @@ if ($mode === 'generate_prompt') {
         $address !== '' ? "Адрес: {$address}." : '',
         $workingHours !== '' ? "График работы: {$workingHours}." : '',
         $phone !== '' ? "Телефон для перевода на живого специалиста: {$phone}." : '',
-        $pricing !== '' ? "Прайс-лист и услуги (в BYN):\n{$pricing}" : '',
-        'Обязательно включи в инструкцию: 1) представление голосовым ИИ-ассистентом и предупреждение о записи разговора в начале звонка по Закону РБ № 99-З; 2) короткие живые фразы по 1–2 предложения без списков при озвучке; 3) называние всех цен строго в белорусских рублях (BYN) по прайс-листу без выдумывания скидок; 4) для клиник и медцентров — строгий запрет на медицинские советы, постановку диагнозов и подбор лекарств с переводом сложных случаев на человека; 5) сбор только имени, услуги, времени и телефона для записи; 6) мгновенный перевод на менеджера по просьбе клиента или при нестандартном вопросе. Объем — до 1300 символов.',
+        $pricing !== '' ? "Прайс-лист и услуги:\n{$pricing}" : '',
+        $modulesSummaryText !== '' ? "Активные модули сценария:\n{$modulesSummaryText}" : '',
+        $kb !== '' ? "База знаний и условия:\n{$kb}" : '',
+        'Обязательно включи в инструкцию: 1) представление голосовым ИИ-ассистентом и предупреждение о записи разговора в начале звонка по Закону РБ № 99-З; 2) короткие живые фразы по 1–2 предложения без списков при озвучке; 3) называние цен в белорусских рублях (BYN) строго по данным выше без выдумывания цен и объектов; 4) для клиник и медцентров — строгий запрет на медицинские советы, постановку диагнозов и подбор лекарств с переводом сложных случаев на человека; 5) соблюдение активных модулей сценария (если включён режим ИИ-дежурного или вопросы квалификации — задавай их по одному за реплику); 6) мгновенный перевод на менеджера по просьбе клиента или при нестандартном вопросе. Объем — до 1400 символов.',
     ]);
     $messages = [
         ['role' => 'system', 'text' => 'Ты — ведущий архитектор голосовых телефонных ИИ-ассистентов. Возвращай только готовый текст системного промпта для модели без вступлений и кавычек.'],
@@ -117,6 +175,7 @@ if ($mode === 'generate_prompt') {
         $workingHours !== '' ? "Актуальный график работы: {$workingHours}." : '',
         $phone !== '' ? "Контактный телефон для перевода на специалиста: {$phone}." : '',
         $pricing !== '' ? "Актуальный прайс-лист и услуги:\n{$pricing}" : '',
+        $modulesSummaryText !== '' ? "Активные модули сценария:\n{$modulesSummaryText}" : '',
         $kb !== '' ? "База знаний:\n{$kb}" : '',
     ]);
 

@@ -1,4 +1,4 @@
-import { BusinessNiche, CallLog, CallerNotificationConfig } from '../types';
+import { AgentModulesConfig, BusinessNiche, CallLog, CallerNotificationConfig } from '../types';
 import { NICHE_TEMPLATES } from './mockData';
 import { formatCallerTemplate } from './callerNotificationService';
 
@@ -28,6 +28,7 @@ export interface DialogueContext {
   workingHours?: string;
   pricingAndServices?: string;
   knowledgeBase?: string;
+  modulesConfig?: AgentModulesConfig;
   systemPrompt?: string;
   voice?: string;
   warmTransfer?: {

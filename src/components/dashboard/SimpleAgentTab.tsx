@@ -5,14 +5,15 @@ import {
   PauseIcon as Pause,
   AltArrowDownIcon as ChevronDown,
   MagicWand3Icon as Sparkles,
-  PhoneCallingRoundedIcon as Phone,
-  CloseCircleIcon as X
+  PhoneCallingRoundedIcon as Phone
 } from '@solar-icons/react/bold-duotone';
-import { AgentConfig, VoiceId } from '../../types';
+import { AgentConfig, AgentModulesConfig, VoiceId } from '../../types';
 import { generateSystemPrompt } from '../../lib/voiceEngineService';
 import { requestAiPromptImprovement, adaptGreetingForVoice, isMockCompanyOrTest } from '../../lib/botDialogueEngine';
 import { VoiceSimulator } from '../../lib/speechSynth';
+import { resolveAgentModules, serializeFlexiblePricing } from '../../lib/agentModules';
 import { FieldLabel, AutoGrowTextarea } from './FieldHelp';
+import { BotModulesSection } from './BotModulesSection';
 
 interface SimpleAgentTabProps {
   agent: AgentConfig;
@@ -20,45 +21,6 @@ interface SimpleAgentTabProps {
   onDraftChange?: (draft: AgentConfig, isDirty: boolean) => void;
   onSaveAgent: (agent: AgentConfig) => Promise<void> | void;
   onOpenVoiceTest?: () => void;
-}
-
-interface ServiceItem {
-  id: string;
-  name: string;
-  price: string;
-}
-
-function parsePricing(raw: string): ServiceItem[] {
-  if (!raw?.trim()) return [];
-  const lines = raw.split('\n').filter((l) => l.trim().length > 0);
-  return lines.map((line, idx) => {
-    const cleaned = line.replace(/^\d+[\.\)]\s*/, '').trim();
-    const match = cleaned.match(
-      /^(.*\S)\s*(?::|—|–|\s-\s)\s*(?:от\s+)?(\d+(?:[.,]\d+)?)\s*(?:BYN|бел\.?\s*руб[а-я.]*|руб[а-я.]*|р\.?)?\s*\.?\s*$/i
-    );
-    if (match) {
-      return {
-        id: `svc-${idx}-${Date.now()}`,
-        name: match[1].trim(),
-        price: match[2].replace(',', '.').trim()
-      };
-    }
-    return {
-      id: `svc-${idx}-${Date.now()}`,
-      name: cleaned,
-      price: ''
-    };
-  });
-}
-
-function serializePricing(items: ServiceItem[]): string {
-  return items
-    .filter((i) => i.name.trim().length > 0)
-    .map((item, idx) => {
-      const priceStr = item.price.trim() ? `: ${item.price.trim()} BYN` : '';
-      return `${idx + 1}. ${item.name.trim()}${priceStr}`;
-    })
-    .join('\n');
 }
 
 function sanitizeAgentConfig(rawAgent: AgentConfig): AgentConfig {
@@ -104,10 +66,11 @@ export const SimpleAgentTab: React.FC<SimpleAgentTabProps> = ({
   onOpenVoiceTest
 }) => {
   const baselineAgent = useMemo(() => sanitizeAgentConfig(agent), [agent]);
+  const baselineModules = useMemo(() => resolveAgentModules(baselineAgent), [baselineAgent]);
 
   const [formData, setFormData] = useState<AgentConfig>(() => initialDraft || baselineAgent);
-  const [services, setServices] = useState<ServiceItem[]>(() =>
-    parsePricing((initialDraft || baselineAgent).pricingAndServices)
+  const [modules, setModules] = useState<AgentModulesConfig>(() =>
+    resolveAgentModules(initialDraft || baselineAgent)
   );
   const [isCustomPrompt, setIsCustomPrompt] = useState<boolean>(() => {
     const source = initialDraft || baselineAgent;
@@ -126,14 +89,17 @@ export const SimpleAgentTab: React.FC<SimpleAgentTabProps> = ({
   const companyNameRef = useRef<HTMLInputElement>(null);
 
   // Sync when saved `agent` changes externally (e.g. after save or initial session load), unless user has an active draft
-  const prevSavedStampRef = useRef(agent.updatedAt + '|' + agent.companyName + '|' + agent.pricingAndServices);
+  const prevSavedStampRef = useRef(
+    agent.updatedAt + '|' + agent.companyName + '|' + agent.pricingAndServices + '|' + JSON.stringify(agent.modulesConfig || null)
+  );
   useEffect(() => {
-    const nextStamp = agent.updatedAt + '|' + agent.companyName + '|' + agent.pricingAndServices;
+    const nextStamp =
+      agent.updatedAt + '|' + agent.companyName + '|' + agent.pricingAndServices + '|' + JSON.stringify(agent.modulesConfig || null);
     if (prevSavedStampRef.current !== nextStamp) {
       prevSavedStampRef.current = nextStamp;
       const cleaned = sanitizeAgentConfig(agent);
       setFormData(cleaned);
-      setServices(parsePricing(cleaned.pricingAndServices));
+      setModules(resolveAgentModules(cleaned));
       setIsCustomPrompt(
         Boolean(agent.systemPrompt?.trim() && agent.systemPrompt.trim() !== generateSystemPrompt(cleaned).trim())
       );
@@ -146,7 +112,10 @@ export const SimpleAgentTab: React.FC<SimpleAgentTabProps> = ({
     };
   }, []);
 
-  const serializedCurrentPricing = useMemo(() => serializePricing(services), [services]);
+  const serializedCurrentPricing = useMemo(
+    () => (modules.services.enabled ? serializeFlexiblePricing(modules.services.items) : ''),
+    [modules.services]
+  );
 
   const effectiveSystemPrompt = useMemo(() => {
     if (isCustomPrompt && formData.systemPrompt?.trim()) {
@@ -154,9 +123,10 @@ export const SimpleAgentTab: React.FC<SimpleAgentTabProps> = ({
     }
     return generateSystemPrompt({
       ...formData,
-      pricingAndServices: serializedCurrentPricing
+      pricingAndServices: serializedCurrentPricing,
+      modulesConfig: modules
     });
-  }, [formData, isCustomPrompt, serializedCurrentPricing]);
+  }, [formData, isCustomPrompt, modules, serializedCurrentPricing]);
 
   const isDirty = useMemo(() => {
     const bPrompt = effectiveSystemPrompt.trim();
@@ -171,10 +141,11 @@ export const SimpleAgentTab: React.FC<SimpleAgentTabProps> = ({
       (formData.workingHours || '').trim() !== (baselineAgent.workingHours || '').trim() ||
       formData.voice !== baselineAgent.voice ||
       (formData.firstMessage || '').trim() !== (baselineAgent.firstMessage || '').trim() ||
-      serializedCurrentPricing.trim() !== serializePricing(parsePricing(baselineAgent.pricingAndServices)).trim() ||
+      (formData.knowledgeBase || '').trim() !== (baselineAgent.knowledgeBase || '').trim() ||
+      JSON.stringify(modules) !== JSON.stringify(baselineModules) ||
       (isCustomPrompt && bPrompt !== savedPrompt)
     );
-  }, [baselineAgent, effectiveSystemPrompt, formData, isCustomPrompt, serializedCurrentPricing]);
+  }, [baselineAgent, baselineModules, effectiveSystemPrompt, formData, isCustomPrompt, modules]);
 
   useEffect(() => {
     if (!onDraftChange) return;
@@ -182,11 +153,12 @@ export const SimpleAgentTab: React.FC<SimpleAgentTabProps> = ({
       {
         ...formData,
         pricingAndServices: serializedCurrentPricing,
+        modulesConfig: modules,
         systemPrompt: effectiveSystemPrompt.trim()
       },
       isDirty
     );
-  }, [effectiveSystemPrompt, formData, isDirty, onDraftChange, serializedCurrentPricing]);
+  }, [effectiveSystemPrompt, formData, isDirty, modules, onDraftChange, serializedCurrentPricing]);
 
   const getVoiceDisplayName = (voice: VoiceId): string => {
     return voice === 'maxim' ? 'Максим' : 'Анна';
@@ -211,6 +183,8 @@ export const SimpleAgentTab: React.FC<SimpleAgentTabProps> = ({
       ...formData,
       niche: inferredNiche,
       businessActivity: val,
+      pricingAndServices: serializedCurrentPricing,
+      modulesConfig: modules,
       updatedAt: new Date().toISOString()
     };
     if (!isCustomPrompt) {
@@ -278,51 +252,23 @@ export const SimpleAgentTab: React.FC<SimpleAgentTabProps> = ({
     });
   };
 
-  const handleAddService = () => {
-    const newItem: ServiceItem = {
-      id: `svc-${Date.now()}`,
-      name: '',
-      price: ''
-    };
-    const nextServices = [...services, newItem];
-    setServices(nextServices);
-    setFormData({
-      ...formData,
-      pricingAndServices: serializePricing(nextServices)
-    });
-  };
-
-  const handleUpdateService = (id: string, field: 'name' | 'price', value: string) => {
-    const nextServices = services.map((s) => (s.id === id ? { ...s, [field]: value } : s));
-    setServices(nextServices);
-    setFormData({
-      ...formData,
-      pricingAndServices: serializePricing(nextServices)
-    });
-  };
-
-  const handleRemoveService = (id: string) => {
-    const nextServices = services.filter((s) => s.id !== id);
-    setServices(nextServices);
-    setFormData({
-      ...formData,
-      pricingAndServices: serializePricing(nextServices)
-    });
-  };
-
-  const handleClearServices = () => {
-    setServices([]);
-    setFormData({
-      ...formData,
-      pricingAndServices: ''
-    });
+  const handleChangeModules = (nextModules: AgentModulesConfig) => {
+    setModules(nextModules);
+    const nextPricing = nextModules.services.enabled
+      ? serializeFlexiblePricing(nextModules.services.items)
+      : '';
+    setFormData((prev) => ({
+      ...prev,
+      modulesConfig: nextModules,
+      pricingAndServices: nextPricing
+    }));
   };
 
   const handleDiscardChanges = () => {
     setValidationError(null);
     setInvalidField(null);
     setFormData(baselineAgent);
-    setServices(parsePricing(baselineAgent.pricingAndServices));
+    setModules(baselineModules);
     setIsCustomPrompt(
       Boolean(
         baselineAgent.systemPrompt?.trim() &&
@@ -336,7 +282,8 @@ export const SimpleAgentTab: React.FC<SimpleAgentTabProps> = ({
     setPromptGenStatus(null);
     const currentSnapshot: AgentConfig = {
       ...formData,
-      pricingAndServices: serializedCurrentPricing
+      pricingAndServices: serializedCurrentPricing,
+      modulesConfig: modules
     };
     const result = await requestAiPromptImprovement(currentSnapshot);
     setIsGeneratingPrompt(false);
@@ -346,6 +293,7 @@ export const SimpleAgentTab: React.FC<SimpleAgentTabProps> = ({
       setFormData((prev) => ({
         ...prev,
         pricingAndServices: serializedCurrentPricing,
+        modulesConfig: modules,
         systemPrompt: result.systemPrompt
       }));
       setPromptGenStatus('Правила разговора улучшены нейросетью. Нажмите «Сохранить настройки», чтобы закрепить их.');
@@ -355,9 +303,10 @@ export const SimpleAgentTab: React.FC<SimpleAgentTabProps> = ({
       setFormData((prev) => ({
         ...prev,
         pricingAndServices: serializedCurrentPricing,
+        modulesConfig: modules,
         systemPrompt: localPrompt
       }));
-      setPromptGenStatus('Сервер ИИ временно недоступен — правила пересобраны локально по вашему прайсу и графику.');
+      setPromptGenStatus('Сервер ИИ временно недоступен — правила пересобраны локально по активным модулям и графику.');
     }
     setTimeout(() => setPromptGenStatus(null), 5000);
   };
@@ -380,15 +329,22 @@ export const SimpleAgentTab: React.FC<SimpleAgentTabProps> = ({
       return;
     }
 
-    const serializedPricing = serializePricing(services);
+    const serializedPricing = modules.services.enabled
+      ? serializeFlexiblePricing(modules.services.items)
+      : '';
     const nextSystemPrompt =
       isCustomPrompt && formData.systemPrompt?.trim()
         ? formData.systemPrompt.trim()
-        : generateSystemPrompt({ ...formData, pricingAndServices: serializedPricing });
+        : generateSystemPrompt({
+            ...formData,
+            pricingAndServices: serializedPricing,
+            modulesConfig: modules
+          });
 
     const finalized: AgentConfig = {
       ...formData,
       pricingAndServices: serializedPricing,
+      modulesConfig: modules,
       systemPrompt: nextSystemPrompt,
       updatedAt: new Date().toISOString()
     };
@@ -425,7 +381,7 @@ export const SimpleAgentTab: React.FC<SimpleAgentTabProps> = ({
             Настройка голосового бота
           </h1>
           <p className="text-[13px] text-[#525252] mt-1">
-            Заполните профиль компании, голос и прайс в BYN — бот сразу отвечает клиентам по этим данным.
+            Заполните профиль компании, голос и включите нужные модули сценария — бот сразу отвечает клиентам по этим данным.
           </p>
         </div>
 
@@ -738,94 +694,14 @@ export const SimpleAgentTab: React.FC<SimpleAgentTabProps> = ({
         </div>
       </section>
 
-      {/* SECTION 03: Услуги и цены */}
-      <section className="p-5 sm:p-6 rounded-[22px] bg-white border border-black/[0.08] space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3 pb-3.5 border-b border-black/[0.08]">
-          <div className="flex items-center gap-3">
-            <div className="w-8 h-8 rounded-[10px] bg-[#D8E738] text-black flex items-center justify-center font-mono font-bold text-[11.5px] shrink-0">
-              03
-            </div>
-            <div>
-              <h2 className="font-display text-[16px] font-bold text-black tracking-[-0.02em]">
-                Услуги и цены в BYN
-              </h2>
-              <p className="text-[12px] text-[#737373]">
-                Добавьте основные позиции прайс-листа для точной консультации
-              </p>
-            </div>
-          </div>
-
-          {services.length > 0 && (
-            <button
-              type="button"
-              onClick={handleClearServices}
-              className="text-[12px] font-medium text-[#737373] hover:text-[#FE432A] underline underline-offset-4 cursor-pointer"
-            >
-              Очистить список
-            </button>
-          )}
-        </div>
-
-        {services.length === 0 ? (
-          <div className="p-4 rounded-[14px] bg-[#F5F5F5] text-[12.5px] text-[#525252]">
-            Список услуг пока пуст. Добавьте 3–5 ключевых услуг с ориентировочными ценами в BYN.
-          </div>
-        ) : (
-          <div className="space-y-2">
-            {services.map((item, idx) => (
-              <div
-                key={item.id}
-                className="flex flex-col sm:flex-row sm:items-center gap-2 p-2.5 sm:p-3 rounded-[14px] bg-[#F5F5F5] border border-black/[0.06]"
-              >
-                <div className="flex items-center gap-2.5 flex-1 min-w-0">
-                  <span className="font-mono text-[11px] font-bold text-[#737373] w-6 text-center shrink-0">
-                    {String(idx + 1).padStart(2, '0')}
-                  </span>
-                  <input
-                    type="text"
-                    name={`serviceName-${idx}`}
-                    aria-label={`Название услуги ${idx + 1}`}
-                    value={item.name}
-                    onChange={(e) => handleUpdateService(item.id, 'name', e.target.value)}
-                    placeholder="Название услуги (напр. Замена масла и фильтров)"
-                    className="flex-1 min-h-[40px] px-3 py-2 text-base sm:text-[13px] text-black bg-white rounded-[10px] border border-black/[0.08] focus:outline-none focus:border-black"
-                  />
-                </div>
-                <div className="flex items-center gap-2 pl-8 sm:pl-0 shrink-0">
-                  <input
-                    type="text"
-                    name={`servicePrice-${idx}`}
-                    inputMode="decimal"
-                    aria-label={`Цена услуги ${idx + 1} в BYN`}
-                    value={item.price}
-                    onChange={(e) => handleUpdateService(item.id, 'price', e.target.value)}
-                    placeholder="0"
-                    className="w-24 min-h-[40px] px-3 py-2 text-base sm:text-[13px] text-black font-mono font-bold text-right bg-white rounded-[10px] border border-black/[0.08] focus:outline-none focus:border-black"
-                  />
-                  <span className="font-mono text-[11px] font-bold text-[#525252]">BYN</span>
-                  <button
-                    type="button"
-                    onClick={() => handleRemoveService(item.id)}
-                    className="voxi-hit-target w-9 h-9 rounded-full flex items-center justify-center text-[#737373] hover:text-[#FE432A] hover:bg-white cursor-pointer transition-colors"
-                    title="Удалить услугу"
-                    aria-label={`Удалить услугу ${item.name || idx + 1}`}
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-
-        <button
-          type="button"
-          onClick={handleAddService}
-          className="w-full min-h-[42px] rounded-full bg-[#F5F5F5] hover:bg-[#D8E738] border border-dashed border-black/25 hover:border-black text-black text-[12.5px] font-semibold transition-colors cursor-pointer"
-        >
-          + Добавить услугу в прайс-лист
-        </button>
-      </section>
+      {/* SECTION 03: Модули и сценарий работы бота */}
+      <BotModulesSection
+        modules={modules}
+        knowledgeBase={formData.knowledgeBase || ''}
+        companyName={formData.companyName || ''}
+        onChangeModules={handleChangeModules}
+        onChangeKnowledgeBase={(nextKb) => setFormData((prev) => ({ ...prev, knowledgeBase: nextKb }))}
+      />
 
       {/* SECTION 04: Продвинутые правила диалога (Disclosure) */}
       <details className="group rounded-[22px] bg-white border border-black/[0.08] overflow-hidden">
@@ -856,7 +732,8 @@ export const SimpleAgentTab: React.FC<SimpleAgentTabProps> = ({
                   onClick={() => {
                     const localPrompt = generateSystemPrompt({
                       ...formData,
-                      pricingAndServices: serializedCurrentPricing
+                      pricingAndServices: serializedCurrentPricing,
+                      modulesConfig: modules
                     });
                     setIsCustomPrompt(false);
                     setFormData({ ...formData, systemPrompt: localPrompt });
