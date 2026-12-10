@@ -44,8 +44,9 @@ try {
         exit('Недействительная или устаревшая ссылка оплаты счёта.');
     }
 
+    $minPay = defined('VOXI_MIN_PAYMENT_BYN') ? VOXI_MIN_PAYMENT_BYN : 0.50;
     $remaining = round(max(0.0, (float)$inv['total_amount_byn'] - (float)$inv['paid_early_byn']), 2);
-    if ((string)$inv['status'] === 'paid' || $remaining < 0.50) {
+    if ((string)$inv['status'] === 'paid' || $remaining < $minPay) {
         header("Location: {$siteUrl}/?payment=success", true, 302);
         exit;
     }
@@ -53,13 +54,13 @@ try {
     $shopId = trim((string)($VOXI_CONFIG['bepaid_shop_id'] ?? ''));
     $secretKey = trim((string)($VOXI_CONFIG['bepaid_secret_key'] ?? ''));
     if ($shopId === '' || $secretKey === '') {
-        header("Location: {$siteUrl}/?pay_invoice=" . rawurlencode($invoiceId) . '&t=' . rawurlencode($token), true, 302);
+        header("Location: {$siteUrl}/?payment=unconfigured&pay_invoice=" . rawurlencode($invoiceId), true, 302);
         exit;
     }
 
     $orderId = voxi_uuid();
     $orderKind = ((string)$inv['status'] === 'open') ? 'early_payment' : 'invoice_payment';
-    $minutes = (float)$inv['billable_minutes'];
+    $minutes = round($remaining / VOXI_FIXED_RATE_PER_MINUTE, 2);
     $amountKopecks = (int)round($remaining * 100);
     $isTest = (bool)($VOXI_CONFIG['bepaid_test_mode'] ?? true);
 

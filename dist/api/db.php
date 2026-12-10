@@ -631,8 +631,8 @@ if ($action === 'admin_add_minutes') {
         voxi_json(['ok' => false, 'notFoundInDb' => true, 'error' => 'Клиент не найден в базе данных'], 404);
     }
 
-    $rate = VOXI_FIXED_RATE_PER_MINUTE;
-    $amountByn = round($minutesToAdd * $rate, 2);
+    // Бонусное начисление минут администратором: amount_byn = 0.00 (не завышает выручку и не создаёт акт по р/с)
+    $amountByn = 0.00;
     $txId = voxi_uuid();
 
     $pdo->beginTransaction();
@@ -647,11 +647,11 @@ if ($action === 'admin_add_minutes') {
         )->execute([
             $txId,
             $targetClientId,
-            'admin_refill',
+            'admin_bonus',
             $minutesToAdd,
             $amountByn,
-            'bank_transfer_act',
-            "Начисление минут администратором (+{$minutesToAdd} мин)",
+            'admin_bonus',
+            "Бонусное начисление минут администратором (+{$minutesToAdd} мин)",
         ]);
         $pdo->commit();
     } catch (Throwable $err) {
@@ -859,38 +859,55 @@ if ($action === 'admin_mark_invoice_paid') {
         voxi_json(['ok' => false, 'error' => 'Не указан ID счёта'], 400);
     }
 
-    $stmtInv = $pdo->prepare('SELECT * FROM monthly_invoices WHERE id = ? LIMIT 1');
-    $stmtInv->execute([$invoiceId]);
-    $inv = $stmtInv->fetch();
-    if (!is_array($inv)) {
-        voxi_json(['ok' => false, 'error' => 'Счёт не найден'], 404);
-    }
-
-    $remaining = round(max(0.0, (float)$inv['total_amount_byn'] - (float)$inv['paid_early_byn']), 2);
     $pdo->beginTransaction();
     try {
-        $pdo->prepare(
-            "UPDATE monthly_invoices
-             SET paid_early_byn = total_amount_byn,
-                 status = 'paid',
-                 issued_at = COALESCE(issued_at, NOW()),
-                 paid_at = NOW(),
-                 updated_at = NOW()
-             WHERE id = ?"
-        )->execute([$invoiceId]);
+        $stmtInv = $pdo->prepare('SELECT * FROM monthly_invoices WHERE id = ? LIMIT 1 FOR UPDATE');
+        $stmtInv->execute([$invoiceId]);
+        $inv = $stmtInv->fetch();
+        if (!is_array($inv)) {
+            $pdo->rollBack();
+            voxi_json(['ok' => false, 'error' => 'Счёт не найден'], 404);
+        }
+
+        $remaining = round(max(0.0, (float)$inv['total_amount_byn'] - (float)$inv['paid_early_byn']), 2);
+        $isOpenCurrentMonth = ((string)$inv['status'] === 'open' && (string)$inv['period_ym'] === date('Y-m'));
+
+        if ($isOpenCurrentMonth) {
+            // Текущий открытый месяц остаётся open, чтобы новые звонки до конца месяца продолжали учитываться в долге и лимите 100 BYN
+            $pdo->prepare(
+                'UPDATE monthly_invoices
+                 SET paid_early_byn = total_amount_byn,
+                     updated_at = NOW()
+                 WHERE id = ?'
+            )->execute([$invoiceId]);
+        } else {
+            $pdo->prepare(
+                "UPDATE monthly_invoices
+                 SET paid_early_byn = total_amount_byn,
+                     status = 'paid',
+                     issued_at = COALESCE(issued_at, NOW()),
+                     paid_at = NOW(),
+                     updated_at = NOW()
+                 WHERE id = ?"
+            )->execute([$invoiceId]);
+        }
 
         if ($remaining > 0) {
+            $paidMinutes = round($remaining / VOXI_FIXED_RATE_PER_MINUTE, 2);
+            $txType = $isOpenCurrentMonth ? 'early_payment' : 'invoice_payment';
             $pdo->prepare(
                 'INSERT INTO minute_transactions (id, user_id, type, minutes, amount_byn, payment_method, description)
                  VALUES (?, ?, ?, ?, ?, ?, ?)'
             )->execute([
                 voxi_uuid(),
                 (string)$inv['user_id'],
-                'invoice_payment',
-                (float)$inv['billable_minutes'],
+                $txType,
+                $paidMinutes,
                 $remaining,
                 'bank_transfer_act',
-                "Оплата счёта {$inv['invoice_number']} отмечена администратором",
+                $isOpenCurrentMonth
+                    ? "Досрочная оплата по счёту {$inv['invoice_number']} отмечена администратором ({$remaining} BYN)"
+                    : "Оплата счёта {$inv['invoice_number']} отмечена администратором ({$remaining} BYN)",
             ]);
         }
         voxi_sync_user_billing_status($pdo, (string)$inv['user_id']);

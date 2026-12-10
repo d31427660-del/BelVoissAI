@@ -33,6 +33,7 @@ VoxEngine.addEventListener(AppEvents.CallAlerting, async (e) => {
 
   const callId = 'vox-' + incomingCall.id();
   let callAnsweredAtMs = 0;
+  let aiEndedAtMs = 0;
   let endedReason = 'customer-ended-call';
   let userId = '';
   let realtimeClient = null;
@@ -73,7 +74,8 @@ VoxEngine.addEventListener(AppEvents.CallAlerting, async (e) => {
   async function sendEndOfCallReport() {
     if (reportSent || !callAnsweredAtMs || !userId) return;
     reportSent = true;
-    const durationSeconds = Math.max(0, Math.round((Date.now() - callAnsweredAtMs) / 1000));
+    const billableEndMs = aiEndedAtMs > 0 ? aiEndedAtMs : Date.now();
+    const durationSeconds = Math.max(0, Math.round((billableEndMs - callAnsweredAtMs) / 1000));
     try {
       await postWebhook(
         {
@@ -236,6 +238,13 @@ VoxEngine.addEventListener(AppEvents.CallAlerting, async (e) => {
       if (fnName === 'transfer_to_manager' && forwardingNumber) {
         isTransferring = true;
         endedReason = 'assistant-forwarded-call';
+        // Фиксируем окончание работы ИИ до соединения с живым менеджером,
+        // чтобы разговор с сотрудником компании НЕ тарифицировался и НЕ обрывался по 5-минутному лимиту ИИ
+        aiEndedAtMs = Date.now();
+        if (maxDurationTimer) {
+          clearTimeout(maxDurationTimer);
+          maxDurationTimer = null;
+        }
         if (realtimeClient) {
           try {
             realtimeClient.close();

@@ -22,10 +22,14 @@ export const BillingTab: React.FC<BillingTabProps> = ({ user }) => {
   const invoices = billing?.invoices || [];
   const currentOpenInvoice =
     billing?.currentInvoice || invoices.find((inv) => inv.status === 'open') || null;
-  const unpaidClosedInvoices = invoices.filter(
-    (inv) => inv.status === 'issued' || inv.status === 'overdue'
-  );
+  const unpaidClosedInvoices = invoices
+    .filter((inv) => (inv.status === 'issued' || inv.status === 'overdue') && inv.remainingDueByn >= 0.5)
+    .sort((a, b) => {
+      if (a.status !== b.status) return a.status === 'overdue' ? -1 : 1;
+      return a.periodYm.localeCompare(b.periodYm);
+    });
   const defaultTargetInvoice = unpaidClosedInvoices[0] || currentOpenInvoice;
+  const freeMinutesRemaining = billing?.freeMinutesRemaining ?? user.balanceMinutes ?? 0;
 
   const billableMinsThisMonth = currentOpenInvoice?.billableMinutes ?? 0;
   const unpaidDebtByn = billing
@@ -280,6 +284,11 @@ export const BillingTab: React.FC<BillingTabProps> = ({ user }) => {
               {billableMinsThisMonth.toFixed(1)}{' '}
               <span className="font-mono text-[13px] font-normal text-white/55">мин</span>
             </div>
+            {freeMinutesRemaining > 0 && (
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#6BFF91]/15 border border-[#6BFF91]/30 font-mono text-[10.5px] font-semibold text-[#6BFF91]">
+                Бонусный остаток: {freeMinutesRemaining.toFixed(1)} мин (0 BYN)
+              </div>
+            )}
             <p className="text-[11.5px] text-white/65">
               Посекундный расчёт (сбросы до 5 сек и гудки — 0 BYN)
             </p>
@@ -479,6 +488,17 @@ export const BillingTab: React.FC<BillingTabProps> = ({ user }) => {
                           <span className="font-mono text-[10.5px] font-semibold px-2.5 py-1 rounded-full bg-[#F5F5F5] text-black border border-black/[0.08]">
                             Текущий
                           </span>
+                        )}
+
+                        {inv.status !== 'paid' && inv.remainingDueByn >= 0.5 && (
+                          <button
+                            type="button"
+                            disabled={isProcessing}
+                            onClick={() => void handlePayInvoice(inv)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#D8E738] text-black hover:bg-[#CFDF2E] text-[11px] font-semibold cursor-pointer disabled:opacity-40"
+                          >
+                            <span>Оплатить</span>
+                          </button>
                         )}
 
                         {inv.totalAmountByn > 0 && (

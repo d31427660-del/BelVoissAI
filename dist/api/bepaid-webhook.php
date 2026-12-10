@@ -75,9 +75,10 @@ try {
 
     // Обработка неуспешных статусов (failed, declined, expired, canceled)
     if (in_array($status, ['failed', 'declined', 'expired', 'canceled'], true)) {
+        $externalUidDb = $externalUid !== '' ? $externalUid : null;
         if ($order['status'] === 'pending') {
             $pdo->prepare("UPDATE payment_orders SET status = 'failed', external_uid = ? WHERE id = ?")
-                ->execute([$externalUid !== '' ? $externalUid : null, $orderId]);
+                ->execute([$externalUidDb, $orderId]);
         }
         $pdo->commit();
         voxi_json(['received' => true, 'status' => 'order_marked_failed'], 200);
@@ -86,8 +87,9 @@ try {
     // Обработка возврата (refund / void)
     if ($status === 'refunded' || $txType === 'refund' || $txType === 'void') {
         $wasPaid = ($order['status'] === 'paid');
+        $externalUidDb = $externalUid !== '' ? $externalUid : null;
         $pdo->prepare("UPDATE payment_orders SET status = 'refunded', external_uid = ? WHERE id = ?")
-            ->execute([$externalUid !== '' ? $externalUid : null, $orderId]);
+            ->execute([$externalUidDb, $orderId]);
 
         $refundAmountByn = round(((int)$order['amount_kopecks']) / 100, 2);
         $refundMinutes = (float)$order['minutes'];
@@ -97,11 +99,13 @@ try {
 
         if ($wasPaid) {
             if ($refundInvoiceId !== '' && in_array($refundKind, ['invoice_payment', 'early_payment'], true)) {
+                // В MySQL присваивания в UPDATE SET вычисляются слева направо:
+                // сначала сбрасываем paid_at, пока status ещё равен 'paid', затем переводим status в 'issued'
                 $pdo->prepare(
                     "UPDATE monthly_invoices
                      SET paid_early_byn = GREATEST(0, paid_early_byn - ?),
-                         status = IF(status = 'paid', 'issued', status),
                          paid_at = IF(status = 'paid', NULL, paid_at),
+                         status = IF(status = 'paid', 'issued', status),
                          updated_at = NOW()
                      WHERE id = ?"
                 )->execute([$refundAmountByn, $refundInvoiceId]);
@@ -111,11 +115,12 @@ try {
                     'UPDATE users SET balance_minutes = GREATEST(0, balance_minutes - ?), updated_at = NOW() WHERE id = ?'
                 )->execute([$refundMinutes, $refundUserId]);
             }
+            $refundTxUid = $externalUid !== '' ? ('refund:' . mb_substr($externalUid, 0, 180)) : null;
             $pdo->prepare(
                 'INSERT INTO minute_transactions (id, user_id, type, minutes, amount_byn, payment_method, external_uid, description)
                  VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
             )->execute([
-                voxi_uuid(), $refundUserId, 'refund', -$refundMinutes, -$refundAmountByn, $paymentMethod, $externalUid,
+                voxi_uuid(), $refundUserId, 'refund', -$refundMinutes, -$refundAmountByn, $paymentMethod, $refundTxUid,
                 "Возврат платежа bePaid ({$refundAmountByn} BYN)",
             ]);
         }
@@ -149,9 +154,10 @@ try {
     $mismatch = $paidKopecks !== (int)$order['amount_kopecks']
         || $paidCurrency !== (string)$order['currency']
         || ($paidIsTest && !(bool)($VOXI_CONFIG['bepaid_test_mode'] ?? true));
+    $externalUidDb = $externalUid !== '' ? $externalUid : null;
     if ($mismatch) {
         $pdo->prepare("UPDATE payment_orders SET status = 'mismatch', external_uid = ? WHERE id = ?")
-            ->execute([$externalUid, $orderId]);
+            ->execute([$externalUidDb, $orderId]);
         $pdo->commit();
         error_log("[voxi][bepaid] order {$orderId} mismatch: paid={$paidKopecks} {$paidCurrency} expected={$order['amount_kopecks']} {$order['currency']}");
         http_response_code(200);
@@ -170,18 +176,31 @@ try {
         $inv = $stmtInv->fetch();
 
         if (is_array($inv)) {
-            if ($orderKind === 'early_payment') {
+            $invStatus = (string)($inv['status'] ?? 'open');
+            $newPaidEarly = round((float)($inv['paid_early_byn'] ?? 0) + $amountByn, 2);
+            $newRemaining = round((float)($inv['total_amount_byn'] ?? 0) - $newPaidEarly, 2);
+
+            if ($invStatus === 'open') {
+                // Текущий месяц остаётся open, чтобы последующие звонки учитывались в долге и лимите 100 BYN
                 $pdo->prepare(
                     'UPDATE monthly_invoices
-                     SET paid_early_byn = paid_early_byn + ?, updated_at = NOW()
+                     SET paid_early_byn = ?, updated_at = NOW()
                      WHERE id = ?'
-                )->execute([$amountByn, $invoiceId]);
-            } else {
+                )->execute([$newPaidEarly, $invoiceId]);
+            } elseif ($newRemaining <= 0.009) {
+                // Выставленный/просроченный счёт (включая поздний вебхук early_payment после 00:05) полностью погашен
                 $pdo->prepare(
                     "UPDATE monthly_invoices
-                     SET paid_early_byn = paid_early_byn + ?, status = 'paid', paid_at = NOW(), updated_at = NOW()
+                     SET paid_early_byn = ?, status = 'paid', paid_at = NOW(), updated_at = NOW()
                      WHERE id = ?"
-                )->execute([$amountByn, $invoiceId]);
+                )->execute([$newPaidEarly, $invoiceId]);
+            } else {
+                // Частичное погашение закрытого счёта
+                $pdo->prepare(
+                    'UPDATE monthly_invoices
+                     SET paid_early_byn = ?, updated_at = NOW()
+                     WHERE id = ?'
+                )->execute([$newPaidEarly, $invoiceId]);
             }
         }
 
@@ -194,7 +213,7 @@ try {
             'INSERT INTO minute_transactions (id, user_id, type, minutes, amount_byn, payment_method, external_uid, description)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
         )->execute([
-            voxi_uuid(), $userId, $orderKind, $minutes, $amountByn, $paymentMethod, $externalUid, $desc,
+            voxi_uuid(), $userId, $orderKind, $minutes, $amountByn, $paymentMethod, $externalUidDb, $desc,
         ]);
 
         voxi_sync_user_billing_status($pdo, $userId);
@@ -203,7 +222,7 @@ try {
             'INSERT INTO minute_transactions (id, user_id, type, minutes, amount_byn, payment_method, external_uid, description)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
         )->execute([
-            voxi_uuid(), $userId, 'topup', $minutes, $amountByn, $paymentMethod, $externalUid,
+            voxi_uuid(), $userId, 'topup', $minutes, $amountByn, $paymentMethod, $externalUidDb,
             "Пополнение через bePaid (+{$minutes} мин)",
         ]);
         $pdo->prepare('UPDATE users SET balance_minutes = balance_minutes + ?, updated_at = NOW() WHERE id = ?')
@@ -211,7 +230,7 @@ try {
     }
 
     $pdo->prepare("UPDATE payment_orders SET status = 'paid', paid_at = NOW(), external_uid = ? WHERE id = ?")
-        ->execute([$externalUid, $orderId]);
+        ->execute([$externalUidDb, $orderId]);
 
     $pdo->commit();
 

@@ -85,14 +85,15 @@ if ((string)$inv['status'] === 'paid') {
     voxi_json(['error' => 'Этот счёт уже полностью оплачен'], 400);
 }
 
+$minPay = defined('VOXI_MIN_PAYMENT_BYN') ? VOXI_MIN_PAYMENT_BYN : 0.50;
 $remaining = round(max(0.0, (float)$inv['total_amount_byn'] - (float)$inv['paid_early_byn']), 2);
-if ($remaining < 0.50) {
+if ($remaining < $minPay) {
     voxi_json(['error' => 'Сумма к оплате по текущему счёту меньше 0.50 BYN'], 400);
 }
 
 $targetInvoiceId = (string)$inv['id'];
 $orderKind = ((string)$inv['status'] === 'open') ? 'early_payment' : 'invoice_payment';
-$minutes = (float)$inv['billable_minutes'];
+$minutes = round($remaining / VOXI_FIXED_RATE_PER_MINUTE, 2);
 $amountByn = $remaining;
 $invNum = (string)$inv['invoice_number'];
 $periodYm = (string)$inv['period_ym'];

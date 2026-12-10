@@ -328,6 +328,17 @@ if ($msgType === 'assistant-request') {
     }
 
     $isSuspended = ((string)($uRow['billing_status'] ?? 'active')) === 'suspended';
+    if (!$isSuspended) {
+        $liveDebt = voxi_calculate_unpaid_debt($pdo, $userId);
+        if ($liveDebt >= VOXI_FIXED_CREDIT_LIMIT_BYN) {
+            $isSuspended = true;
+            try {
+                voxi_sync_user_billing_status($pdo, $userId);
+            } catch (Throwable) {
+                // non-fatal
+            }
+        }
+    }
 
     // Антиспам: не более 5 состоявшихся разговоров (>=15 сек) в час с одного номера
     $callerDigits = preg_replace('/\D+/', '', $callerNumber) ?? '';
@@ -712,7 +723,13 @@ try {
         ]);
 
         if (!$isFreeShortOrVoicemail && $usedMinutes > 0) {
-            voxi_record_postpaid_usage($pdo, $userId, $usedMinutes, $callId, $callerNumber, $durationSec);
+            $usageRes = voxi_record_postpaid_usage($pdo, $userId, $usedMinutes, $callId, $callerNumber, $durationSec);
+            $actualCostByn = round((float)($usageRes['billableCost'] ?? 0.0), 2);
+            if (abs($actualCostByn - $costByn) >= 0.005) {
+                $costByn = $actualCostByn;
+                $pdo->prepare('UPDATE call_logs SET cost_byn = ? WHERE id = ?')
+                    ->execute([$costByn, $callId]);
+            }
         }
     }
     $pdo->commit();

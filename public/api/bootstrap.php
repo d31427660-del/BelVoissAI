@@ -6,6 +6,7 @@ define('VOXI_FIXED_RATE_PER_MINUTE', 0.65);
 define('VOXI_SOFT_WARNING_LIMIT_BYN', 80.00);
 define('VOXI_FIXED_CREDIT_LIMIT_BYN', 100.00);
 define('VOXI_FIXED_SUBSCRIPTION_BYN', 0.00);
+define('VOXI_MIN_PAYMENT_BYN', 0.50);
 define('VOXI_MAX_CALL_DURATION_SEC', 300);
 ini_set('display_errors', '0');
 error_reporting(E_ALL);

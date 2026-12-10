@@ -35,7 +35,7 @@ function voxi_get_or_create_open_invoice(PDO $pdo, array $userRow, ?string $peri
     $invNum = 'СЧ-' . str_replace('-', '', $ym) . '-' . $shortId;
 
     $stmtIns = $pdo->prepare(
-        'INSERT INTO monthly_invoices (
+        'INSERT IGNORE INTO monthly_invoices (
            id, user_id, period_ym, invoice_number,
            billable_minutes, free_minutes_used, rate_per_minute,
            minutes_amount_byn, subscription_fee_byn, paid_early_byn, total_amount_byn, status
@@ -46,6 +46,39 @@ function voxi_get_or_create_open_invoice(PDO $pdo, array $userRow, ?string $peri
     $stmt->execute([$userId, $ym]);
     $created = $stmt->fetch();
     return is_array($created) ? $created : [];
+}
+
+/**
+ * Находит приоритетный неоплаченный счёт клиента, доступный к оплате через bePaid (>= 0.50 BYN):
+ * сначала просроченные (overdue), затем выставленные (issued), затем текущий открытый (open).
+ */
+function voxi_find_priority_payable_invoice(PDO $pdo, string $userId, ?string $fallbackInvoiceId = null): ?array
+{
+    $minPay = defined('VOXI_MIN_PAYMENT_BYN') ? VOXI_MIN_PAYMENT_BYN : 0.50;
+    $stmt = $pdo->prepare(
+        "SELECT * FROM monthly_invoices
+         WHERE user_id = ?
+           AND status IN ('overdue', 'issued', 'open')
+           AND ROUND(total_amount_byn - paid_early_byn, 2) >= (? + 0)
+         ORDER BY FIELD(status, 'overdue', 'issued', 'open'), period_ym ASC
+         LIMIT 1"
+    );
+    $stmt->execute([$userId, $minPay]);
+    $row = $stmt->fetch();
+    if (is_array($row)) {
+        return $row;
+    }
+
+    if ($fallbackInvoiceId !== null && $fallbackInvoiceId !== '') {
+        $stmtFb = $pdo->prepare('SELECT * FROM monthly_invoices WHERE id = ? AND user_id = ? LIMIT 1');
+        $stmtFb->execute([$fallbackInvoiceId, $userId]);
+        $fb = $stmtFb->fetch();
+        if (is_array($fb)) {
+            return $fb;
+        }
+    }
+
+    return null;
 }
 
 function voxi_calculate_unpaid_debt(PDO $pdo, string $userId): float
@@ -143,7 +176,49 @@ function voxi_record_postpaid_usage(
     $billableMinutes = round(max(0.0, $usedMinutes - $freeUsed), 2);
 
     $rate = VOXI_FIXED_RATE_PER_MINUTE;
+
+    // Сначала блокируем/создаём текущий счёт месяца и пересчитываем точную накопленную сумму,
+    // чтобы итоговая строка Акта (billable_minutes * 0.65 == total_amount_byn) всегда сходилась до копейки.
+    $invoice = voxi_get_or_create_open_invoice($pdo, $userRow);
+    $invoiceId = (string)($invoice['id'] ?? '');
     $billableCost = round($billableMinutes * $rate, 2);
+
+    if ($invoiceId !== '') {
+        $stmtInvLock = $pdo->prepare('SELECT * FROM monthly_invoices WHERE id = ? LIMIT 1 FOR UPDATE');
+        $stmtInvLock->execute([$invoiceId]);
+        $lockedInv = $stmtInvLock->fetch();
+        if (is_array($lockedInv)) {
+            $invoice = $lockedInv;
+        }
+
+        $prevFreeUsed = (float)($invoice['free_minutes_used'] ?? 0);
+        $prevBillableMins = (float)($invoice['billable_minutes'] ?? 0);
+        $prevMinutesAmount = round((float)($invoice['minutes_amount_byn'] ?? 0), 2);
+
+        $newFreeUsed = round($prevFreeUsed + $freeUsed, 2);
+        $newBillableMins = round($prevBillableMins + $billableMinutes, 2);
+        $newMinutesAmount = round($newBillableMins * $rate, 2);
+        $billableCost = round(max(0.0, $newMinutesAmount - $prevMinutesAmount), 2);
+        $newTotalAmount = $newMinutesAmount;
+
+        // Если текущий счёт ошибочно имел статус paid (например, до фикса админки), возвращаем его в open при новом звонке
+        $nextInvStatus = ((string)($invoice['status'] ?? 'open') === 'paid') ? 'open' : (string)($invoice['status'] ?? 'open');
+        $resetPaidAt = ((string)($invoice['status'] ?? 'open') === 'paid');
+
+        $pdo->prepare(
+            'UPDATE monthly_invoices
+             SET free_minutes_used = ?,
+                 billable_minutes = ?,
+                 rate_per_minute = ?,
+                 subscription_fee_byn = 0.00,
+                 minutes_amount_byn = ?,
+                 total_amount_byn = ?,
+                 status = ?,
+                 paid_at = ' . ($resetPaidAt ? 'NULL' : 'paid_at') . ',
+                 updated_at = NOW()
+             WHERE id = ?'
+        )->execute([$newFreeUsed, $newBillableMins, $rate, $newMinutesAmount, $newTotalAmount, $nextInvStatus, $invoiceId]);
+    }
 
     $pdo->prepare(
         'UPDATE users
@@ -157,27 +232,6 @@ function voxi_record_postpaid_usage(
              updated_at = NOW()
          WHERE id = ?'
     )->execute([$freeUsed, $rate, VOXI_FIXED_CREDIT_LIMIT_BYN, $usedMinutes, $billableCost, $userId]);
-
-    $invoice = voxi_get_or_create_open_invoice($pdo, $userRow);
-    $invoiceId = (string)($invoice['id'] ?? '');
-    if ($invoiceId !== '') {
-        $newFreeUsed = round((float)($invoice['free_minutes_used'] ?? 0) + $freeUsed, 2);
-        $newBillableMins = round((float)($invoice['billable_minutes'] ?? 0) + $billableMinutes, 2);
-        $newMinutesAmount = round((float)($invoice['minutes_amount_byn'] ?? 0) + $billableCost, 2);
-        $newTotalAmount = $newMinutesAmount;
-
-        $pdo->prepare(
-            'UPDATE monthly_invoices
-             SET free_minutes_used = ?,
-                 billable_minutes = ?,
-                 rate_per_minute = ?,
-                 subscription_fee_byn = 0.00,
-                 minutes_amount_byn = ?,
-                 total_amount_byn = ?,
-                 updated_at = NOW()
-             WHERE id = ?'
-        )->execute([$newFreeUsed, $newBillableMins, $rate, $newMinutesAmount, $newTotalAmount, $invoiceId]);
-    }
 
     $desc = "Обработка звонка {$callerNumber} ({$durationSec} сек, {$billableCost} BYN в счёт месяца)";
     $pdo->prepare(
@@ -211,8 +265,10 @@ function voxi_record_postpaid_usage(
         $stmtSaved->execute([$userId]);
         $savedCallsCount = max(1, (int)$stmtSaved->fetchColumn());
 
-        $payUrl = $invoiceId !== ''
-            ? voxi_build_one_click_pay_url($invoiceId, $userId)
+        $priorityInv = voxi_find_priority_payable_invoice($pdo, $userId, $invoiceId);
+        $payTargetInvId = is_array($priorityInv) && !empty($priorityInv['id']) ? (string)$priorityInv['id'] : $invoiceId;
+        $payUrl = $payTargetInvId !== ''
+            ? voxi_build_one_click_pay_url($payTargetInvId, $userId)
             : (voxi_public_site_base_url() . '/dashboard');
 
         $limitInt = (int)round($creditLimit);
@@ -247,8 +303,10 @@ function voxi_record_postpaid_usage(
         $stmtSaved->execute([$userId]);
         $savedCallsCount = max(1, (int)$stmtSaved->fetchColumn());
 
-        $payUrl = $invoiceId !== ''
-            ? voxi_build_one_click_pay_url($invoiceId, $userId)
+        $priorityInv = voxi_find_priority_payable_invoice($pdo, $userId, $invoiceId);
+        $payTargetInvId = is_array($priorityInv) && !empty($priorityInv['id']) ? (string)$priorityInv['id'] : $invoiceId;
+        $payUrl = $payTargetInvId !== ''
+            ? voxi_build_one_click_pay_url($payTargetInvId, $userId)
             : (voxi_public_site_base_url() . '/dashboard');
 
         $limitInt = (int)round($creditLimit);
@@ -291,7 +349,9 @@ function voxi_record_postpaid_usage(
 }
 
 /**
- * Восстанавливает статус клиента после оплаты счёта, если нет просроченных счетов и долг < 100 BYN.
+ * Синхронизирует статус клиента в обе стороны:
+ * - восстанавливает 'active' и включает бота, если нет просроченных счетов и долг < 100 BYN;
+ * - переводит в 'suspended' и ставит бота на паузу, если есть просрочка или долг >= 100 BYN (например, после возврата платежа).
  */
 function voxi_sync_user_billing_status(PDO $pdo, string $userId): void
 {
@@ -316,17 +376,26 @@ function voxi_sync_user_billing_status(PDO $pdo, string $userId): void
             $pdo->prepare('UPDATE assistants SET is_active = 1, updated_at = NOW() WHERE user_id = ?')
                 ->execute([$userId]);
         }
+    } else {
+        $pdo->prepare("UPDATE users SET billing_status = 'suspended', updated_at = NOW() WHERE id = ?")
+            ->execute([$userId]);
+        $pdo->prepare('UPDATE assistants SET is_active = 0, updated_at = NOW() WHERE user_id = ?')
+            ->execute([$userId]);
     }
 }
 
 /**
  * Закрытие прошлых открытых месяцев 1-го числа (выставление счетов со сроком оплаты 7 дней + SMS со ссылкой оплаты)
  * и перевод просроченных (> 7 дней) счетов в статус overdue с паузой бота.
+ * Вариант А: остаток 0.01..0.49 BYN (< порога эквайринга 0.50 BYN) автоматически переносится в счёт следующего месяца без блокировки.
  */
 function voxi_close_month_and_check_overdue(PDO $pdo, ?string $forcePeriodYm = null): array
 {
     $currentYm = date('Y-m');
+    $minPay = defined('VOXI_MIN_PAYMENT_BYN') ? VOXI_MIN_PAYMENT_BYN : 0.50;
+    $rate = VOXI_FIXED_RATE_PER_MINUTE;
     $closedCount = 0;
+    $carriedOverCount = 0;
     $overdueSuspendedCount = 0;
 
     if ($forcePeriodYm !== null && preg_match('/^\d{4}-\d{2}$/', $forcePeriodYm)) {
@@ -339,13 +408,66 @@ function voxi_close_month_and_check_overdue(PDO $pdo, ?string $forcePeriodYm = n
 
     $openInvoices = $stmtOpen->fetchAll();
     foreach ($openInvoices as $inv) {
-        $remainingDue = round((float)$inv['total_amount_byn'] - (float)$inv['paid_early_byn'], 2);
+        $totalAmount = round((float)$inv['total_amount_byn'], 2);
+        $paidEarly = round((float)$inv['paid_early_byn'], 2);
+        $remainingDue = round(max(0.0, $totalAmount - $paidEarly), 2);
+        $uid = (string)$inv['user_id'];
+
         if ($remainingDue <= 0.009) {
             $pdo->prepare(
                 "UPDATE monthly_invoices
-                 SET status = 'paid', issued_at = COALESCE(issued_at, NOW()), paid_at = NOW(), updated_at = NOW()
+                 SET status = 'paid', issued_at = COALESCE(issued_at, NOW()), paid_at = COALESCE(paid_at, NOW()), updated_at = NOW()
                  WHERE id = ?"
             )->execute([$inv['id']]);
+        } elseif ($remainingDue < $minPay) {
+            // Перенос микро-остатка (< 0.50 BYN) в открытый счёт следующего месяца без блокировки линии
+            $targetYm = ((string)$inv['period_ym'] === $currentYm)
+                ? date('Y-m', strtotime($currentYm . '-01 +1 month'))
+                : $currentYm;
+            $carryMinutes = round($remainingDue / $rate, 2);
+            $oldBillableMins = round((float)$inv['billable_minutes'], 2);
+            $settledMinutes = round(max(0.0, $oldBillableMins - $carryMinutes), 2);
+            $settledAmount = round($paidEarly, 2);
+
+            $nextInv = voxi_get_or_create_open_invoice($pdo, ['id' => $uid], $targetYm);
+            if (!empty($nextInv['id'])) {
+                $nextBillableMins = round((float)($nextInv['billable_minutes'] ?? 0) + $carryMinutes, 2);
+                $nextMinutesAmount = round($nextBillableMins * $rate, 2);
+
+                $pdo->prepare(
+                    'UPDATE monthly_invoices
+                     SET billable_minutes = ?,
+                         minutes_amount_byn = ?,
+                         total_amount_byn = ?,
+                         updated_at = NOW()
+                     WHERE id = ?'
+                )->execute([$nextBillableMins, $nextMinutesAmount, $nextMinutesAmount, $nextInv['id']]);
+
+                $pdo->prepare(
+                    "UPDATE monthly_invoices
+                     SET billable_minutes = ?,
+                         minutes_amount_byn = ?,
+                         total_amount_byn = ?,
+                         paid_early_byn = ?,
+                         status = 'paid',
+                         issued_at = COALESCE(issued_at, NOW()),
+                         paid_at = COALESCE(paid_at, NOW()),
+                         updated_at = NOW()
+                     WHERE id = ?"
+                )->execute([$settledMinutes, $settledAmount, $settledAmount, $settledAmount, $inv['id']]);
+
+                $pdo->prepare(
+                    'INSERT INTO minute_transactions (id, user_id, type, minutes, amount_byn, payment_method, description)
+                     VALUES (?, ?, ?, 0.00, 0.00, ?, ?)'
+                )->execute([
+                    voxi_uuid(),
+                    $uid,
+                    'carryover',
+                    'postpaid_carryover',
+                    "Перенос микро-остатка {$remainingDue} BYN ({$carryMinutes} мин) из {$inv['period_ym']} в счёт {$targetYm}",
+                ]);
+                $carriedOverCount++;
+            }
         } else {
             $pdo->prepare(
                 "UPDATE monthly_invoices
@@ -354,7 +476,6 @@ function voxi_close_month_and_check_overdue(PDO $pdo, ?string $forcePeriodYm = n
             )->execute([$inv['id']]);
 
             // Отправляем руководителю SMS со счётом за закрытый месяц и ссылкой оплаты в 1 клик
-            $uid = (string)$inv['user_id'];
             $stmtU = $pdo->prepare('SELECT * FROM users WHERE id = ? LIMIT 1');
             $stmtU->execute([$uid]);
             $uRow = $stmtU->fetch();
@@ -374,11 +495,23 @@ function voxi_close_month_and_check_overdue(PDO $pdo, ?string $forcePeriodYm = n
         $closedCount++;
     }
 
-    // Проверяем просроченные счета (> 7 дней после выставления)
-    $stmtOver = $pdo->query(
-        "SELECT id, user_id FROM monthly_invoices WHERE status = 'issued' AND due_date IS NOT NULL AND due_date < NOW()"
+    // Автоматически закрываем в paid выставленные счета, которые уже полностью погашены (например, поздним вебхуком ЕРИП)
+    $pdo->exec(
+        "UPDATE monthly_invoices
+         SET status = 'paid', paid_at = COALESCE(paid_at, NOW()), updated_at = NOW()
+         WHERE status = 'issued' AND (total_amount_byn - paid_early_byn) <= 0.009"
     );
-    $overdueRows = $stmtOver ? $stmtOver->fetchAll() : [];
+
+    // Проверяем просроченные счета (> 7 дней после выставления и с реальным остатком >= 0.50 BYN)
+    $stmtOver = $pdo->prepare(
+        "SELECT id, user_id FROM monthly_invoices
+         WHERE status = 'issued'
+           AND due_date IS NOT NULL
+           AND due_date < NOW()
+           AND ROUND(total_amount_byn - paid_early_byn, 2) >= (? + 0)"
+    );
+    $stmtOver->execute([$minPay]);
+    $overdueRows = $stmtOver->fetchAll();
     foreach ($overdueRows as $ov) {
         $pdo->prepare("UPDATE monthly_invoices SET status = 'overdue', updated_at = NOW() WHERE id = ?")
             ->execute([$ov['id']]);
@@ -391,6 +524,7 @@ function voxi_close_month_and_check_overdue(PDO $pdo, ?string $forcePeriodYm = n
 
     return [
         'closedCount' => $closedCount,
+        'carriedOverCount' => $carriedOverCount,
         'overdueSuspendedCount' => $overdueSuspendedCount,
     ];
 }

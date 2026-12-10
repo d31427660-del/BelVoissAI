@@ -357,9 +357,11 @@ export function App() {
         confetti({ particleCount: 70, spread: 80, origin: { y: 0.6 } });
       }).catch(() => {});
     } else if (paymentStatus === 'cancelled') {
-      setPaymentToast('Оплата отменена. Вы можете повторить попытку в любой момент в разделе «Тариф и оплата».');
+      setPaymentToast('Оплата отменена. Вы можете повторить попытку в любой момент в разделе «Счёт и оплата».');
     } else if (paymentStatus === 'declined' || paymentStatus === 'failed') {
       setPaymentToast('Платёж отклонён банком. Вы можете повторить попытку в кабинете.');
+    } else if (paymentStatus === 'unconfigured') {
+      setPaymentToast('Платёжный шлюз bePaid временно недоступен. Пожалуйста, свяжитесь с поддержкой Voxi.by в Telegram.');
     }
 
     const cleanUrl = window.location.pathname;

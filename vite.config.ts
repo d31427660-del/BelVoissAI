@@ -120,8 +120,8 @@ function voxiTtsDevPlugin(env: Record<string, string>) {
         id: 'dev-user-1',
         email: 'director@company.by',
         companyName: 'СТО «Авторитет Минск»',
-        balanceMinutes: 15,
-        ratePerMinute: 0.45,
+        balanceMinutes: 0,
+        ratePerMinute: 0.65,
         spentMinutes: 0,
         billing: {
           mode: 'postpaid',
@@ -129,15 +129,15 @@ function voxiTtsDevPlugin(env: Record<string, string>) {
           monthlySubscriptionByn: 0,
           creditLimitByn: 100,
           billingStatus: 'active',
-          freeMinutesRemaining: 15,
-          currentPeriodYm: '2026-11',
+          freeMinutesRemaining: 0,
+          currentPeriodYm: '2026-12',
           currentInvoice: {
-            id: 'inv-dev-202611',
-            periodYm: '2026-11',
-            invoiceNumber: 'СЧ-202611-001',
+            id: 'inv-dev-202612',
+            periodYm: '2026-12',
+            invoiceNumber: 'СЧ-202612-001',
             billableMinutes: 0,
             freeMinutesUsed: 0,
-            ratePerMinute: 0.45,
+            ratePerMinute: 0.65,
             minutesAmountByn: 0,
             subscriptionFeeByn: 0,
             paidEarlyByn: 0,
@@ -152,12 +152,12 @@ function voxiTtsDevPlugin(env: Record<string, string>) {
           overdueInvoicesCount: 0,
           invoices: [
             {
-              id: 'inv-dev-202611',
-              periodYm: '2026-11',
-              invoiceNumber: 'СЧ-202611-001',
+              id: 'inv-dev-202612',
+              periodYm: '2026-12',
+              invoiceNumber: 'СЧ-202612-001',
               billableMinutes: 0,
               freeMinutesUsed: 0,
-              ratePerMinute: 0.45,
+              ratePerMinute: 0.65,
               minutesAmountByn: 0,
               subscriptionFeeByn: 0,
               paidEarlyByn: 0,
@@ -273,11 +273,10 @@ function voxiTtsDevPlugin(env: Record<string, string>) {
                 },
                 ...devCallLogs,
               ];
-              const rate = devUser.ratePerMinute > 0 ? devUser.ratePerMinute : 0.45;
+              const rate = devUser.ratePerMinute > 0 ? devUser.ratePerMinute : 0.65;
               const freeRemaining = Math.max(0, Number(devUser.balanceMinutes || 0));
               const freeUsed = Number(Math.min(freeRemaining, usedMinutes).toFixed(2));
               const billableMinutes = Number(Math.max(0, usedMinutes - freeUsed).toFixed(2));
-              const billableCost = Number((billableMinutes * rate).toFixed(2));
 
               devUser.balanceMinutes = Number(Math.max(0, freeRemaining - freeUsed).toFixed(2));
               devUser.spentMinutes = Number(((devUser.spentMinutes || 0) + usedMinutes).toFixed(2));
@@ -286,32 +285,32 @@ function voxiTtsDevPlugin(env: Record<string, string>) {
               const inv = devUser.billing.currentInvoice;
               inv.freeMinutesUsed = Number((inv.freeMinutesUsed + freeUsed).toFixed(2));
               inv.billableMinutes = Number((inv.billableMinutes + billableMinutes).toFixed(2));
-              inv.minutesAmountByn = Number((inv.minutesAmountByn + billableCost).toFixed(2));
+              inv.minutesAmountByn = Number((inv.billableMinutes * rate).toFixed(2));
               inv.totalAmountByn = Number((inv.minutesAmountByn + inv.subscriptionFeeByn).toFixed(2));
               inv.remainingDueByn = Number(Math.max(0, inv.totalAmountByn - inv.paidEarlyByn).toFixed(2));
               devUser.billing.unpaidDebtByn = inv.remainingDueByn;
               devUser.billing.invoices = [inv];
 
-              if (devUser.billing.unpaidDebtByn > (devUser.billing.creditLimitByn || 100)) {
+              if (devUser.billing.unpaidDebtByn >= (devUser.billing.creditLimitByn || 100)) {
                 devUser.billing.billingStatus = 'suspended';
                 if (devAgent) devAgent.isActive = false;
               }
             };
 
             if (devSim === 'reset') {
-              devUser.balanceMinutes = 15;
+              devUser.balanceMinutes = 0;
               devUser.spentMinutes = 0;
-              devUser.billing.freeMinutesRemaining = 15;
+              devUser.billing.freeMinutesRemaining = 0;
               devUser.billing.billingStatus = 'active';
               devUser.billing.numberRentalMode = 'own_sip';
               devUser.billing.monthlySubscriptionByn = 0;
               devUser.billing.currentInvoice = {
-                id: 'inv-dev-202611',
-                periodYm: '2026-11',
-                invoiceNumber: 'СЧ-202611-001',
+                id: 'inv-dev-202612',
+                periodYm: '2026-12',
+                invoiceNumber: 'СЧ-202612-001',
                 billableMinutes: 0,
                 freeMinutesUsed: 0,
-                ratePerMinute: 0.45,
+                ratePerMinute: 0.65,
                 minutesAmountByn: 0,
                 subscriptionFeeByn: 0,
                 paidEarlyByn: 0,
@@ -376,7 +375,7 @@ function voxiTtsDevPlugin(env: Record<string, string>) {
 
         if (action === 'update_number_rental_mode') {
           const mode = body.numberRentalMode === 'own_sip' ? 'own_sip' : 'rental';
-          const subFee = mode === 'own_sip' ? 0 : 15;
+          const subFee = 0;
           devUser.billing.numberRentalMode = mode;
           devUser.billing.monthlySubscriptionByn = subFee;
           devUser.billing.currentInvoice.subscriptionFeeByn = subFee;
@@ -421,14 +420,13 @@ function voxiTtsDevPlugin(env: Record<string, string>) {
               const callId = String(log.id || '');
               const isVoicemail = log.status === 'voicemail_detected';
               const isTestCall = Boolean(log.isTest) || callId.startsWith('test-') || callId.startsWith('call-sim-');
-              const rate = devUser.ratePerMinute > 0 ? devUser.ratePerMinute : 0.45;
-              const usedMinutes = isTestCall || isVoicemail ? 0 : Math.max(0.25, Number((durationSec / 60).toFixed(2)));
+              const rate = devUser.ratePerMinute > 0 ? devUser.ratePerMinute : 0.65;
+              const usedMinutes = isTestCall || isVoicemail || durationSec <= 5 ? 0 : Number((durationSec / 60).toFixed(2));
 
               if (usedMinutes > 0) {
                 const freeRemaining = Math.max(0, Number(devUser.balanceMinutes || 0));
                 const freeUsed = Number(Math.min(freeRemaining, usedMinutes).toFixed(2));
                 const billableMinutes = Number(Math.max(0, usedMinutes - freeUsed).toFixed(2));
-                const billableCost = Number((billableMinutes * rate).toFixed(2));
 
                 devUser.balanceMinutes = Number(Math.max(0, freeRemaining - freeUsed).toFixed(2));
                 devUser.spentMinutes = Number(((devUser.spentMinutes || 0) + usedMinutes).toFixed(2));
@@ -437,13 +435,13 @@ function voxiTtsDevPlugin(env: Record<string, string>) {
                 const inv = devUser.billing.currentInvoice;
                 inv.freeMinutesUsed = Number((inv.freeMinutesUsed + freeUsed).toFixed(2));
                 inv.billableMinutes = Number((inv.billableMinutes + billableMinutes).toFixed(2));
-                inv.minutesAmountByn = Number((inv.minutesAmountByn + billableCost).toFixed(2));
+                inv.minutesAmountByn = Number((inv.billableMinutes * rate).toFixed(2));
                 inv.totalAmountByn = Number((inv.minutesAmountByn + inv.subscriptionFeeByn).toFixed(2));
                 inv.remainingDueByn = Number(Math.max(0, inv.totalAmountByn - inv.paidEarlyByn).toFixed(2));
                 devUser.billing.unpaidDebtByn = inv.remainingDueByn;
                 devUser.billing.invoices = [inv];
 
-                if (devUser.billing.unpaidDebtByn > (devUser.billing.creditLimitByn || 100)) {
+                if (devUser.billing.unpaidDebtByn >= (devUser.billing.creditLimitByn || 100)) {
                   devUser.billing.billingStatus = 'suspended';
                   if (devAgent) devAgent.isActive = false;
                 }
