@@ -2,10 +2,11 @@ import React, { useState, useEffect, Suspense, lazy } from 'react';
 import { SolarProvider } from '@solar-icons/react';
 import { Navbar } from './components/Navbar';
 import { ScrollProgressBar } from './components/landing/ScrollProgressBar';
-import { Hero, HeroShowcaseCards } from './components/landing/Hero';
+import { Hero } from './components/landing/Hero';
 import { CallJourneyScroll } from './components/landing/CallJourneyScroll';
 import { NicheScenarios } from './components/landing/NicheScenarios';
 import { TelephonyIntegrations } from './components/landing/TelephonyIntegrations';
+import { TurnkeyLaunchSection } from './components/landing/TurnkeyLaunchSection';
 import { ValueAndPricing } from './components/landing/ValueAndPricing';
 import { FaqAndPilotCta } from './components/landing/FaqAndPilotCta';
 import { NicheLandingPage } from './components/landing/NicheLandingPage';
@@ -643,7 +644,12 @@ export function App() {
               onNavigateRoute={navigateToRoute}
             />
 
-            <HeroShowcaseCards />
+            <TurnkeyLaunchSection
+              onOpenAuth={() => {
+                if (user) setCurrentView('dashboard');
+                else openAuthModal('signup', null);
+              }}
+            />
 
             <ValueAndPricing
               onOpenAuth={() => {

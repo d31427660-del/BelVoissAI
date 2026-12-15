@@ -25,7 +25,7 @@ const ISLAND_STATES: IslandState[] = [
     id: 'idle',
     badge: '24/7 онлайн',
     title: 'Voxi готов к звонкам',
-    detail: 'Отклик 0.5 сек • МТС / А1',
+    detail: 'Отклик ~1 сек • МТС / А1',
     accent: 'bg-emerald-400',
     icon: <SoundwaveCircleIcon size={16} className="text-emerald-400" />,
   },

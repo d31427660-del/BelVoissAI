@@ -95,7 +95,7 @@ export const TelephonyIntegrations: React.FC = () => {
               <span className="font-sans text-[12px] sm:text-[13px] font-medium tracking-normal leading-[1.35] text-[#6e6e73] pb-2 sm:pb-3 order-2 sm:order-1">
                 Карточка клиента за секунду
                 <br />
-                + SMS / Viber визитка
+                в личный чат или группу
               </span>
               <span className="order-1 sm:order-2">Telegram</span>
             </div>

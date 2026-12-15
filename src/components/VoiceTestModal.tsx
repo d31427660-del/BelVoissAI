@@ -22,7 +22,7 @@ import {
   createCallLogFromDialogue,
 } from '../lib/botDialogueEngine';
 import { playRingingTone, playHangupSound } from '../lib/telephonyAudio';
-import { GooThinking, SiriOrb, StreamingReply, VoiceInputButton } from '@/components/motion';
+import { GooThinking, SiriOrb, StreamingReply } from '@/components/motion';
 
 interface VoiceTestModalProps {
   isOpen: boolean;
@@ -585,29 +585,47 @@ export const VoiceTestModal: React.FC<VoiceTestModalProps> = ({
       aria-modal="true"
       aria-labelledby={titleId}
       {...(callState !== 'connected' && callState !== 'dialing' ? ({ closedby: 'any' } as any) : {})}
-      className="m-auto w-[calc(100%-1.5rem)] max-w-lg rounded-[24px] bg-white border border-black/[0.12] text-black shadow-2xl p-0 overflow-hidden backdrop:bg-black/60 backdrop:backdrop-blur-sm"
+      className="m-auto w-[calc(100%-1.25rem)] max-w-[430px] rounded-[32px] bg-[#141416] border border-white/[0.12] text-white shadow-[0_36px_100px_-20px_rgba(0,0,0,0.75)] p-0 overflow-hidden backdrop:bg-black/75 backdrop:backdrop-blur-md"
     >
-      <div className="flex flex-col max-h-[90vh]">
-        {/* Top Bar (Editorial Obsidian Header matching Voxi.by) */}
-        <div className="px-5 py-3.5 bg-[#0A0A0A] text-white border-b border-white/10 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0 flex-wrap">
+      <div className="relative flex flex-col max-h-[90dvh] bg-[radial-gradient(ellipse_at_top,rgba(107,255,145,0.09),transparent_55%)]">
+        {/* Minimal iOS-like Top Bar */}
+        <div className="px-5 pt-4 pb-3 flex items-center justify-between gap-2 border-b border-white/[0.08]">
+          <div className="flex items-center gap-2 min-w-0">
             <span
               className={`w-2 h-2 rounded-full shrink-0 ${
-                callState === 'connected' ? 'bg-[#6BFF91] animate-pulse' : 'bg-[#D8E738]'
+                callState === 'connected'
+                  ? 'bg-[#6BFF91] animate-pulse'
+                  : callState === 'dialing'
+                  ? 'bg-[#D8E738] animate-ping'
+                  : 'bg-white/35'
               }`}
             />
-            <h2 id={titleId} className="font-display text-[13px] font-bold tracking-[-0.01em] text-white">Тест голоса Voxi.by</h2>
-            <span className="px-2.5 py-0.5 rounded-full bg-white/10 border border-white/15 font-mono text-[10px] text-[#6BFF91]">
-              Веб-демо в браузере
-            </span>
+            <h2 id={titleId} className="font-display text-[13.5px] font-semibold tracking-[-0.01em] text-white truncate">
+              Демо-звонок · Voxi.by
+            </h2>
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            {callState === 'connected' && (
-              <span className="font-mono font-semibold text-black bg-[#6BFF91] px-2.5 py-0.5 rounded-full text-[11px] tabular-nums">
-                {formatTime(callDuration)}
-              </span>
-            )}
+            <div className="inline-flex items-center p-0.5 rounded-full bg-white/[0.08] border border-white/[0.08] text-[11px]">
+              {[
+                { id: 'anna' as const, label: 'Анна' },
+                { id: 'maxim' as const, label: 'Максим' },
+              ].map((v) => (
+                <button
+                  key={v.id}
+                  type="button"
+                  onClick={() => handleSelectVoice(v.id)}
+                  className={`px-2.5 py-1 rounded-full transition-colors cursor-pointer ${
+                    selectedVoice === v.id
+                      ? 'bg-white text-black font-semibold'
+                      : 'text-white/65 hover:text-white font-medium'
+                  }`}
+                >
+                  {v.label}
+                </button>
+              ))}
+            </div>
+
             <button
               type="button"
               onClick={() => {
@@ -617,40 +635,16 @@ export const VoiceTestModal: React.FC<VoiceTestModalProps> = ({
                 dialogRef.current?.close();
               }}
               aria-label="Закрыть окно тестирования"
-              className="w-8 h-8 rounded-full bg-white/10 hover:bg-white hover:text-black text-white flex items-center justify-center transition-colors cursor-pointer"
+              className="w-8 h-8 rounded-full bg-white/[0.08] hover:bg-white/[0.18] text-white/80 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
             >
-              <Close size={17} />
+              <Close size={16} />
             </button>
           </div>
         </div>
 
-        {/* Category & Voice Selector */}
-        <div className="px-5 py-3 bg-[#F5F5F5] border-b border-black/[0.08] space-y-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <span className="font-mono text-[10.5px] uppercase tracking-[0.08em] text-[#525252]">Сфера бизнеса</span>
-            <div className="inline-flex items-center p-0.5 rounded-full bg-white border border-black/[0.1] text-[11px]">
-              {[
-                { id: 'anna' as const, short: 'Анна', label: 'Анна (женский)' },
-                { id: 'maxim' as const, short: 'Максим', label: 'Максим (мужской)' },
-              ].map((v) => (
-                <button
-                  key={v.id}
-                  type="button"
-                  onClick={() => handleSelectVoice(v.id)}
-                  className={`px-2.5 py-1 rounded-full transition-colors cursor-pointer whitespace-nowrap ${
-                    selectedVoice === v.id
-                      ? 'bg-black text-white font-semibold'
-                      : 'text-[#525252] hover:text-black font-medium'
-                  }`}
-                >
-                  <span className="sm:hidden">{v.short}</span>
-                  <span className="hidden sm:inline">{v.label}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="flex flex-wrap gap-1.5">
+        {/* Compact Single-Row Niche Switcher */}
+        <div className="px-4 py-2.5 border-b border-white/[0.07] bg-white/[0.02]">
+          <div className="flex items-center gap-1.5 overflow-x-auto voxi-no-scrollbar">
             {CATEGORY_TABS.map((cat) => {
               const active = selectedNiche === cat.id;
               return (
@@ -658,159 +652,106 @@ export const VoiceTestModal: React.FC<VoiceTestModalProps> = ({
                   key={cat.id}
                   type="button"
                   onClick={() => handleSelectCategory(cat.id)}
-                  className={`flex-1 min-w-[84px] px-2.5 py-1.5 rounded-full text-[11.5px] font-semibold transition-colors flex items-center justify-center whitespace-nowrap cursor-pointer border ${
+                  className={`shrink-0 px-3 py-1.5 rounded-full text-[11.5px] font-medium transition-colors whitespace-nowrap cursor-pointer border ${
                     active
-                      ? 'bg-black text-white border-black'
-                      : 'bg-white text-black border-black/[0.1] hover:border-black'
+                      ? 'bg-white text-black border-white font-semibold'
+                      : 'bg-white/[0.05] text-white/70 border-white/[0.08] hover:bg-white/[0.1] hover:text-white'
                   }`}
                 >
-                  <span>{cat.shortLabel}</span>
+                  {cat.shortLabel}
                 </button>
               );
             })}
           </div>
         </div>
 
-        {/* Main Light Stage */}
-        <div className="p-5 sm:p-6 flex-1 overflow-y-auto voxi-scroll bg-white space-y-4">
+        {/* Main Phone Call Stage */}
+        <div className="px-5 py-5 flex-1 overflow-y-auto voxi-scroll space-y-4">
           {callState === 'ready' ? (
-            <div className="py-3 space-y-5 text-center max-w-md mx-auto">
-              <div className="w-16 h-16 rounded-[20px] bg-[#0A0A0A] text-[#6BFF91] mx-auto flex items-center justify-center">
-                <Phone size={28} />
-              </div>
-
-              <div className="space-y-1.5">
-                <h3 className="font-display text-xl font-bold tracking-[-0.025em] text-black">
-                  {currentTemplate.companyName}
-                </h3>
-                <p className="text-xs text-[#525252] font-mono">
-                  {[currentTemplate.phone, currentTemplate.city ? `г. ${currentTemplate.city}` : '']
-                    .filter(Boolean)
-                    .join(' • ')}
-                </p>
-              </div>
-
-              {/* Live Category Context Preview Card */}
-              <div className="p-4 rounded-[18px] bg-[#F5F5F5] border border-black/[0.08] text-left space-y-1.5 text-xs">
-                {currentTemplate.address && (
-                  <div className="flex items-start gap-2 text-black font-medium">
-                    <MapPin size={15} className="text-black shrink-0 mt-0.5" />
-                    <span>{currentTemplate.address}</span>
+            <div className="py-5 space-y-6 text-center">
+              <div className="space-y-3">
+                <div className="w-20 h-20 rounded-full bg-white/[0.07] border border-white/[0.12] mx-auto flex items-center justify-center shadow-[0_0_40px_-8px_rgba(107,255,145,0.35)]">
+                  <Phone size={30} className="text-[#6BFF91]" />
+                </div>
+                <div className="space-y-1">
+                  <div className="font-mono text-[10.5px] uppercase tracking-[0.12em] text-white/45">
+                    ГОЛОСОВОЙ АДМИНИСТРАТОР · {voiceDisplayName.toUpperCase()}
                   </div>
-                )}
-                <div className={`text-[11.5px] text-[#525252] ${currentTemplate.address ? 'pl-5' : ''}`}>
-                  График: {currentTemplate.workingHours} • Голос: <strong className="text-black">{voiceDisplayName}</strong>
+                  <h3 className="font-display text-[22px] font-bold tracking-[-0.03em] text-white">
+                    {currentTemplate.companyName}
+                  </h3>
+                  <p className="text-[12.5px] text-white/55">
+                    {currentTemplate.city ? `г. ${currentTemplate.city}` : 'Беларусь'} · {currentTemplate.workingHours}
+                  </p>
                 </div>
               </div>
 
-              <div className="space-y-2.5">
+              {currentTemplate.address && (
+                <div className="mx-auto max-w-xs px-3.5 py-2.5 rounded-2xl bg-white/[0.05] border border-white/[0.08] text-[12px] text-white/75 flex items-center justify-center gap-2">
+                  <MapPin size={14} className="text-[#6BFF91] shrink-0" />
+                  <span className="truncate">{currentTemplate.address}</span>
+                </div>
+              )}
+
+              <div className="pt-2 space-y-3 flex flex-col items-center">
                 <button
                   type="button"
                   autoFocus
                   onClick={() => beginCall(selectedNiche, selectedVoice)}
-                  className="w-full min-h-[48px] px-6 rounded-full bg-black hover:bg-[#FE432A] text-white font-semibold text-sm flex items-center justify-center gap-2.5 transition-colors active:scale-[0.99] cursor-pointer"
+                  className="w-full min-h-[52px] px-6 rounded-full bg-[#6BFF91] hover:bg-[#52F07A] text-black font-semibold text-[14.5px] flex items-center justify-center gap-2.5 transition-all active:scale-[0.98] cursor-pointer shadow-[0_12px_32px_-8px_rgba(107,255,145,0.5)]"
                 >
-                  <Phone size={18} className="text-[#6BFF91]" />
-                  <span>Позвонить боту ({voiceDisplayName}) · 1 клик</span>
+                  <Phone size={18} />
+                  <span>Позвонить боту ({voiceDisplayName})</span>
                 </button>
-                <p className="text-[11.5px] text-[#525252]">
-                  Мгновенный голосовой тест через микрофон. Номер телефона не требуется.
+                <p className="text-[11.5px] text-white/45">
+                  Диалог через микрофон или быстрые вопросы · номер телефона не нужен
                 </p>
               </div>
             </div>
           ) : callState !== 'ended' ? (
             <>
-              {/* Active Call Identity Header */}
-              <div className="text-center space-y-1">
-                <h3 className="font-display text-lg sm:text-xl font-bold tracking-[-0.025em] text-black">
+              {/* Authentic iPhone-Style Caller Identity & Large Timer */}
+              <div className="text-center space-y-1 pt-1">
+                <div className="text-[13px] font-semibold text-white/85 truncate">
                   {currentTemplate.companyName}
-                </h3>
-                <p className="text-xs text-[#525252] font-mono">
-                  {[
-                    currentTemplate.phone,
-                    currentTemplate.address
-                      ? currentTemplate.address.split('(')[0].trim()
-                      : currentTemplate.city
-                      ? `г. ${currentTemplate.city}`
-                      : '',
-                  ]
-                    .filter(Boolean)
-                    .join(' • ')}
-                </p>
-                <div className="pt-1 flex justify-center">
+                </div>
+                <div className="font-mono text-[38px] leading-none font-light tracking-[-0.03em] text-white tabular-nums py-1">
+                  {callState === 'dialing' ? 'Вызов…' : formatTime(callDuration)}
+                </div>
+                <div className="text-[12px] font-medium h-5 flex items-center justify-center">
                   {callState === 'dialing' ? (
-                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#F5F5F5] border border-black/[0.08] text-xs text-black font-medium">
-                      <span className="w-2 h-2 rounded-full bg-black animate-ping" />
-                      Гудки вызова... Соединение с линией...
-                    </span>
+                    <span className="text-white/55">Соединение с линией…</span>
                   ) : isBotThinking ? (
-                    <div className="inline-flex flex-col items-center gap-1 px-3 py-1 rounded-full bg-[#F5F5F5] border border-black/[0.08] text-black">
-                      <span className="text-xs font-medium">
-                        {voiceDisplayName} сверяет прайс и формирует ответ...
-                      </span>
-                      <progress
-                        aria-label="Генерация ответа ассистента"
-                        className="w-36 h-1 rounded-full overflow-hidden accent-black"
-                      />
-                    </div>
+                    <GooThinking label={`${voiceDisplayName} формирует ответ`} />
                   ) : isBotSpeaking ? (
-                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#0A0A0A] text-white text-xs font-semibold">
-                      <Volume2 className="w-4 h-4 text-[#6BFF91] animate-pulse" />
-                      {voiceDisplayName} отвечает голосом...
+                    <span className="text-[#6BFF91] inline-flex items-center gap-1.5">
+                      <Volume2 className="w-3.5 h-3.5 animate-pulse" />
+                      <span>{voiceDisplayName} говорит…</span>
                     </span>
                   ) : isMuted ? (
-                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#FFF5F3] border border-[#FE432A]/30 text-xs text-[#991B1B] font-semibold">
-                      <MicOff className="w-4 h-4 text-[#FE432A]" />
-                      Микрофон выключен
+                    <span className="text-[#FE432A] inline-flex items-center gap-1.5">
+                      <MicOff className="w-3.5 h-3.5" />
+                      <span>Микрофон выключен</span>
                     </span>
                   ) : (
-                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#1C3B36] text-[#6BFF91] text-xs font-semibold">
-                      <span className="w-2 h-2 rounded-full bg-[#6BFF91] animate-ping" />
-                      Слушаю вас... Говорите в микрофон
+                    <span className="text-white/65 inline-flex items-center gap-1.5">
+                      <span className="w-1.5 h-1.5 rounded-full bg-[#6BFF91] animate-pulse" />
+                      <span>Слушаю вас — говорите в микрофон</span>
                     </span>
                   )}
                 </div>
               </div>
 
-              {/* Warm Handoff / Transfer UI Status Indicator */}
-              {transferBanner && (
-                <div
-                  role="status"
-                  aria-live="polite"
-                  className="p-3.5 rounded-2xl bg-gradient-to-r from-amber-50 to-orange-50 border border-amber-300 text-amber-950 flex items-start gap-3 shadow-xs"
-                >
-                  <div className="w-8 h-8 rounded-xl bg-amber-500 text-white flex items-center justify-center shrink-0">
-                    <Phone className="w-4 h-4 animate-pulse" />
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center justify-between gap-1">
-                      <span className="text-xs font-bold text-amber-950">
-                        SIP Warm Transfer активен
-                      </span>
-                      <span className="text-[10px] font-semibold bg-amber-200 text-amber-900 px-2 py-0.5 rounded-full">
-                        Перевод на администратора
-                      </span>
-                    </div>
-                    <p className="text-[11px] text-amber-950 mt-0.5 font-medium leading-relaxed">
-                      {transferBanner}
-                    </p>
-                    <div className="mt-1 text-[10px] text-amber-900 bg-white/80 px-2 py-0.5 rounded-md border border-amber-200/80 inline-block font-mono">
-                      Шёпотный брифинг: бот передаёт суть запроса дежурному персоналу
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* SmoothUI Siri Orb + Waveform + Kokonut Voice Input */}
-              <div className={`flex flex-col items-center ${micError ? 'gap-1.5 py-0' : 'gap-3 py-1'}`}>
+              {/* Single Clean Reactive Voice Orb (no duplicate waveform button) */}
+              <div className="flex justify-center py-1">
                 <button
                   type="button"
                   onClick={handleCenterOrbClick}
-                  title={interimTranscript ? 'Нажмите для отправки фразы' : 'Микрофон активен'}
+                  title={interimTranscript ? 'Нажмите для отправки фразы' : 'Голосовой индикатор'}
                   className="relative flex items-center justify-center rounded-full focus:outline-none cursor-pointer"
                 >
                   <SiriOrb
-                    size={micError ? 64 : 92}
+                    size={micError ? 60 : 84}
                     amplitude={audioLevel}
                     state={
                       isBotThinking
@@ -825,85 +766,80 @@ export const VoiceTestModal: React.FC<VoiceTestModalProps> = ({
                     {isBotThinking ? (
                       <span className="w-5 h-5 rounded-full border-2 border-white border-t-transparent animate-spin" />
                     ) : isBotSpeaking ? (
-                      <Volume2 className={micError ? 'w-6 h-6' : 'w-8 h-8'} />
+                      <Volume2 className={micError ? 'w-5 h-5' : 'w-7 h-7'} />
                     ) : !isMuted ? (
-                      <Mic className={micError ? 'w-6 h-6' : 'w-8 h-8'} />
+                      <Mic className={micError ? 'w-5 h-5' : 'w-7 h-7'} />
                     ) : (
-                      <MicOff className={micError ? 'w-6 h-6' : 'w-8 h-8'} />
+                      <MicOff className={micError ? 'w-5 h-5' : 'w-7 h-7'} />
                     )}
                   </SiriOrb>
                 </button>
-
-                {isBotThinking ? (
-                  <div className="h-7 flex items-center justify-center">
-                    <GooThinking label="Voxi формирует ответ" />
-                  </div>
-                ) : (
-                  <VoiceInputButton
-                    isListening={callState === 'connected'}
-                    isMuted={isMuted}
-                    isBotSpeaking={isBotSpeaking}
-                    durationSeconds={callDuration}
-                    audioLevel={audioLevel}
-                    onClick={toggleMute}
-                  />
-                )}
               </div>
 
-              {/* Compact Mic warning if blocked — keeps greeting & quick prompts visible */}
+              {/* Transfer Banner (clean dark amber pill) */}
+              {transferBanner && (
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="p-3 rounded-2xl bg-amber-500/15 border border-amber-400/30 text-amber-100 text-[11.5px] flex items-start gap-2.5"
+                >
+                  <Phone className="w-4 h-4 text-amber-300 shrink-0 mt-0.5 animate-pulse" />
+                  <div className="min-w-0">
+                    <div className="font-semibold text-amber-200">Перевод звонка на менеджера</div>
+                    <p className="text-amber-100/80 mt-0.5 leading-snug">{transferBanner}</p>
+                  </div>
+                </div>
+              )}
+
+              {/* Compact Mic warning if blocked */}
               {micError && (
                 <div
                   role="alert"
-                  className="px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-[11px] text-left flex items-start gap-2 leading-snug"
+                  className="px-3.5 py-2.5 rounded-2xl bg-white/[0.06] border border-white/[0.1] text-white/75 text-[11.5px] flex items-start gap-2 leading-snug"
                 >
-                  <MicOff size={14} className="text-amber-700 shrink-0 mt-0.5" aria-hidden="true" />
+                  <MicOff size={14} className="text-[#FE432A] shrink-0 mt-0.5" aria-hidden="true" />
                   <span>
-                    <strong className="text-amber-950">Микрофон недоступен:</strong> общайтесь через быстрые вопросы или текстовое поле ниже — бот ответит голосом.
+                    Микрофон недоступен — нажмите на быстрый вопрос ниже или напишите в чат, бот ответит голосом.
                   </span>
                 </div>
               )}
 
-              {/* Live speech preview with immediate SEND button */}
+              {/* Live speech preview */}
               {interimTranscript && !isBotSpeaking && !isMuted && (
-                <div className="p-3 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-950 text-xs flex items-center justify-between gap-2 text-left">
+                <div className="px-3.5 py-2.5 rounded-2xl bg-[#6BFF91]/15 border border-[#6BFF91]/30 text-white text-xs flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 min-w-0">
-                    <span className="w-2 h-2 rounded-full bg-emerald-500 animate-ping shrink-0" />
-                    <span className="font-semibold text-emerald-800 shrink-0">Вы:</span>
-                    <span className="italic truncate">«{interimTranscript}»</span>
+                    <span className="w-2 h-2 rounded-full bg-[#6BFF91] animate-ping shrink-0" />
+                    <span className="italic truncate text-white/90">«{interimTranscript}»</span>
                   </div>
                   <button
                     type="button"
                     onClick={submitNow}
-                    className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-[11px] shrink-0 transition-colors"
+                    className="px-2.5 py-1 rounded-full bg-[#6BFF91] hover:bg-[#52F07A] text-black font-semibold text-[11px] shrink-0 transition-colors cursor-pointer"
                   >
-                    Отправить ⏎
+                    Отправить
                   </button>
                 </div>
               )}
 
-              {/* Light Transcript Box */}
+              {/* Spacious Dark Glass Transcript */}
               <div
                 ref={transcriptScrollRef}
-                className="p-3.5 rounded-2xl bg-slate-50/90 border border-slate-200/90 text-left space-y-2.5 max-h-40 overflow-y-auto voxi-scroll text-xs"
+                className="p-3.5 rounded-2xl bg-white/[0.04] border border-white/[0.08] text-left space-y-2.5 max-h-48 overflow-y-auto voxi-scroll text-[12.5px]"
               >
                 {transcript.map((msg, i) => (
                   <div
                     key={i}
                     className={`flex flex-col ${msg.speaker === 'assistant' ? 'items-start' : 'items-end'}`}
                   >
-                    <div className="flex items-center gap-2 mb-0.5 text-[10px] text-slate-500 px-1">
-                      <span className="font-medium">
-                        {msg.speaker === 'assistant'
-                          ? `${voiceDisplayName} • ${currentTemplate.companyName}`
-                          : 'Вы'}
-                      </span>
-                      <span>{msg.time}</span>
+                    <div className="flex items-center gap-1.5 mb-0.5 text-[10px] text-white/40 px-1">
+                      <span>{msg.speaker === 'assistant' ? voiceDisplayName : 'Вы'}</span>
+                      <span>· {msg.time}</span>
                     </div>
                     <div
-                      className={`p-3 rounded-[12px] max-w-[86%] leading-relaxed ${
+                      className={`px-3.5 py-2 rounded-[16px] max-w-[88%] leading-relaxed ${
                         msg.speaker === 'assistant'
-                          ? 'liquid-glass-card text-black'
-                          : 'liquid-glass-dark text-white'
+                          ? 'bg-white/[0.1] text-white rounded-tl-xs'
+                          : 'bg-[#6BFF91] text-black font-medium rounded-tr-xs'
                       }`}
                     >
                       <p>
@@ -919,50 +855,42 @@ export const VoiceTestModal: React.FC<VoiceTestModalProps> = ({
               </div>
             </>
           ) : (
-            /* Call Ended Summary Screen (Editorial Voxi Theme) */
-            <div className="py-4 space-y-5 text-center max-w-sm mx-auto">
-              <div className="w-14 h-14 rounded-[18px] bg-[#0A0A0A] text-[#6BFF91] mx-auto flex items-center justify-center">
-                <Check size={28} />
+            /* Clean Call Ended Summary Screen */
+            <div className="py-4 space-y-5 text-center">
+              <div className="w-14 h-14 rounded-full bg-[#6BFF91]/15 border border-[#6BFF91]/30 text-[#6BFF91] mx-auto flex items-center justify-center">
+                <Check size={26} />
               </div>
               <div className="space-y-1">
-                <h3 className="font-display text-xl font-bold tracking-[-0.025em] text-black">
-                  Звонок завершён
+                <h3 className="font-display text-xl font-bold tracking-[-0.025em] text-white">
+                  Разговор завершён
                 </h3>
-                <p className="text-xs text-[#525252] font-mono">
-                  {currentTemplate.companyName} • {formatTime(callDuration)}
+                <p className="text-xs text-white/55 font-mono">
+                  {currentTemplate.companyName} · {formatTime(callDuration)} · реплик: {transcript.length}
                 </p>
               </div>
 
-              <div className="p-4 rounded-[18px] bg-[#F5F5F5] border border-black/[0.08] text-xs text-[#262626] text-left space-y-2">
-                <div className="font-display text-[13px] font-bold text-black">Итог тестового вызова:</div>
-                <div className="flex items-center justify-between text-[11.5px]">
-                  <span className="text-[#525252]">Голосовой движок:</span>
-                  <span className="font-semibold text-black">Yandex SpeechKit ({voiceDisplayName})</span>
+              <div className="p-4 rounded-2xl bg-white/[0.05] border border-white/[0.1] text-left space-y-2 text-[12px]">
+                <div className="font-mono text-[10px] uppercase tracking-[0.1em] text-[#6BFF91]">
+                  КАК ЭТО РАБОТАЕТ НА БОЕВОЙ ЛИНИИ
                 </div>
-                <div className="flex items-center justify-between text-[11.5px]">
-                  <span className="text-[#525252]">Языковая модель:</span>
-                  <span className="font-semibold text-black">
-                    {aiProvider === 'yandexgpt-lite'
-                      ? 'YandexGPT Lite'
-                      : aiProvider === 'local-fallback'
-                      ? 'Локальный симулятор (офлайн)'
-                      : 'Только приветствие (без вопросов)'}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between text-[11.5px]">
-                  <span className="text-[#525252]">Передача заявки в CRM / Telegram:</span>
-                  <span className="font-mono text-[10.5px] font-bold px-2 py-0.5 rounded-full bg-[#6BFF91] text-black">Готово</span>
-                </div>
+                <p className="text-white/80 leading-relaxed">
+                  Сразу после звонка резюме диалога, телефон и суть запроса приходят руководителю в Telegram и CRM, а звонок попадает в журнал кабинета.
+                </p>
+                {aiProvider === 'local-fallback' && (
+                  <p className="text-[11px] text-white/45">
+                    Локальный демо-режим · на боевой линии работает потоковый Yandex Realtime API.
+                  </p>
+                )}
               </div>
 
-              <div className="flex flex-wrap items-center justify-center gap-2.5">
+              <div className="flex flex-col sm:flex-row items-center gap-2.5">
                 <button
                   type="button"
                   onClick={() => beginCall(selectedNiche, selectedVoice)}
-                  className="min-h-[42px] px-5 rounded-full bg-[#F5F5F5] hover:bg-[#EBEBEB] border border-black/[0.12] text-black font-semibold text-xs flex items-center gap-2 transition-colors cursor-pointer"
+                  className="w-full sm:flex-1 min-h-[44px] px-4 rounded-full bg-white/[0.08] hover:bg-white/[0.15] border border-white/[0.12] text-white font-semibold text-xs flex items-center justify-center gap-2 transition-colors cursor-pointer"
                 >
                   <Phone size={15} />
-                  <span>Позвонить ещё раз</span>
+                  <span>Позвонить снова</span>
                 </button>
                 <button
                   type="button"
@@ -971,7 +899,7 @@ export const VoiceTestModal: React.FC<VoiceTestModalProps> = ({
                     dialogRef.current?.close();
                     onProceedToDashboard(selectedNiche, selectedVoice);
                   }}
-                  className="min-h-[42px] px-5 rounded-full bg-black hover:bg-[#171717] text-white font-semibold text-xs transition-colors cursor-pointer"
+                  className="w-full sm:flex-1 min-h-[44px] px-4 rounded-full bg-[#6BFF91] hover:bg-[#52F07A] text-black font-semibold text-xs transition-colors cursor-pointer"
                 >
                   Подключить под ключ (0 BYN)
                 </button>
@@ -980,17 +908,17 @@ export const VoiceTestModal: React.FC<VoiceTestModalProps> = ({
           )}
         </div>
 
-        {/* Pinned Quick Prompts + Text Input + Bottom Phone Action Bar */}
+        {/* Pinned Quick Prompts + Optional Text Input + iPhone Circular Call Dock */}
         {callState === 'connected' && (
-          <div className="bg-white border-t border-slate-200/80 shrink-0">
-            <div className="px-4 sm:px-5 pt-2.5 pb-2 space-y-2 border-b border-slate-100">
-              <div className="flex flex-wrap gap-1.5">
+          <div className="bg-black/35 border-t border-white/[0.08] shrink-0">
+            <div className="px-4 pt-2.5 pb-2 space-y-2">
+              <div className="flex items-center gap-1.5 overflow-x-auto voxi-no-scrollbar pb-0.5">
                 {quickQuestions.map((q) => (
                   <button
                     key={q.label}
                     type="button"
                     onClick={() => handleUserMessage(q.query)}
-                    className="px-2.5 py-1 rounded-full liquid-glass-pill text-black hover:bg-slate-100 text-[11px] font-normal transition-colors cursor-pointer"
+                    className="shrink-0 px-3 py-1.5 rounded-full bg-white/[0.07] hover:bg-white/[0.15] border border-white/[0.1] text-white/85 text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap"
                   >
                     {q.label}
                   </button>
@@ -998,9 +926,9 @@ export const VoiceTestModal: React.FC<VoiceTestModalProps> = ({
                 <button
                   type="button"
                   onClick={() => handleUserMessage('Соедините с человеком, пожалуйста')}
-                  className="px-2.5 py-1 rounded-full bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 text-[11px] font-semibold transition-colors shadow-2xs cursor-pointer"
+                  className="shrink-0 px-3 py-1.5 rounded-full bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 border border-amber-400/25 text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap"
                 >
-                  Соедините с человеком
+                  Соедините с менеджером
                 </button>
               </div>
 
@@ -1021,14 +949,14 @@ export const VoiceTestModal: React.FC<VoiceTestModalProps> = ({
                         e.preventDefault();
                       }
                     }}
-                    placeholder="Напишите вопрос — бот ответит голосом..."
-                    className="flex-1 min-w-0 px-3.5 py-2 rounded-full bg-white border border-black/[0.12] text-xs text-black placeholder-zinc-400 focus:outline-none focus:border-black"
+                    placeholder="Напишите вопрос — бот ответит голосом…"
+                    className="flex-1 min-w-0 px-3.5 py-2 rounded-full bg-white/[0.08] border border-white/[0.14] text-xs text-white placeholder-white/40 focus:outline-none focus:border-[#6BFF91]"
                   />
                   <button
                     type="submit"
                     disabled={!customText.trim()}
                     aria-label="Отправить сообщение"
-                    className="px-4 py-2 rounded-full liquid-glass-btn-primary text-white text-xs font-normal disabled:opacity-40 flex items-center gap-1 transition-colors cursor-pointer"
+                    className="w-9 h-9 rounded-full bg-[#6BFF91] hover:bg-[#52F07A] text-black disabled:opacity-35 flex items-center justify-center transition-colors cursor-pointer shrink-0"
                   >
                     <Send size={15} />
                   </button>
@@ -1036,42 +964,53 @@ export const VoiceTestModal: React.FC<VoiceTestModalProps> = ({
               )}
             </div>
 
-            <div className="px-3 sm:px-5 py-2.5 flex flex-wrap items-center justify-center gap-2 sm:gap-3">
-              <button
-                type="button"
-                onClick={toggleMute}
-                className={`px-3.5 py-2 rounded-full border text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${
-                  isMuted
-                    ? 'bg-[#FFF5F3] text-[#991B1B] border-[#FE432A]/40'
-                    : 'bg-[#F5F5F5] hover:bg-[#EBEBEB] text-black border-black/[0.1]'
-                }`}
-              >
-                {isMuted ? <MicOff size={16} /> : <Mic size={16} className="text-black" />}
-                <span>{isMuted ? 'Вкл. микрофон' : 'Микрофон'}</span>
-              </button>
+            {/* Authentic Circular iPhone Call Controls */}
+            <div className="px-6 pt-2 pb-4 flex items-center justify-center gap-7">
+              <div className="flex flex-col items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={toggleMute}
+                  aria-label={isMuted ? 'Включить микрофон' : 'Выключить микрофон'}
+                  className={`w-12 h-12 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
+                    isMuted
+                      ? 'bg-white text-black'
+                      : 'bg-white/[0.12] hover:bg-white/[0.2] text-white'
+                  }`}
+                >
+                  {isMuted ? <MicOff size={20} /> : <Mic size={20} />}
+                </button>
+                <span className="text-[10.5px] text-white/55">
+                  {isMuted ? 'Вкл. звук' : 'Микрофон'}
+                </span>
+              </div>
 
-              <button
-                type="button"
-                onClick={handleHangup}
-                title="Завершить вызов"
-                className="px-5 py-2 rounded-full bg-[#FE432A] hover:bg-[#DC2626] text-white font-semibold text-xs flex items-center gap-2 transition-colors active:scale-95 cursor-pointer"
-              >
-                <PhoneOff size={17} />
-                <span>Завершить</span>
-              </button>
+              <div className="flex flex-col items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={handleHangup}
+                  aria-label="Завершить вызов"
+                  className="w-14 h-14 rounded-full bg-[#FE432A] hover:bg-[#DC2626] text-white flex items-center justify-center transition-transform active:scale-95 cursor-pointer shadow-[0_8px_24px_-4px_rgba(254,67,42,0.55)]"
+                >
+                  <PhoneOff size={22} />
+                </button>
+                <span className="text-[10.5px] text-white/55">Завершить</span>
+              </div>
 
-              <button
-                type="button"
-                onClick={() => setShowTextInput((prev) => !prev)}
-                className={`px-3.5 py-2 rounded-full border text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${
-                  showTextInput
-                    ? 'bg-black text-white border-black'
-                    : 'bg-[#F5F5F5] text-black border-black/[0.1] hover:bg-[#EBEBEB]'
-                }`}
-              >
-                <Keyboard size={16} />
-                <span>Текст</span>
-              </button>
+              <div className="flex flex-col items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setShowTextInput((prev) => !prev)}
+                  aria-label="Открыть текстовый ввод"
+                  className={`w-12 h-12 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
+                    showTextInput
+                      ? 'bg-white text-black'
+                      : 'bg-white/[0.12] hover:bg-white/[0.2] text-white'
+                  }`}
+                >
+                  <Keyboard size={20} />
+                </button>
+                <span className="text-[10.5px] text-white/55">Чат</span>
+              </div>
             </div>
           </div>
         )}

@@ -489,7 +489,7 @@ export const SimpleAgentTab: React.FC<SimpleAgentTabProps> = ({
               htmlFor="company-phone"
               label="Контактный телефон для клиентов"
               helpTitle="Контактный телефон офиса"
-              helpText="Номер в формате +375, который бот назовёт клиенту или отправит в SMS-визитке."
+              helpText="Номер в формате +375, который бот назовёт клиенту при записи или переключении."
               helpExample="+375 (29) 112-44-55"
             />
             <input

@@ -95,7 +95,7 @@ export const SimpleOverviewTab: React.FC<SimpleOverviewTabProps> = ({
       week: {
         valueLabel: hasRevenue ? `${recentRevenue.toLocaleString('ru-RU')} BYN` : `${recentLogs.length} зв.`,
         deltaLabel: `${recentLogs.length} обр.`,
-        subtitle: 'Перехваченные вызовы · отклик ~0.5 сек',
+        subtitle: 'Перехваченные вызовы · отклик ~1 сек',
         points: buildRealSeriesPoints(recentLogs, 7),
       },
       month: {

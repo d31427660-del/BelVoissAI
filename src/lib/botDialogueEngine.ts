@@ -250,7 +250,7 @@ export function generateBotReply(
     const rawName = nameIntroMatch ? nameIntroMatch[1].trim().split(/\s+/)[0] : '';
     const politeName = rawName ? `, ${rawName[0].toUpperCase()}${rawName.slice(1)}` : '';
     const shortAddr = address.split('(')[0].trim();
-    return `Отлично${politeName}! Я ${isMale ? 'зафиксировал' : 'зафиксировала'} ваши контактные данные для записи в «${company}» и ${isMale ? 'отправил' : 'отправила'} SMS-визитку с адресом (${shortAddr}). Будем рады видеть вас!`;
+    return `Отлично${politeName}! Я ${isMale ? 'зафиксировал' : 'зафиксировала'} ваши контактные данные для записи в «${company}» (${shortAddr}) и ${isMale ? 'передал' : 'передала'} заявку администратору. Будем рады видеть вас!`;
   }
 
   // 2. Pricing & Cost questions (dynamically reads user's configured pricingAndServices!)
@@ -443,7 +443,7 @@ export function generateBotReply(
   ) {
     const sentVerb = isMale ? 'отправил' : 'отправила';
     const notifiedVerb = isMale ? 'уведомил' : 'уведомила';
-    return `Отлично! Слот подтверждён и зафиксирован в системе онлайн-записи. Я ${sentVerb} вам SMS-визитку со схемой проезда и ${notifiedVerb} дежурного специалиста. Будем рады видеть вас в ${company}!`;
+    return `Отлично! Слот подтверждён и зафиксирован в системе онлайн-записи. Я ${notifiedVerb} дежурного специалиста и ${sentVerb} заявку в систему. Будем рады видеть вас в ${company}!`;
   }
 
   // 8. Installments & payment methods
