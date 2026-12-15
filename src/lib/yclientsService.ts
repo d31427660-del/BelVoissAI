@@ -106,14 +106,20 @@ export class YclientsService {
     partnerToken: string
   ): Promise<{ ok: boolean; message: string }> {
     try {
+      const adminToken = typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('voxi_admin_token') || '' : '';
       const res = await fetch('/api/calendar', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'XMLHttpRequest',
+          ...(adminToken ? { 'X-Admin-Token': adminToken } : {}),
+        },
         body: JSON.stringify({
           action: 'test_connection',
           platform,
           companyId,
           partnerToken,
+          ...(adminToken ? { adminToken } : {}),
         }),
       });
       const data = await res.json().catch(() => null);
@@ -150,9 +156,14 @@ export class YclientsService {
       liveConfig.partnerToken
     ) {
       try {
+        const adminToken = typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('voxi_admin_token') || '' : '';
         const res = await fetch('/api/calendar', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Requested-With': 'XMLHttpRequest',
+            ...(adminToken ? { 'X-Admin-Token': adminToken } : {}),
+          },
           body: JSON.stringify({
             action: 'book_slot',
             platform: liveConfig.platform,
@@ -164,6 +175,7 @@ export class YclientsService {
             phone,
             service: serviceName,
             staffId: liveConfig.staffId || 0,
+            ...(adminToken ? { adminToken } : {}),
           }),
         });
         const data = await res.json().catch(() => null);

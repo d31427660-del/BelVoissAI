@@ -122,15 +122,21 @@ export async function checkLiveSlotAvailability(params: CalendarSlotRequest): Pr
   // Real YCLIENTS / Google Calendar API check when credentials are configured
   if ((platform === 'yclients' || platform === 'google_calendar') && companyId && partnerToken) {
     try {
+      const adminToken = typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('voxi_admin_token') || '' : '';
       const res = await fetch('/api/calendar', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'XMLHttpRequest',
+          ...(adminToken ? { 'X-Admin-Token': adminToken } : {}),
+        },
         body: JSON.stringify({
           action: 'check_slots',
           platform,
           companyId,
           partnerToken,
           isoDate,
+          ...(adminToken ? { adminToken } : {}),
         }),
       });
       if (res.ok) {

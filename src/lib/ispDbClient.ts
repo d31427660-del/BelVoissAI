@@ -571,15 +571,81 @@ export async function ispAdminUpdateClientSip(
     sipPassword?: string;
     sipRegistrationId?: string;
   }
-): Promise<boolean> {
+): Promise<{ ok: boolean; error?: string }> {
   try {
     const { isJson, data } = await callIspDb('admin_update_client_sip', {
       method: 'POST',
       body: { adminToken, ...payload },
     });
-    return Boolean(isJson && data?.ok);
+    if (isJson && data?.ok) {
+      return { ok: true };
+    }
+    return { ok: false, error: data?.error ? String(data.error) : 'Не удалось сохранить SIP-линию' };
   } catch {
-    return false;
+    return { ok: false, error: 'Сетевая ошибка при сохранении SIP-линии' };
+  }
+}
+
+export async function ispAdminResetClientPassword(
+  adminToken: string,
+  clientId: string,
+  newPassword?: string
+): Promise<{
+  ok: boolean;
+  error?: string;
+  clientId?: string;
+  email?: string;
+  companyName?: string;
+  unp?: string;
+  ownerPhone?: string;
+  password?: string;
+}> {
+  try {
+    const { isJson, data } = await callIspDb('admin_reset_client_password', {
+      method: 'POST',
+      body: { adminToken, clientId, ...(newPassword ? { newPassword } : {}) },
+    });
+    if (!isJson || !data?.ok) {
+      return { ok: false, error: data?.error ? String(data.error) : 'Не удалось сбросить пароль' };
+    }
+    return {
+      ok: true,
+      clientId: String(data.clientId || clientId),
+      email: String(data.email || ''),
+      companyName: String(data.companyName || ''),
+      unp: String(data.unp || ''),
+      ownerPhone: String(data.ownerPhone || ''),
+      password: String(data.password || ''),
+    };
+  } catch {
+    return { ok: false, error: 'Сетевая ошибка при сбросе пароля' };
+  }
+}
+
+export async function ispAdminUpdateClientProfile(
+  adminToken: string,
+  payload: {
+    clientId: string;
+    companyName: string;
+    unp: string;
+    ownerPhone: string;
+    email: string;
+    businessSphere?: string;
+    city?: string;
+    billingStatus?: 'active' | 'grace' | 'suspended';
+  }
+): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const { isJson, data } = await callIspDb('admin_update_client_profile', {
+      method: 'POST',
+      body: { adminToken, ...payload },
+    });
+    if (isJson && data?.ok) {
+      return { ok: true };
+    }
+    return { ok: false, error: data?.error ? String(data.error) : 'Не удалось обновить профиль клиента' };
+  } catch {
+    return { ok: false, error: 'Сетевая ошибка при обновлении профиля' };
   }
 }
 

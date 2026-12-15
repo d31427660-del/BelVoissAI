@@ -9,20 +9,24 @@ if (strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET')) !== 'POST') {
     voxi_json(['error' => 'Method Not Allowed'], 405);
 }
 
-if (!voxi_is_db_configured($VOXI_CONFIG)) {
-    voxi_json(['ok' => false, 'error' => 'Сервис временно недоступен'], 503);
-}
-try {
-    $pdo = voxi_get_pdo($VOXI_CONFIG);
-    $authUser = voxi_find_authenticated_user($pdo);
-} catch (Throwable) {
-    voxi_json(['ok' => false, 'error' => 'Сервис временно недоступен'], 503);
-}
-if (!$authUser) {
-    voxi_json(['ok' => false, 'error' => 'Требуется авторизация в личном кабинете'], 401);
+$body = voxi_read_json_body();
+
+$isAdmin = voxi_verify_admin_request($VOXI_CONFIG, $body, false);
+if (!$isAdmin) {
+    if (!voxi_is_db_configured($VOXI_CONFIG)) {
+        voxi_json(['ok' => false, 'error' => 'Сервис временно недоступен'], 503);
+    }
+    try {
+        $pdo = voxi_get_pdo($VOXI_CONFIG);
+        $authUser = voxi_find_authenticated_user($pdo);
+    } catch (Throwable) {
+        voxi_json(['ok' => false, 'error' => 'Сервис временно недоступен'], 503);
+    }
+    if (!$authUser) {
+        voxi_json(['ok' => false, 'error' => 'Требуется авторизация в личном кабинете'], 401);
+    }
 }
 
-$body = voxi_read_json_body();
 $action = trim((string)($body['action'] ?? ''));
 $webhookUrl = trim((string)($body['webhookUrl'] ?? ''));
 $secretKey = trim((string)($body['secretKey'] ?? ''));

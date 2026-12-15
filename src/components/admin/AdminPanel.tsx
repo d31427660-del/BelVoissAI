@@ -34,6 +34,9 @@ import {
   ispAdminGetClientWorkspace,
   ispAdminSaveClientWorkspace,
   ispAdminUpdateLeadStatus,
+  ispAdminAddMinutes,
+  ispAdminResetClientPassword,
+  ispAdminUpdateClientProfile,
 } from '../../lib/ispDbClient';
 import { AgentConfig, CallLog, PlatformSystemHealth, SipSettings, TelegramSettings, WebhookSettings } from '../../types';
 import { DEFAULT_AGENT_CONFIG, DEFAULT_SIP_SETTINGS, DEFAULT_TELEGRAM_SETTINGS, DEFAULT_WEBHOOK_SETTINGS } from '../../lib/mockData';
@@ -83,10 +86,16 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onExitToLanding }) => {
   const [clientSearch, setClientSearch] = useState<string>('');
   const [clientStatusFilter, setClientStatusFilter] = useState<'all' | 'active' | 'paused'>('all');
   const [telephonyFilter, setTelephonyFilter] = useState<'all' | 'lead_captured' | 'transferred' | 'amd_filtered'>('all');
+  const [showTestTelephony, setShowTestTelephony] = useState<boolean>(false);
+  const [billingFilter, setBillingFilter] = useState<'all' | 'unpaid' | 'overdue' | 'paid'>('all');
+  const [showArchivedLeads, setShowArchivedLeads] = useState<boolean>(false);
   const [isCloseMonthConfirmOpen, setIsCloseMonthConfirmOpen] = useState<boolean>(false);
   const [isClosingMonth, setIsClosingMonth] = useState<boolean>(false);
+  const [confirmPayInvoice, setConfirmPayInvoice] = useState<PlatformMonthlyInvoice | null>(null);
+  const [isMarkingInvoicePaid, setIsMarkingInvoicePaid] = useState<boolean>(false);
   const globalSearchRef = React.useRef<HTMLInputElement | null>(null);
-  const [actionNotice, setActionNotice] = useState<string | null>(null);
+  const [actionNotice, setActionNotice] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
+  const toastTimerRef = React.useRef<number | null>(null);
   const [dataError, setDataError] = useState<string | null>(null);
   const [dbDiag, setDbDiag] = useState<{
     error?: string;
@@ -99,13 +108,35 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onExitToLanding }) => {
     dbUser?: string;
   } | null>(null);
 
-  // Quick A1 SIP Modal State
+  // Quick SIP Modal State (А1 / МТС / Белтелеком / life:) / Другая ВАТС)
   const [selectedClientForSip, setSelectedClientForSip] = useState<PlatformClient | null>(null);
+  const [sipFormProvider, setSipFormProvider] = useState<'a1' | 'mts' | 'beltelecom' | 'life' | 'other'>('a1');
   const [sipFormDid, setSipFormDid] = useState<string>('+375 (44) 500-10-01');
   const [sipFormServer, setSipFormServer] = useState<string>('sip.a1.by:5060');
   const [sipFormLogin, setSipFormLogin] = useState<string>('');
   const [sipFormPassword, setSipFormPassword] = useState<string>('');
   const [sipFormRegId, setSipFormRegId] = useState<string>('');
+  const [isSavingSip, setIsSavingSip] = useState<boolean>(false);
+
+  // Client Profile / Password Reset / Bonus Minutes Modal State
+  const [editingClient, setEditingClient] = useState<PlatformClient | null>(null);
+  const [editCompanyName, setEditCompanyName] = useState<string>('');
+  const [editUnp, setEditUnp] = useState<string>('');
+  const [editOwnerPhone, setEditOwnerPhone] = useState<string>('');
+  const [editEmail, setEditEmail] = useState<string>('');
+  const [editCity, setEditCity] = useState<string>('Минск');
+  const [editSphere, setEditSphere] = useState<string>('');
+  const [editBillingStatus, setEditBillingStatus] = useState<'active' | 'grace' | 'suspended'>('active');
+  const [bonusMinutesInput, setBonusMinutesInput] = useState<string>('15');
+  const [profileError, setProfileError] = useState<string | null>(null);
+  const [isSavingProfile, setIsSavingProfile] = useState<boolean>(false);
+  const [isAddingBonus, setIsAddingBonus] = useState<boolean>(false);
+  const [isResettingPassword, setIsResettingPassword] = useState<boolean>(false);
+  const [resetCredsResult, setResetCredsResult] = useState<{
+    companyName: string;
+    email: string;
+    password: string;
+  } | null>(null);
 
   // Create Turnkey Client Modal State
   const [isCreateModalOpen, setIsCreateModalOpen] = useState<boolean>(false);
@@ -193,9 +224,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onExitToLanding }) => {
     void loadAdminData();
   }, [isAuthenticated, loadAdminData]);
 
-  const showToast = (msg: string) => {
-    setActionNotice(msg);
-    setTimeout(() => setActionNotice(null), 3500);
+  const showToast = (msg: string, type: 'success' | 'error' = 'success') => {
+    setActionNotice({ text: msg, type });
+    if (toastTimerRef.current) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => setActionNotice(null), type === 'error' ? 5000 : 3500);
   };
 
   useEffect(() => {
@@ -210,6 +244,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onExitToLanding }) => {
       setIsCreateModalOpen(false);
       setActPreviewData(null);
       setIsCloseMonthConfirmOpen(false);
+      setConfirmPayInvoice(null);
+      setEditingClient(null);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -422,11 +458,20 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onExitToLanding }) => {
         ? generateSystemPrompt(updatedAgent)
         : updatedAgent.systemPrompt!.trim();
 
-    const finalAgent: AgentConfig = { ...updatedAgent, systemPrompt: nextPrompt };
-    await ispAdminSaveClientWorkspace(adminToken, configuringClient.id, { agent: finalAgent });
-    setClientAgent(finalAgent);
-    await loadAdminData();
-    showToast('Сценарий и прайс-лист клиента сохранены в MySQL');
+    const finalAgent: AgentConfig = {
+      ...updatedAgent,
+      sipRegistrationId: updatedAgent.sipRegistrationId ?? clientAgent.sipRegistrationId,
+      systemPrompt: nextPrompt,
+    };
+    try {
+      await ispAdminSaveClientWorkspace(adminToken, configuringClient.id, { agent: finalAgent });
+      setClientAgent(finalAgent);
+      await loadAdminData();
+      showToast('Сценарий и прайс-лист клиента сохранены в MySQL');
+    } catch (err: any) {
+      showToast(err?.message || 'Ошибка сохранения настроек бота', 'error');
+      throw err;
+    }
   };
 
   const handlePublishVoiceSipLine = async () => {
@@ -453,8 +498,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onExitToLanding }) => {
         await loadAdminData();
         showToast(res.message);
       } else {
-        showToast(res.message);
+        showToast(res.message, 'error');
       }
+    } catch (err: any) {
+      showToast(err?.message || 'Ошибка синхронизации SIP-линии', 'error');
     } finally {
       setIsSyncingSipLine(false);
     }
@@ -465,31 +512,164 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onExitToLanding }) => {
     if (!client) return;
     const ok = await ispAdminToggleClient(adminToken, clientId, !client.isActive);
     if (!ok) {
-      showToast('Не удалось изменить статус клиента');
+      showToast('Не удалось изменить статус клиента', 'error');
       return;
     }
     await loadAdminData();
-    showToast('Статус линии клиента обновлён');
+    showToast(client.isActive ? `Линия «${client.companyName}» поставлена на паузу` : `Линия «${client.companyName}» активирована`);
+  };
+
+  const openSipModalForClient = (client: PlatformClient) => {
+    const provider = (['a1', 'mts', 'beltelecom', 'life', 'other'].includes(client.sipProvider)
+      ? client.sipProvider
+      : 'a1') as 'a1' | 'mts' | 'beltelecom' | 'life' | 'other';
+    setSelectedClientForSip(client);
+    setSipFormProvider(provider);
+    setSipFormDid(client.assignedDid || '');
+    setSipFormServer(
+      client.sipServer ||
+        (provider === 'mts'
+          ? 'sip.mts.by:5060'
+          : provider === 'beltelecom'
+          ? 'sip.beltelecom.by:5060'
+          : provider === 'life'
+          ? 'sip.life.com.by:5060'
+          : 'sip.a1.by:5060')
+    );
+    setSipFormLogin(client.sipLogin || '');
+    setSipFormPassword('');
+    setSipFormRegId(client.sipRegistrationId || '');
   };
 
   const handleSaveClientSip = async () => {
-    if (!selectedClientForSip) return;
-    const ok = await ispAdminUpdateClientSip(adminToken, {
-      clientId: selectedClientForSip.id,
-      assignedDid: sipFormDid.trim(),
-      sipProvider: 'a1',
-      sipServer: sipFormServer.trim() || 'sip.a1.by:5060',
-      sipLogin: sipFormLogin.trim(),
-      sipPassword: sipFormPassword.trim(),
-      sipRegistrationId: sipFormRegId.trim(),
-    });
-    if (!ok) {
-      showToast('Не удалось сохранить настройки линии А1');
+    if (!selectedClientForSip || isSavingSip) return;
+    setIsSavingSip(true);
+    try {
+      const res = await ispAdminUpdateClientSip(adminToken, {
+        clientId: selectedClientForSip.id,
+        assignedDid: sipFormDid.trim(),
+        sipProvider: sipFormProvider,
+        sipServer: sipFormServer.trim() || 'sip.a1.by:5060',
+        sipLogin: sipFormLogin.trim(),
+        sipPassword: sipFormPassword.trim(),
+        sipRegistrationId: sipFormRegId.trim(),
+      });
+      if (!res.ok) {
+        showToast(res.error || 'Не удалось сохранить настройки SIP-линии', 'error');
+        return;
+      }
+      await loadAdminData();
+      showToast(
+        sipFormDid.trim()
+          ? `SIP-линия (${sipFormDid.trim()}) сохранена для «${selectedClientForSip.companyName}»`
+          : `Настройки SIP-линии обновлены для «${selectedClientForSip.companyName}»`
+      );
+      setSelectedClientForSip(null);
+    } finally {
+      setIsSavingSip(false);
+    }
+  };
+
+  const openClientProfileModal = (client: PlatformClient) => {
+    setEditingClient(client);
+    setEditCompanyName(client.companyName || '');
+    setEditUnp(client.unp || '');
+    setEditOwnerPhone(client.ownerPhone || client.phone || '+375 ');
+    setEditEmail(client.email || '');
+    setEditCity(client.city || 'Минск');
+    setEditSphere(client.businessSphere || '');
+    setEditBillingStatus(client.billingStatus || 'active');
+    setBonusMinutesInput('15');
+    setProfileError(null);
+    setResetCredsResult(null);
+  };
+
+  const handleSaveClientProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingClient || isSavingProfile) return;
+    setProfileError(null);
+    setIsSavingProfile(true);
+    try {
+      const res = await ispAdminUpdateClientProfile(adminToken, {
+        clientId: editingClient.id,
+        companyName: editCompanyName.trim(),
+        unp: editUnp.replace(/\D+/g, ''),
+        ownerPhone: editOwnerPhone.trim(),
+        email: editEmail.trim(),
+        city: editCity.trim() || 'Минск',
+        businessSphere: editSphere.trim(),
+        billingStatus: editBillingStatus,
+      });
+      if (!res.ok) {
+        setProfileError(res.error || 'Не удалось сохранить профиль клиента');
+        return;
+      }
+      await loadAdminData();
+      if (configuringClient && configuringClient.id === editingClient.id) {
+        setConfiguringClient((prev) =>
+          prev
+            ? {
+                ...prev,
+                companyName: editCompanyName.trim(),
+                unp: editUnp.replace(/\D+/g, ''),
+                email: editEmail.trim(),
+                phone: editOwnerPhone.trim(),
+                billingStatus: editBillingStatus,
+              }
+            : null
+        );
+      }
+      showToast(`Профиль «${editCompanyName.trim()}» обновлён`);
+      setEditingClient(null);
+    } finally {
+      setIsSavingProfile(false);
+    }
+  };
+
+  const handleAddBonusMinutes = async () => {
+    if (!editingClient || isAddingBonus) return;
+    const mins = Number(bonusMinutesInput);
+    if (!Number.isFinite(mins) || mins < 1 || mins > 5000) {
+      setProfileError('Укажите количество бонусных минут от 1 до 5000');
       return;
     }
-    await loadAdminData();
-    showToast(`Линия ВАТС А1 (${sipFormDid.trim()}) закреплена за клиентом`);
-    setSelectedClientForSip(null);
+    setProfileError(null);
+    setIsAddingBonus(true);
+    try {
+      const res = await ispAdminAddMinutes(adminToken, editingClient.id, mins);
+      if (!res.ok) {
+        setProfileError('Не удалось начислить бонусные минуты');
+        return;
+      }
+      await loadAdminData();
+      setEditingClient((prev) =>
+        prev ? { ...prev, balanceMinutes: res.newBalanceMinutes ?? (prev.balanceMinutes + mins) } : null
+      );
+      showToast(`Начислено +${mins} бонусных мин для «${editingClient.companyName}»`);
+    } finally {
+      setIsAddingBonus(false);
+    }
+  };
+
+  const handleResetClientPassword = async () => {
+    if (!editingClient || isResettingPassword) return;
+    setProfileError(null);
+    setIsResettingPassword(true);
+    try {
+      const res = await ispAdminResetClientPassword(adminToken, editingClient.id);
+      if (!res.ok || !res.password) {
+        setProfileError(res.error || 'Не удалось сбросить пароль');
+        return;
+      }
+      setResetCredsResult({
+        companyName: res.companyName || editingClient.companyName,
+        email: res.email || editingClient.email,
+        password: res.password,
+      });
+      showToast('Новый пароль сгенерирован, старые сессии клиента завершены');
+    } finally {
+      setIsResettingPassword(false);
+    }
   };
 
   const handleCloseMonth = async () => {
@@ -498,7 +678,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onExitToLanding }) => {
     try {
       const res = await ispAdminCloseMonth(adminToken);
       if (!res.ok) {
-        showToast('Ошибка при закрытии расчётного периода');
+        showToast('Ошибка при закрытии расчётного периода', 'error');
         return;
       }
       setIsCloseMonthConfirmOpen(false);
@@ -512,13 +692,20 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onExitToLanding }) => {
   };
 
   const handleMarkInvoicePaid = async (invoiceId: string) => {
-    const ok = await ispAdminMarkInvoicePaid(adminToken, invoiceId);
-    if (!ok) {
-      showToast('Не удалось отметить счёт оплаченным');
-      return;
+    if (isMarkingInvoicePaid) return;
+    setIsMarkingInvoicePaid(true);
+    try {
+      const ok = await ispAdminMarkInvoicePaid(adminToken, invoiceId);
+      if (!ok) {
+        showToast('Не удалось отметить счёт оплаченным', 'error');
+        return;
+      }
+      setConfirmPayInvoice(null);
+      await loadAdminData();
+      showToast('Счёт отмечен как оплаченный, линия клиента активна');
+    } finally {
+      setIsMarkingInvoicePaid(false);
     }
-    await loadAdminData();
-    showToast('Счёт отмечен как оплаченный, линия клиента активна');
   };
 
   const buildAdminActHtml = (act: NonNullable<typeof actPreviewData>) => {
@@ -1047,12 +1234,17 @@ ${rowsHtml}
 
         {actionNotice && (
           <div
-            role="status"
+            role={actionNotice.type === 'error' ? 'alert' : 'status'}
             aria-live="polite"
-            className="fixed bottom-5 right-5 z-[60] max-w-[calc(100vw-2.5rem)] flex items-center gap-2 px-4 py-3 rounded-[16px] bg-[#14141A] text-white text-xs font-medium shadow-[0_20px_50px_-20px_rgba(20,20,26,0.55)]"
+            className={`fixed bottom-5 right-5 z-[60] max-w-[calc(100vw-2.5rem)] flex items-center gap-2 px-4 py-3 rounded-[16px] text-white text-xs font-medium shadow-[0_20px_50px_-20px_rgba(20,20,26,0.55)] ${
+              actionNotice.type === 'error' ? 'bg-rose-600' : 'bg-[#14141A]'
+            }`}
           >
-            <CheckCircleIcon size={15} className="text-[#6BFF91] shrink-0" />
-            <span>{actionNotice}</span>
+            <CheckCircleIcon
+              size={15}
+              className={actionNotice.type === 'error' ? 'text-white shrink-0' : 'text-[#6BFF91] shrink-0'}
+            />
+            <span>{actionNotice.text}</span>
           </div>
         )}
 
@@ -1076,70 +1268,6 @@ ${rowsHtml}
               {dbDiag?.hint && (
                 <div className="text-amber-800 bg-amber-50 p-2.5 rounded-lg border border-amber-300 text-[11px]">
                   💡 {dbDiag.hint}
-                  {/* Production .env & Integrations Readiness Checklist */}
-                  {systemHealth && (
-                    <div className="p-6 rounded-[22px] bg-white border border-[#E6E8F0] space-y-4">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div>
-                          <h3 className="text-[12px] font-bold uppercase tracking-[0.06em] text-[#14141A]">
-                            Готовность продакшена (.env и интеграции на сервере)
-                          </h3>
-                          <p className="text-xs text-[#6B7280] mt-0.5">
-                            Автоматическая проверка конфигурации сервера без раскрытия секретных ключей
-                          </p>
-                        </div>
-                      </div>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 text-xs">
-                        {[
-                          { label: 'MySQL (ISPmanager)', ok: systemHealth.dbConnected, note: systemHealth.dbConnected ? 'Подключена' : 'Нет связи' },
-                          { label: 'Yandex AI Studio (Realtime / GPT / TTS)', ok: systemHealth.yandexAiConfigured, note: systemHealth.yandexAiConfigured ? 'Настроен' : 'Нет ключей' },
-                          {
-                            label: 'Платёжный шлюз bePaid',
-                            ok: systemHealth.bepaidConfigured && !systemHealth.bepaidTestMode,
-                            warn: systemHealth.bepaidConfigured && systemHealth.bepaidTestMode,
-                            note: !systemHealth.bepaidConfigured
-                              ? 'Не настроен'
-                              : systemHealth.bepaidTestMode
-                              ? 'Тестовый режим'
-                              : systemHealth.bepaidEripLive
-                              ? 'Боевой + ЕРИП'
-                              : 'Боевой (карты)',
-                          },
-                          { label: 'SIP-шлюз Voximplant.ru', ok: systemHealth.voximplantConfigured, note: systemHealth.voximplantConfigured ? 'Настроен' : 'Нет ключей' },
-                          { label: 'Секрет /api/voice-webhook', ok: systemHealth.voiceWebhookSecretConfigured, note: systemHealth.voiceWebhookSecretConfigured ? 'Защищён' : 'Не задан' },
-                          {
-                            label: 'Telegram-бот и чат админа',
-                            ok: systemHealth.telegramBotConfigured && systemHealth.telegramAdminChatConfigured,
-                            note: systemHealth.telegramBotConfigured && systemHealth.telegramAdminChatConfigured ? 'Активен' : 'Не настроен',
-                          },
-                          { label: 'SMTP-почта (сброс паролей)', ok: systemHealth.smtpConfigured, note: systemHealth.smtpConfigured ? 'Настроен' : 'Fallback mail()' },
-                          { label: 'SMS-шлюз (SMS.by / RocketSMS)', ok: systemHealth.smsGatewayConfigured, note: systemHealth.smsGatewayConfigured ? 'Активен' : 'Не настроен' },
-                          { label: 'Google Calendar Service Account', ok: systemHealth.googleServiceAccountConfigured, note: systemHealth.googleServiceAccountConfigured ? 'Настроен (JWT)' : 'Опционально' },
-                          { label: 'Секрет авто-биллинга (CRON_SECRET)', ok: systemHealth.cronSecretConfigured, note: systemHealth.cronSecretConfigured ? 'Задан' : 'Не задан' },
-                        ].map((item) => (
-                          <div
-                            key={item.label}
-                            className="p-3 rounded-[14px] bg-[#F7F8FC] border border-[#ECEEF5] flex items-center justify-between gap-2"
-                          >
-                            <span className="font-medium text-[#14141A] truncate" title={item.label}>
-                              {item.label}
-                            </span>
-                            <span
-                              className={`px-2 py-0.5 rounded-full font-mono text-[10px] font-bold shrink-0 ${
-                                item.ok
-                                  ? 'bg-[#E7F8EE] text-[#16804A]'
-                                  : item.warn
-                                  ? 'bg-[#FEF3DC] text-[#B26A00]'
-                                  : 'bg-rose-50 text-rose-700'
-                              }`}
-                            >
-                              {item.note}
-                            </span>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
                 </div>
               )}
             </div>
@@ -1170,6 +1298,14 @@ ${rowsHtml}
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => openClientProfileModal(configuringClient)}
+                    className="px-4 py-2 rounded-full bg-[#F5F5F5] hover:bg-[#EBEBEB] text-black text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <SettingsIcon size={14} className="text-[#525866]" />
+                    <span>Профиль / Пароль</span>
+                  </button>
                   <button
                     type="button"
                     onClick={() => setConfigSubTab('tester')}
@@ -1231,9 +1367,15 @@ ${rowsHtml}
                     onSaveAgent={handleSaveConfiguredAgent}
                     sipSettings={clientSip}
                     onSaveSip={async (nextSip) => {
-                      await ispAdminSaveClientWorkspace(adminToken, configuringClient.id, { sipSettings: nextSip });
-                      setClientSip(nextSip);
-                      showToast('Настройки телефонии и перевода клиента сохранены');
+                      try {
+                        await ispAdminSaveClientWorkspace(adminToken, configuringClient.id, { sipSettings: nextSip });
+                        setClientSip(nextSip);
+                        await loadAdminData();
+                        showToast('Настройки телефонии и перевода клиента сохранены');
+                      } catch (err: any) {
+                        showToast(err?.message || 'Ошибка сохранения настроек телефонии', 'error');
+                        throw err;
+                      }
                     }}
                     numberRentalMode="own_sip"
                   />
@@ -1244,21 +1386,33 @@ ${rowsHtml}
                     onSaveAgent={handleSaveConfiguredAgent}
                     telegramSettings={clientTg}
                     onSaveTelegram={async (nextTg) => {
-                      await ispAdminSaveClientWorkspace(adminToken, configuringClient.id, { telegramSettings: nextTg });
-                      setClientTg(nextTg);
-                      showToast('Telegram-уведомления клиента сохранены');
+                      try {
+                        await ispAdminSaveClientWorkspace(adminToken, configuringClient.id, { telegramSettings: nextTg });
+                        setClientTg(nextTg);
+                        showToast('Telegram-уведомления клиента сохранены');
+                      } catch (err: any) {
+                        showToast(err?.message || 'Ошибка сохранения Telegram-настроек', 'error');
+                        throw err;
+                      }
                     }}
                     webhookSettings={clientWh}
                     onSaveWebhook={async (nextWh) => {
-                      await ispAdminSaveClientWorkspace(adminToken, configuringClient.id, { webhookSettings: nextWh });
-                      setClientWh(nextWh);
-                      showToast('CRM-вебхук клиента сохранён');
+                      try {
+                        await ispAdminSaveClientWorkspace(adminToken, configuringClient.id, { webhookSettings: nextWh });
+                        setClientWh(nextWh);
+                        showToast('CRM-вебхук клиента сохранён');
+                      } catch (err: any) {
+                        showToast(err?.message || 'Ошибка сохранения CRM-вебхука', 'error');
+                        throw err;
+                      }
                     }}
                     allowIntegrationSettings={true}
                     defaultOpenIntegrations={true}
                   />
                 ) : (
-                  <LiveBotTester agent={clientAgent} />
+                  <div className="max-w-lg mx-auto rounded-[28px] overflow-hidden shadow-[0_24px_60px_-20px_rgba(0,0,0,0.45)]">
+                    <LiveBotTester agent={clientAgent} />
+                  </div>
                 )}
               </div>
             </div>
@@ -1271,6 +1425,7 @@ ${rowsHtml}
                   monthlyInvoices={monthlyInvoices}
                   telephonyLogs={telephonyLogs}
                   leadRequests={leadRequests}
+                  systemHealth={systemHealth}
                   totalRevenueByn={totalRevenueByn}
                   totalMinutesSpent={totalMinutesSpent}
                   totalActiveClients={totalActiveClients}
@@ -1284,12 +1439,7 @@ ${rowsHtml}
                   onOpenFirstSip={() => {
                     const target = clients.find((c) => !c.assignedDid);
                     if (target) {
-                      setSelectedClientForSip(target);
-                      setSipFormDid(target.assignedDid || '');
-                      setSipFormServer(target.sipServer || 'sip.a1.by:5060');
-                      setSipFormLogin(target.sipLogin || '');
-                      setSipFormPassword('');
-                      setSipFormRegId(target.sipRegistrationId || '');
+                      openSipModalForClient(target);
                     } else {
                       setActiveTab('clients');
                       showToast('У всех клиентов линии привязаны — выберите компанию в таблице');
@@ -1307,15 +1457,26 @@ ${rowsHtml}
               {/* TAB 2: CLIENTS */}
               {activeTab === 'clients' && (
                 <div className="space-y-5">
-                  {leadRequests.filter((lr) => lr.status !== 'converted' && lr.status !== 'archived').length > 0 && (
-                    <div className="p-4 rounded-2xl bg-white border border-emerald-600/25  space-y-2.5">
-                      <div className="text-xs font-bold text-emerald-700 uppercase tracking-wider">
-                        🔥 Входящие заявки с сайта ({leadRequests.filter((lr) => lr.status !== 'converted' && lr.status !== 'archived').length})
+                  {leadRequests.length > 0 && (
+                    <div className="p-4 rounded-2xl bg-white border border-emerald-600/25 space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="text-xs font-bold text-emerald-700 uppercase tracking-wider">
+                          🔥 Входящие заявки с сайта ({leadRequests.filter((lr) => lr.status !== 'converted' && lr.status !== 'archived').length} активных)
+                        </div>
+                        {leadRequests.some((lr) => lr.status === 'converted' || lr.status === 'archived') && (
+                          <button
+                            type="button"
+                            onClick={() => setShowArchivedLeads((v) => !v)}
+                            className="text-[11px] font-semibold text-[#525866] hover:text-[#14141A] cursor-pointer"
+                          >
+                            {showArchivedLeads ? 'Скрыть архив и подключённых' : `Показать историю (${leadRequests.filter((lr) => lr.status === 'converted' || lr.status === 'archived').length})`}
+                          </button>
+                        )}
                       </div>
                       <div className="divide-y divide-black/[0.06]">
                         {leadRequests
-                          .filter((lr) => lr.status !== 'converted' && lr.status !== 'archived')
-                          .slice(0, 8)
+                          .filter((lr) => showArchivedLeads || (lr.status !== 'converted' && lr.status !== 'archived'))
+                          .slice(0, showArchivedLeads ? 25 : 8)
                           .map((lr) => (
                             <div
                               key={lr.id}
@@ -1333,6 +1494,16 @@ ${rowsHtml}
                                       В работе
                                     </span>
                                   )}
+                                  {lr.status === 'converted' && (
+                                    <span className="px-2 py-0.5 rounded-full bg-[#E7F8EE] text-[#16804A] text-[10px] font-semibold">
+                                      Подключён
+                                    </span>
+                                  )}
+                                  {lr.status === 'archived' && (
+                                    <span className="px-2 py-0.5 rounded-full bg-[#F4F5FA] text-[#6B7280] text-[10px] font-semibold">
+                                      Архив
+                                    </span>
+                                  )}
                                 </div>
                                 <div className="text-[#737373] font-mono text-[11px]">
                                   {lr.ownerPhone}
@@ -1347,7 +1518,7 @@ ${rowsHtml}
                                 ) : null}
                               </div>
                               <div className="flex flex-wrap items-center gap-1.5 shrink-0 self-start sm:self-auto">
-                                {lr.status !== 'in_progress' && (
+                                {lr.status !== 'in_progress' && lr.status !== 'converted' && (
                                   <button
                                     type="button"
                                     onClick={() => void handleUpdateLeadRequestStatus(lr.id, 'in_progress')}
@@ -1356,20 +1527,24 @@ ${rowsHtml}
                                     В работе
                                   </button>
                                 )}
-                                <button
-                                  type="button"
-                                  onClick={() => void handleUpdateLeadRequestStatus(lr.id, 'archived')}
-                                  className="px-3 py-1.5 rounded-full bg-[#F5F5F5] hover:bg-[#E5E5E5] text-[#525252] font-semibold text-xs cursor-pointer"
-                                >
-                                  В архив
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => openCreateFromLead(lr)}
-                                  className="px-3.5 py-1.5 rounded-full bg-[#0A0A0A] hover:bg-[#262626] text-white font-semibold text-xs cursor-pointer"
-                                >
-                                  Создать аккаунт →
-                                </button>
+                                {lr.status !== 'archived' && lr.status !== 'converted' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleUpdateLeadRequestStatus(lr.id, 'archived')}
+                                    className="px-3 py-1.5 rounded-full bg-[#F5F5F5] hover:bg-[#E5E5E5] text-[#525252] font-semibold text-xs cursor-pointer"
+                                  >
+                                    В архив
+                                  </button>
+                                )}
+                                {lr.status !== 'converted' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => openCreateFromLead(lr)}
+                                    className="px-3.5 py-1.5 rounded-full bg-[#0A0A0A] hover:bg-[#262626] text-white font-semibold text-xs cursor-pointer"
+                                  >
+                                    Создать аккаунт →
+                                  </button>
+                                )}
                               </div>
                             </div>
                           ))}
@@ -1473,34 +1648,46 @@ ${rowsHtml}
                                   )}
                                 </td>
                                 <td className="px-2.5 py-3 whitespace-nowrap">
-                                  <button
-                                    type="button"
-                                    onClick={() => handleToggleClientActive(client.id)}
-                                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10.5px] font-semibold cursor-pointer transition-colors ${
-                                      client.isActive
-                                        ? 'bg-[#E7F8EE] text-[#16804A] hover:bg-[#d5f3e2]'
-                                        : 'bg-[#FEF3DC] text-[#B26A00] hover:bg-[#fde8be]'
-                                    }`}
-                                  >
-                                    <span className={`w-1.5 h-1.5 rounded-full ${client.isActive ? 'bg-[#16804A]' : 'bg-[#B26A00]'}`} />
-                                    {client.isActive ? 'Активен' : 'Пауза'}
-                                  </button>
+                                  <div className="flex flex-col items-start gap-1">
+                                    <button
+                                      type="button"
+                                      onClick={() => handleToggleClientActive(client.id)}
+                                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10.5px] font-semibold cursor-pointer transition-colors ${
+                                        client.isActive
+                                          ? 'bg-[#E7F8EE] text-[#16804A] hover:bg-[#d5f3e2]'
+                                          : 'bg-[#FEF3DC] text-[#B26A00] hover:bg-[#fde8be]'
+                                      }`}
+                                    >
+                                      <span className={`w-1.5 h-1.5 rounded-full ${client.isActive ? 'bg-[#16804A]' : 'bg-[#B26A00]'}`} />
+                                      {client.isActive ? 'Активен' : 'Пауза'}
+                                    </button>
+                                    {client.billingStatus === 'suspended' && (
+                                      <span className="px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 text-[10px] font-semibold">
+                                        Лимит / долг
+                                      </span>
+                                    )}
+                                    {client.billingStatus === 'grace' && (
+                                      <span className="px-2 py-0.5 rounded-full bg-[#FEF3DC] text-[#B26A00] text-[10px] font-semibold">
+                                        Льготный срок
+                                      </span>
+                                    )}
+                                  </div>
                                 </td>
                                 <td className="px-2.5 py-3 text-right">
                                   <div className="flex flex-wrap 2xl:flex-nowrap items-center gap-1.5 justify-end">
                                     <button
                                       type="button"
-                                      onClick={() => {
-                                        setSelectedClientForSip(client);
-                                        setSipFormDid(client.assignedDid || '');
-                                        setSipFormServer(client.sipServer || 'sip.a1.by:5060');
-                                        setSipFormLogin(client.sipLogin || '');
-                                        setSipFormPassword('');
-                                        setSipFormRegId(client.sipRegistrationId || '');
-                                      }}
+                                      onClick={() => openClientProfileModal(client)}
+                                      className="px-2.5 py-1.5 rounded-full bg-[#F4F5FA] hover:bg-[#E6E8F0] text-[#14141A] font-semibold text-[11px] whitespace-nowrap transition-colors cursor-pointer"
+                                    >
+                                      Профиль
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => openSipModalForClient(client)}
                                       className="px-2.5 py-1.5 rounded-full bg-[#EEF0FF] hover:bg-[#dfe3ff] text-[#2F44FF] font-semibold text-[11px] whitespace-nowrap transition-colors cursor-pointer"
                                     >
-                                      Линия А1
+                                      SIP-линия
                                     </button>
                                     <button
                                       type="button"
@@ -1519,70 +1706,6 @@ ${rowsHtml}
                       </table>
                     </div>
                   </div>
-                  {/* Production .env & Integrations Readiness Checklist */}
-                  {systemHealth && (
-                    <div className="p-6 rounded-[22px] bg-white border border-[#E6E8F0] space-y-4">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div>
-                          <h3 className="text-[12px] font-bold uppercase tracking-[0.06em] text-[#14141A]">
-                            Готовность продакшена (.env и интеграции на сервере)
-                          </h3>
-                          <p className="text-xs text-[#6B7280] mt-0.5">
-                            Автоматическая проверка конфигурации сервера без раскрытия секретных ключей
-                          </p>
-                        </div>
-                      </div>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 text-xs">
-                        {[
-                          { label: 'MySQL (ISPmanager)', ok: systemHealth.dbConnected, note: systemHealth.dbConnected ? 'Подключена' : 'Нет связи' },
-                          { label: 'Yandex AI Studio (Realtime / GPT / TTS)', ok: systemHealth.yandexAiConfigured, note: systemHealth.yandexAiConfigured ? 'Настроен' : 'Нет ключей' },
-                          {
-                            label: 'Платёжный шлюз bePaid',
-                            ok: systemHealth.bepaidConfigured && !systemHealth.bepaidTestMode,
-                            warn: systemHealth.bepaidConfigured && systemHealth.bepaidTestMode,
-                            note: !systemHealth.bepaidConfigured
-                              ? 'Не настроен'
-                              : systemHealth.bepaidTestMode
-                              ? 'Тестовый режим'
-                              : systemHealth.bepaidEripLive
-                              ? 'Боевой + ЕРИП'
-                              : 'Боевой (карты)',
-                          },
-                          { label: 'SIP-шлюз Voximplant.ru', ok: systemHealth.voximplantConfigured, note: systemHealth.voximplantConfigured ? 'Настроен' : 'Нет ключей' },
-                          { label: 'Секрет /api/voice-webhook', ok: systemHealth.voiceWebhookSecretConfigured, note: systemHealth.voiceWebhookSecretConfigured ? 'Защищён' : 'Не задан' },
-                          {
-                            label: 'Telegram-бот и чат админа',
-                            ok: systemHealth.telegramBotConfigured && systemHealth.telegramAdminChatConfigured,
-                            note: systemHealth.telegramBotConfigured && systemHealth.telegramAdminChatConfigured ? 'Активен' : 'Не настроен',
-                          },
-                          { label: 'SMTP-почта (сброс паролей)', ok: systemHealth.smtpConfigured, note: systemHealth.smtpConfigured ? 'Настроен' : 'Fallback mail()' },
-                          { label: 'SMS-шлюз (SMS.by / RocketSMS)', ok: systemHealth.smsGatewayConfigured, note: systemHealth.smsGatewayConfigured ? 'Активен' : 'Не настроен' },
-                          { label: 'Google Calendar Service Account', ok: systemHealth.googleServiceAccountConfigured, note: systemHealth.googleServiceAccountConfigured ? 'Настроен (JWT)' : 'Опционально' },
-                          { label: 'Секрет авто-биллинга (CRON_SECRET)', ok: systemHealth.cronSecretConfigured, note: systemHealth.cronSecretConfigured ? 'Задан' : 'Не задан' },
-                        ].map((item) => (
-                          <div
-                            key={item.label}
-                            className="p-3 rounded-[14px] bg-[#F7F8FC] border border-[#ECEEF5] flex items-center justify-between gap-2"
-                          >
-                            <span className="font-medium text-[#14141A] truncate" title={item.label}>
-                              {item.label}
-                            </span>
-                            <span
-                              className={`px-2 py-0.5 rounded-full font-mono text-[10px] font-bold shrink-0 ${
-                                item.ok
-                                  ? 'bg-[#E7F8EE] text-[#16804A]'
-                                  : item.warn
-                                  ? 'bg-[#FEF3DC] text-[#B26A00]'
-                                  : 'bg-rose-50 text-rose-700'
-                              }`}
-                            >
-                              {item.note}
-                            </span>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
                 </div>
               )}
 
@@ -1608,10 +1731,40 @@ ${rowsHtml}
                   </div>
 
                   <div className="bg-white border border-[#E6E8F0] rounded-[22px] overflow-hidden shadow-[0_10px_28px_-20px_rgba(20,20,26,0.14)]">
-                    <div className="px-5 py-3.5 border-b border-[#ECEEF5] flex items-center justify-between">
+                    <div className="px-5 py-3.5 border-b border-[#ECEEF5] flex flex-wrap items-center justify-between gap-2">
                       <h3 className="text-[11.5px] font-bold text-[#14141A] uppercase tracking-[0.06em]">
                         Счета по месяцам ({monthlyInvoices.length})
                       </h3>
+                      <div className="inline-flex flex-wrap items-center gap-1 p-1 rounded-full bg-[#F7F8FC] border border-[#E6E8F0]">
+                        {[
+                          { id: 'all' as const, label: `Все (${monthlyInvoices.length})` },
+                          {
+                            id: 'unpaid' as const,
+                            label: `К оплате (${monthlyInvoices.filter((i) => i.status !== 'paid').length})`,
+                          },
+                          {
+                            id: 'overdue' as const,
+                            label: `Просрочка (${monthlyInvoices.filter((i) => i.status === 'overdue').length})`,
+                          },
+                          {
+                            id: 'paid' as const,
+                            label: `Оплачены (${monthlyInvoices.filter((i) => i.status === 'paid').length})`,
+                          },
+                        ].map((bf) => (
+                          <button
+                            key={bf.id}
+                            type="button"
+                            onClick={() => setBillingFilter(bf.id)}
+                            className={`px-2.5 py-1 rounded-full text-[11px] font-semibold transition-colors cursor-pointer ${
+                              billingFilter === bf.id
+                                ? 'bg-[#2F44FF] text-white'
+                                : 'text-[#6B7280] hover:text-[#14141A]'
+                            }`}
+                          >
+                            {bf.label}
+                          </button>
+                        ))}
+                      </div>
                     </div>
                     <div className="overflow-x-auto voxi-scroll" role="region" tabIndex={0} aria-label="Таблица данных, прокручивается по горизонтали">
                       <table className="w-full text-left text-xs">
@@ -1627,14 +1780,23 @@ ${rowsHtml}
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-[#ECEEF5]">
-                          {monthlyInvoices.length === 0 ? (
-                            <tr>
-                              <td colSpan={7} className="px-4 py-8 text-center text-[#717684]">
-                                Ежемесячных счетов пока нет
-                              </td>
-                            </tr>
-                          ) : (
-                            monthlyInvoices.map((inv) => (
+                          {(() => {
+                            const visibleInvoices = monthlyInvoices.filter((inv) => {
+                              if (billingFilter === 'unpaid') return inv.status !== 'paid';
+                              if (billingFilter === 'overdue') return inv.status === 'overdue';
+                              if (billingFilter === 'paid') return inv.status === 'paid';
+                              return true;
+                            });
+                            if (visibleInvoices.length === 0) {
+                              return (
+                                <tr>
+                                  <td colSpan={7} className="px-4 py-8 text-center text-[#717684]">
+                                    Счетов по выбранному фильтру пока нет
+                                  </td>
+                                </tr>
+                              );
+                            }
+                            return visibleInvoices.map((inv) => (
                               <tr key={inv.id} className="hover:bg-[#F7F8FC]/80 transition-colors">
                                 <td className="px-3 py-3 max-w-[190px]">
                                   <div className="font-semibold text-[#14141A] truncate" title={inv.companyName}>{inv.companyName}</div>
@@ -1690,7 +1852,7 @@ ${rowsHtml}
                                     {inv.status !== 'paid' && (
                                       <button
                                         type="button"
-                                        onClick={() => handleMarkInvoicePaid(inv.id)}
+                                        onClick={() => setConfirmPayInvoice(inv)}
                                         className="px-2.5 py-1.5 rounded-full bg-[#14141A] hover:bg-[#16804A] text-white text-[11px] font-semibold whitespace-nowrap transition-colors cursor-pointer"
                                       >
                                         Оплачен
@@ -1699,8 +1861,8 @@ ${rowsHtml}
                                   </div>
                                 </td>
                               </tr>
-                            ))
-                          )}
+                            ));
+                          })()}
                         </tbody>
                       </table>
                     </div>
@@ -1727,7 +1889,13 @@ ${rowsHtml}
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-[#ECEEF5]">
-                          {transactions.map((tx) => (
+                          {transactions.length === 0 ? (
+                            <tr>
+                              <td colSpan={7} className="px-4 py-8 text-center text-[#717684]">
+                                Оплаченных транзакций пока нет
+                              </td>
+                            </tr>
+                          ) : transactions.map((tx) => (
                             <tr key={tx.id} className="hover:bg-[#F7F8FC]/80 transition-colors">
                               <td className="px-3 py-3 max-w-[190px]">
                                 <div className="font-semibold text-[#14141A] truncate" title={tx.clientName}>{tx.clientName}</div>
@@ -1762,75 +1930,15 @@ ${rowsHtml}
                       </table>
                     </div>
                   </div>
-                  {/* Production .env & Integrations Readiness Checklist */}
-                  {systemHealth && (
-                    <div className="p-6 rounded-[22px] bg-white border border-[#E6E8F0] space-y-4">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div>
-                          <h3 className="text-[12px] font-bold uppercase tracking-[0.06em] text-[#14141A]">
-                            Готовность продакшена (.env и интеграции на сервере)
-                          </h3>
-                          <p className="text-xs text-[#6B7280] mt-0.5">
-                            Автоматическая проверка конфигурации сервера без раскрытия секретных ключей
-                          </p>
-                        </div>
-                      </div>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 text-xs">
-                        {[
-                          { label: 'MySQL (ISPmanager)', ok: systemHealth.dbConnected, note: systemHealth.dbConnected ? 'Подключена' : 'Нет связи' },
-                          { label: 'Yandex AI Studio (Realtime / GPT / TTS)', ok: systemHealth.yandexAiConfigured, note: systemHealth.yandexAiConfigured ? 'Настроен' : 'Нет ключей' },
-                          {
-                            label: 'Платёжный шлюз bePaid',
-                            ok: systemHealth.bepaidConfigured && !systemHealth.bepaidTestMode,
-                            warn: systemHealth.bepaidConfigured && systemHealth.bepaidTestMode,
-                            note: !systemHealth.bepaidConfigured
-                              ? 'Не настроен'
-                              : systemHealth.bepaidTestMode
-                              ? 'Тестовый режим'
-                              : systemHealth.bepaidEripLive
-                              ? 'Боевой + ЕРИП'
-                              : 'Боевой (карты)',
-                          },
-                          { label: 'SIP-шлюз Voximplant.ru', ok: systemHealth.voximplantConfigured, note: systemHealth.voximplantConfigured ? 'Настроен' : 'Нет ключей' },
-                          { label: 'Секрет /api/voice-webhook', ok: systemHealth.voiceWebhookSecretConfigured, note: systemHealth.voiceWebhookSecretConfigured ? 'Защищён' : 'Не задан' },
-                          {
-                            label: 'Telegram-бот и чат админа',
-                            ok: systemHealth.telegramBotConfigured && systemHealth.telegramAdminChatConfigured,
-                            note: systemHealth.telegramBotConfigured && systemHealth.telegramAdminChatConfigured ? 'Активен' : 'Не настроен',
-                          },
-                          { label: 'SMTP-почта (сброс паролей)', ok: systemHealth.smtpConfigured, note: systemHealth.smtpConfigured ? 'Настроен' : 'Fallback mail()' },
-                          { label: 'SMS-шлюз (SMS.by / RocketSMS)', ok: systemHealth.smsGatewayConfigured, note: systemHealth.smsGatewayConfigured ? 'Активен' : 'Не настроен' },
-                          { label: 'Google Calendar Service Account', ok: systemHealth.googleServiceAccountConfigured, note: systemHealth.googleServiceAccountConfigured ? 'Настроен (JWT)' : 'Опционально' },
-                          { label: 'Секрет авто-биллинга (CRON_SECRET)', ok: systemHealth.cronSecretConfigured, note: systemHealth.cronSecretConfigured ? 'Задан' : 'Не задан' },
-                        ].map((item) => (
-                          <div
-                            key={item.label}
-                            className="p-3 rounded-[14px] bg-[#F7F8FC] border border-[#ECEEF5] flex items-center justify-between gap-2"
-                          >
-                            <span className="font-medium text-[#14141A] truncate" title={item.label}>
-                              {item.label}
-                            </span>
-                            <span
-                              className={`px-2 py-0.5 rounded-full font-mono text-[10px] font-bold shrink-0 ${
-                                item.ok
-                                  ? 'bg-[#E7F8EE] text-[#16804A]'
-                                  : item.warn
-                                  ? 'bg-[#FEF3DC] text-[#B26A00]'
-                                  : 'bg-rose-50 text-rose-700'
-                              }`}
-                            >
-                              {item.note}
-                            </span>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
                 </div>
               )}
 
               {/* TAB 4: TELEPHONY */}
-              {activeTab === 'telephony' && (
+              {activeTab === 'telephony' && (() => {
+                const testCallsCount = telephonyLogs.filter((l) => l.isTest).length;
+                const scopedLogs = showTestTelephony ? telephonyLogs : telephonyLogs.filter((l) => !l.isTest);
+                const visibleLogs = scopedLogs.filter((l) => telephonyFilter === 'all' || l.status === telephonyFilter);
+                return (
                 <div className="space-y-5">
                   <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
                     <div>
@@ -1842,42 +1950,61 @@ ${rowsHtml}
                       </p>
                     </div>
 
-                    <div className="inline-flex flex-wrap items-center gap-1 p-1 rounded-full bg-white border border-[#E6E8F0] self-start sm:self-auto">
-                      {[
-                        { id: 'all' as const, label: `Все (${telephonyLogs.length})` },
-                        {
-                          id: 'lead_captured' as const,
-                          label: `Заявки (${telephonyLogs.filter((l) => l.status === 'lead_captured').length})`,
-                        },
-                        {
-                          id: 'transferred' as const,
-                          label: `Перевод (${telephonyLogs.filter((l) => l.status === 'transferred').length})`,
-                        },
-                        {
-                          id: 'amd_filtered' as const,
-                          label: `AMD (${telephonyLogs.filter((l) => l.status === 'amd_filtered').length})`,
-                        },
-                      ].map((f) => (
+                    <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+                      {testCallsCount > 0 && (
                         <button
-                          key={f.id}
                           type="button"
-                          onClick={() => setTelephonyFilter(f.id)}
-                          className={`px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
-                            telephonyFilter === f.id
-                              ? 'bg-[#2F44FF] text-white shadow-[0_6px_14px_-6px_rgba(47,68,255,0.7)]'
-                              : 'text-[#6B7280] hover:text-[#14141A]'
+                          onClick={() => setShowTestTelephony((v) => !v)}
+                          className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors cursor-pointer ${
+                            showTestTelephony
+                              ? 'bg-[#14141A] text-white border-[#14141A]'
+                              : 'bg-white text-[#525866] border-[#E6E8F0] hover:text-[#14141A]'
                           }`}
                         >
-                          {f.label}
+                          {showTestTelephony ? `Скрыть тестовые (${testCallsCount})` : `Показать тестовые (${testCallsCount})`}
                         </button>
-                      ))}
+                      )}
+                      <div className="inline-flex flex-wrap items-center gap-1 p-1 rounded-full bg-white border border-[#E6E8F0]">
+                        {[
+                          { id: 'all' as const, label: `Все (${scopedLogs.length})` },
+                          {
+                            id: 'lead_captured' as const,
+                            label: `Заявки (${scopedLogs.filter((l) => l.status === 'lead_captured').length})`,
+                          },
+                          {
+                            id: 'transferred' as const,
+                            label: `Перевод (${scopedLogs.filter((l) => l.status === 'transferred').length})`,
+                          },
+                          {
+                            id: 'amd_filtered' as const,
+                            label: `AMD (${scopedLogs.filter((l) => l.status === 'amd_filtered').length})`,
+                          },
+                        ].map((f) => (
+                          <button
+                            key={f.id}
+                            type="button"
+                            onClick={() => setTelephonyFilter(f.id)}
+                            className={`px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+                              telephonyFilter === f.id
+                                ? 'bg-[#2F44FF] text-white shadow-[0_6px_14px_-6px_rgba(47,68,255,0.7)]'
+                                : 'text-[#6B7280] hover:text-[#14141A]'
+                            }`}
+                          >
+                            {f.label}
+                          </button>
+                        ))}
+                      </div>
                     </div>
                   </div>
 
                   <div className="bg-white border border-[#E6E8F0] rounded-[22px] overflow-hidden shadow-[0_10px_28px_-20px_rgba(20,20,26,0.14)] divide-y divide-[#ECEEF5]">
-                    {telephonyLogs
-                      .filter((l) => telephonyFilter === 'all' || l.status === telephonyFilter)
-                      .map((log) => (
+                    {visibleLogs.length === 0 ? (
+                      <div className="p-10 text-center text-xs text-[#717684]">
+                        {scopedLogs.length === 0 && testCallsCount > 0
+                          ? 'Реальных телефонных вызовов пока нет (есть только браузерные тесты).'
+                          : 'Звонков по выбранному фильтру пока нет.'}
+                      </div>
+                    ) : visibleLogs.map((log) => (
                       <div key={log.id} className="p-4 sm:p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-xs hover:bg-[#F7F8FC]/60 transition-colors">
                         <div className="space-y-1.5 min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-2">
@@ -1885,6 +2012,11 @@ ${rowsHtml}
                             <span className="px-2.5 py-0.5 rounded-full text-[10.5px] font-semibold bg-[#EEF0FF] text-[#2F44FF]">
                               {log.assistantVoice === 'anna' ? 'Голос: Анна' : 'Голос: Максим'}
                             </span>
+                            {log.isTest && (
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#F4F5FA] text-[#525866] border border-[#E6E8F0]">
+                                Тест в браузере
+                              </span>
+                            )}
                             <span className="text-[#717684] text-[11px] font-mono">{log.timestamp}</span>
                           </div>
                           <div className="text-[#525866]">
@@ -1918,72 +2050,9 @@ ${rowsHtml}
                       </div>
                     ))}
                   </div>
-                  {/* Production .env & Integrations Readiness Checklist */}
-                  {systemHealth && (
-                    <div className="p-6 rounded-[22px] bg-white border border-[#E6E8F0] space-y-4">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div>
-                          <h3 className="text-[12px] font-bold uppercase tracking-[0.06em] text-[#14141A]">
-                            Готовность продакшена (.env и интеграции на сервере)
-                          </h3>
-                          <p className="text-xs text-[#6B7280] mt-0.5">
-                            Автоматическая проверка конфигурации сервера без раскрытия секретных ключей
-                          </p>
-                        </div>
-                      </div>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 text-xs">
-                        {[
-                          { label: 'MySQL (ISPmanager)', ok: systemHealth.dbConnected, note: systemHealth.dbConnected ? 'Подключена' : 'Нет связи' },
-                          { label: 'Yandex AI Studio (Realtime / GPT / TTS)', ok: systemHealth.yandexAiConfigured, note: systemHealth.yandexAiConfigured ? 'Настроен' : 'Нет ключей' },
-                          {
-                            label: 'Платёжный шлюз bePaid',
-                            ok: systemHealth.bepaidConfigured && !systemHealth.bepaidTestMode,
-                            warn: systemHealth.bepaidConfigured && systemHealth.bepaidTestMode,
-                            note: !systemHealth.bepaidConfigured
-                              ? 'Не настроен'
-                              : systemHealth.bepaidTestMode
-                              ? 'Тестовый режим'
-                              : systemHealth.bepaidEripLive
-                              ? 'Боевой + ЕРИП'
-                              : 'Боевой (карты)',
-                          },
-                          { label: 'SIP-шлюз Voximplant.ru', ok: systemHealth.voximplantConfigured, note: systemHealth.voximplantConfigured ? 'Настроен' : 'Нет ключей' },
-                          { label: 'Секрет /api/voice-webhook', ok: systemHealth.voiceWebhookSecretConfigured, note: systemHealth.voiceWebhookSecretConfigured ? 'Защищён' : 'Не задан' },
-                          {
-                            label: 'Telegram-бот и чат админа',
-                            ok: systemHealth.telegramBotConfigured && systemHealth.telegramAdminChatConfigured,
-                            note: systemHealth.telegramBotConfigured && systemHealth.telegramAdminChatConfigured ? 'Активен' : 'Не настроен',
-                          },
-                          { label: 'SMTP-почта (сброс паролей)', ok: systemHealth.smtpConfigured, note: systemHealth.smtpConfigured ? 'Настроен' : 'Fallback mail()' },
-                          { label: 'SMS-шлюз (SMS.by / RocketSMS)', ok: systemHealth.smsGatewayConfigured, note: systemHealth.smsGatewayConfigured ? 'Активен' : 'Не настроен' },
-                          { label: 'Google Calendar Service Account', ok: systemHealth.googleServiceAccountConfigured, note: systemHealth.googleServiceAccountConfigured ? 'Настроен (JWT)' : 'Опционально' },
-                          { label: 'Секрет авто-биллинга (CRON_SECRET)', ok: systemHealth.cronSecretConfigured, note: systemHealth.cronSecretConfigured ? 'Задан' : 'Не задан' },
-                        ].map((item) => (
-                          <div
-                            key={item.label}
-                            className="p-3 rounded-[14px] bg-[#F7F8FC] border border-[#ECEEF5] flex items-center justify-between gap-2"
-                          >
-                            <span className="font-medium text-[#14141A] truncate" title={item.label}>
-                              {item.label}
-                            </span>
-                            <span
-                              className={`px-2 py-0.5 rounded-full font-mono text-[10px] font-bold shrink-0 ${
-                                item.ok
-                                  ? 'bg-[#E7F8EE] text-[#16804A]'
-                                  : item.warn
-                                  ? 'bg-[#FEF3DC] text-[#B26A00]'
-                                  : 'bg-rose-50 text-rose-700'
-                              }`}
-                            >
-                              {item.note}
-                            </span>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
                 </div>
-              )}
+                );
+              })()}
 
               {/* TAB 5: SETTINGS (Roomify 2-Column Bento) */}
               {activeTab === 'settings' && (
@@ -2045,7 +2114,7 @@ ${rowsHtml}
                           УНП 193991846
                         </div>
                         <p className="text-xs text-white/80 leading-relaxed pt-1">
-                          220045, Республика Беларусь, г. Минск, ул. Наполеона Орды, д. 11, кв. 58. Первичные учётные документы формируются единолично согласно постановлению Минфина РБ № 13.
+                          220045, Республика Беларусь, г. Минск, ул. Наполеона Орды, д. 11, кв. 58. Р/с (IBAN): BY88ALFA30132G19399184600000 в ЗАО «Альфа-Банк», БИК ALFABY2X. Первичные учётные документы формируются единолично согласно постановлению Минфина РБ № 13.
                         </p>
                       </div>
                       <div className="space-y-3">
@@ -2056,9 +2125,9 @@ ${rowsHtml}
                           type="button"
                           onClick={() => {
                             void navigator.clipboard?.writeText(
-                              'ИП Беляков Кирилл Олегович, УНП 193991846, 220045, Республика Беларусь, г. Минск, ул. Наполеона Орды, д. 11, кв. 58'
+                              'ИП Беляков Кирилл Олегович, УНП 193991846, 220045, Республика Беларусь, г. Минск, ул. Наполеона Орды, д. 11, кв. 58, р/с BY88ALFA30132G19399184600000 в ЗАО «Альфа-Банк», БИК ALFABY2X'
                             );
-                            showToast('Реквизиты ИП скопированы в буфер обмена');
+                            showToast('Реквизиты ИП и IBAN скопированы в буфер обмена');
                           }}
                           className="w-full py-2.5 px-4 rounded-full bg-white text-[#14141A] hover:bg-[#F4F5FA] text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                         >
@@ -2190,21 +2259,22 @@ ${rowsHtml}
         </div>
       )}
 
-      {/* Modal 1: A1 Virtual PBX Line Assignment */}
+      {/* Modal 1: Virtual PBX SIP Line Assignment */}
       {selectedClientForSip && (
         <div
           role="dialog"
           aria-modal="true"
-          aria-label="Настройка линии Виртуальной АТС А1"
+          aria-label="Настройка SIP-линии ВАТС клиента"
           className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4"
         >
           <div className="bg-white border border-black/[0.08] rounded-[24px] p-6 max-w-md w-full space-y-4 shadow-[0_28px_70px_-24px_rgba(0,0,0,0.35)]">
             <div className="flex items-center justify-between">
-              <h3 className="font-medium text-black text-sm">Привязка номера из Виртуальной АТС А1</h3>
+              <h3 className="font-semibold text-black text-sm">Привязка SIP-линии ВАТС клиента</h3>
               <button
                 type="button"
+                aria-label="Закрыть"
                 onClick={() => setSelectedClientForSip(null)}
-                className="text-[#737373] hover:text-black cursor-pointer"
+                className="text-[#737373] hover:text-black cursor-pointer p-1"
               >
                 ✕
               </button>
@@ -2215,6 +2285,45 @@ ${rowsHtml}
             </div>
 
             <div className="space-y-3 text-xs">
+              <div>
+                <label className="block text-[#404040] mb-1">Оператор / ВАТС:</label>
+                <div className="grid grid-cols-5 gap-1">
+                  {(
+                    [
+                      { id: 'a1', label: 'А1', srv: 'sip.a1.by:5060' },
+                      { id: 'mts', label: 'МТС', srv: 'sip.mts.by:5060' },
+                      { id: 'beltelecom', label: 'БТК', srv: 'sip.beltelecom.by:5060' },
+                      { id: 'life', label: 'life:)', srv: 'sip.life.com.by:5060' },
+                      { id: 'other', label: 'Другая', srv: '' },
+                    ] as const
+                  ).map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => {
+                        setSipFormProvider(p.id);
+                        if (
+                          p.srv &&
+                          (!sipFormServer.trim() ||
+                            ['sip.a1.by:5060', 'sip.mts.by:5060', 'sip.beltelecom.by:5060', 'sip.life.com.by:5060'].includes(
+                              sipFormServer.trim()
+                            ))
+                        ) {
+                          setSipFormServer(p.srv);
+                        }
+                      }}
+                      className={`py-1.5 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer ${
+                        sipFormProvider === p.id
+                          ? 'bg-[#14141A] text-white'
+                          : 'bg-[#F5F5F5] text-[#525252] hover:bg-[#EBEBEB]'
+                      }`}
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
               <div>
                 <label className="block text-[#404040] mb-1">Номер линии клиента (АОН / SIP DID):</label>
                 <input
@@ -2276,10 +2385,11 @@ ${rowsHtml}
             <div className="flex items-center gap-2 pt-2">
               <button
                 type="button"
+                disabled={isSavingSip}
                 onClick={handleSaveClientSip}
-                className="flex-1 py-2.5 rounded-full bg-[#0A0A0A] hover:bg-[#262626] text-white font-medium text-xs transition-colors cursor-pointer"
+                className="flex-1 py-2.5 rounded-full bg-[#0A0A0A] hover:bg-[#262626] text-white font-medium text-xs transition-colors cursor-pointer disabled:opacity-50"
               >
-                Сохранить линию А1
+                {isSavingSip ? 'Сохранение…' : 'Сохранить SIP-линию'}
               </button>
               <button
                 type="button"
@@ -2288,6 +2398,259 @@ ${rowsHtml}
               >
                 Отмена
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal 5: Confirm Mark Invoice Paid */}
+      {confirmPayInvoice && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Подтверждение оплаты счёта"
+          className="fixed inset-0 z-50 bg-[#14141A]/45 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div className="bg-white border border-[#E6E8F0] rounded-[24px] p-6 max-w-md w-full space-y-4 shadow-[0_28px_70px_-24px_rgba(20,20,26,0.35)]">
+            <div className="flex items-center justify-between">
+              <h3 className="font-bold text-[#14141A] text-base">Отметить счёт оплаченным?</h3>
+              <button
+                type="button"
+                aria-label="Закрыть"
+                onClick={() => setConfirmPayInvoice(null)}
+                className="text-[#717684] hover:text-[#14141A] cursor-pointer p-1"
+              >
+                ✕
+              </button>
+            </div>
+            <div className="p-3.5 rounded-[14px] bg-[#F7F8FC] border border-[#ECEEF5] space-y-1 text-xs">
+              <div className="font-semibold text-[#14141A]">{confirmPayInvoice.companyName}</div>
+              <div className="text-[#525866] font-mono">
+                Счёт {confirmPayInvoice.invoiceNumber} • Период {confirmPayInvoice.periodYm}
+              </div>
+              <div className="text-[#14141A] font-mono font-bold text-sm pt-1">
+                Сумма к проведению: {confirmPayInvoice.remainingDueByn.toFixed(2)} BYN
+              </div>
+            </div>
+            <p className="text-xs text-[#525866] leading-relaxed">
+              Оплата будет зафиксирована как безналичный перевод по р/с, сформируется транзакция в журнале актов, а заблокированная линия клиента автоматически активируется.
+            </p>
+            <div className="flex items-center gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setConfirmPayInvoice(null)}
+                className="flex-1 py-2.5 rounded-full bg-[#F4F5FA] hover:bg-[#ECEEF5] text-[#14141A] font-semibold text-xs transition-colors cursor-pointer"
+              >
+                Отмена
+              </button>
+              <button
+                type="button"
+                disabled={isMarkingInvoicePaid}
+                onClick={() => void handleMarkInvoicePaid(confirmPayInvoice.id)}
+                className="flex-1 py-2.5 rounded-full bg-[#16804A] hover:bg-[#136d3e] text-white font-semibold text-xs transition-colors cursor-pointer disabled:opacity-50"
+              >
+                {isMarkingInvoicePaid ? 'Проведение…' : 'Подтвердить оплату'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal 6: Edit Client Profile, Billing Status, Bonus Minutes & Password Reset */}
+      {editingClient && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Профиль и доступы клиента"
+          className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div className="bg-white border border-black/[0.08] rounded-[24px] p-6 max-w-lg w-full space-y-4 shadow-[0_28px_70px_-24px_rgba(0,0,0,0.35)] max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between">
+              <div>
+                <div className="font-mono text-[10px] uppercase tracking-wider text-[#2F44FF]">
+                  ПРОФИЛЬ · РЕКВИЗИТЫ · ДОСТУПЫ
+                </div>
+                <h3 className="font-bold text-black text-base mt-0.5">{editingClient.companyName}</h3>
+              </div>
+              <button
+                type="button"
+                aria-label="Закрыть"
+                onClick={() => setEditingClient(null)}
+                className="text-[#737373] hover:text-black cursor-pointer p-1"
+              >
+                ✕
+              </button>
+            </div>
+
+            {profileError && (
+              <div role="alert" className="p-3 rounded-xl bg-rose-50 border border-rose-300 text-rose-800 text-xs">
+                {profileError}
+              </div>
+            )}
+
+            <form onSubmit={handleSaveClientProfile} className="space-y-3 text-xs">
+              <div>
+                <label className="block text-[#404040] mb-1 font-medium">Название компании или ИП *</label>
+                <input
+                  type="text"
+                  required
+                  value={editCompanyName}
+                  onChange={(e) => setEditCompanyName(e.target.value)}
+                  className="w-full bg-[#F5F5F5] border border-black/[0.12] rounded-xl px-3.5 py-2 text-sm text-black focus:outline-none focus:border-black"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[#404040] mb-1 font-medium">УНП (9 цифр)</label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={9}
+                    value={editUnp}
+                    onChange={(e) => setEditUnp(e.target.value.replace(/\D+/g, '').slice(0, 9))}
+                    className="w-full bg-[#F5F5F5] border border-black/[0.12] rounded-xl px-3.5 py-2 text-sm font-mono text-black focus:outline-none focus:border-black"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[#404040] mb-1 font-medium">Телефон директора (SMS)</label>
+                  <input
+                    type="tel"
+                    value={editOwnerPhone}
+                    onChange={(e) => setEditOwnerPhone(e.target.value)}
+                    className="w-full bg-[#F5F5F5] border border-black/[0.12] rounded-xl px-3.5 py-2 text-sm font-mono text-black focus:outline-none focus:border-black"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[#404040] mb-1 font-medium">Email для входа *</label>
+                  <input
+                    type="email"
+                    required
+                    value={editEmail}
+                    onChange={(e) => setEditEmail(e.target.value)}
+                    className="w-full bg-[#F5F5F5] border border-black/[0.12] rounded-xl px-3.5 py-2 text-sm text-black focus:outline-none focus:border-black"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[#404040] mb-1 font-medium">Город</label>
+                  <input
+                    type="text"
+                    value={editCity}
+                    onChange={(e) => setEditCity(e.target.value)}
+                    className="w-full bg-[#F5F5F5] border border-black/[0.12] rounded-xl px-3.5 py-2 text-sm text-black focus:outline-none focus:border-black"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[#404040] mb-1 font-medium">Сфера бизнеса</label>
+                  <input
+                    type="text"
+                    value={editSphere}
+                    onChange={(e) => setEditSphere(e.target.value)}
+                    className="w-full bg-[#F5F5F5] border border-black/[0.12] rounded-xl px-3.5 py-2 text-sm text-black focus:outline-none focus:border-black"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[#404040] mb-1 font-medium">Статус биллинга</label>
+                  <select
+                    value={editBillingStatus}
+                    onChange={(e) => setEditBillingStatus(e.target.value as 'active' | 'grace' | 'suspended')}
+                    className="w-full bg-[#F5F5F5] border border-black/[0.12] rounded-xl px-3 py-2 text-sm text-black focus:outline-none focus:border-black"
+                  >
+                    <option value="active">Активен (active)</option>
+                    <option value="grace">Льготный срок (grace)</option>
+                    <option value="suspended">Приостановлен (suspended)</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 pt-1">
+                <button
+                  type="submit"
+                  disabled={isSavingProfile}
+                  className="flex-1 py-2.5 rounded-full bg-[#14141A] hover:bg-[#2F44FF] text-white font-semibold text-xs transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  {isSavingProfile ? 'Сохранение…' : 'Сохранить профиль'}
+                </button>
+              </div>
+            </form>
+
+            {/* Quick Bonus Minutes & Password Reset Utilities */}
+            <div className="pt-3 border-t border-[#ECEEF5] space-y-3 text-xs">
+              <div className="p-3.5 rounded-[14px] bg-[#F7F8FC] border border-[#ECEEF5] flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="font-semibold text-[#14141A]">Бонусные минуты (0.00 BYN)</div>
+                  <div className="text-[11px] text-[#6B7280]">
+                    Текущий бонус-баланс: <strong className="font-mono text-[#14141A]">{editingClient.balanceMinutes.toFixed(1)} мин</strong>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="number"
+                    min={1}
+                    max={5000}
+                    value={bonusMinutesInput}
+                    onChange={(e) => setBonusMinutesInput(e.target.value)}
+                    className="w-20 bg-white border border-[#E6E8F0] rounded-lg px-2.5 py-1.5 text-xs font-mono text-[#14141A]"
+                  />
+                  <button
+                    type="button"
+                    disabled={isAddingBonus}
+                    onClick={() => void handleAddBonusMinutes()}
+                    className="px-3 py-1.5 rounded-full bg-[#EEF0FF] hover:bg-[#dfe3ff] text-[#2F44FF] font-semibold text-xs cursor-pointer disabled:opacity-50"
+                  >
+                    {isAddingBonus ? '…' : '+ Начислить'}
+                  </button>
+                </div>
+              </div>
+
+              <div className="p-3.5 rounded-[14px] bg-[#F7F8FC] border border-[#ECEEF5] space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="font-semibold text-[#14141A]">Сброс пароля клиента</div>
+                    <div className="text-[11px] text-[#6B7280]">
+                      Сгенерирует новый пароль и завершит старые сессии
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={isResettingPassword}
+                    onClick={() => void handleResetClientPassword()}
+                    className="px-3 py-1.5 rounded-full bg-[#14141A] hover:bg-rose-600 text-white font-semibold text-xs transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    {isResettingPassword ? 'Сброс…' : 'Сгенерировать новый'}
+                  </button>
+                </div>
+
+                {resetCredsResult && (
+                  <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-600/25 space-y-1.5 font-mono text-[11.5px] text-[#14141A]">
+                    <div>Email: <strong>{resetCredsResult.email}</strong></div>
+                    <div>Новый пароль: <strong className="text-emerald-700">{resetCredsResult.password}</strong></div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const origin = typeof window !== 'undefined' ? window.location.origin : 'https://voxi.by';
+                        void navigator.clipboard?.writeText(
+                          `Обновлённые доступы в личный кабинет Voxi.by (${resetCredsResult.companyName}):\n` +
+                            `🔗 Вход: ${origin}/login\n` +
+                            `📧 Email: ${resetCredsResult.email}\n` +
+                            `🔑 Новый пароль: ${resetCredsResult.password}`
+                        );
+                        showToast('Новые доступы скопированы в буфер обмена');
+                      }}
+                      className="mt-1 inline-flex items-center gap-1 px-3 py-1 rounded-full bg-[#14141A] text-white font-sans text-[11px] font-semibold cursor-pointer"
+                    >
+                      <CopyIcon size={12} />
+                      <span>Скопировать доступы</span>
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
           </div>
         </div>

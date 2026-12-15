@@ -81,9 +81,14 @@ export async function sendCallerFollowUpNotification(payload: CallerNotification
   });
 
   try {
+    const adminToken = typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('voxi_admin_token') || '' : '';
     const res = await fetch('/api/dispatch-webhook', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+        ...(adminToken ? { 'X-Admin-Token': adminToken } : {}),
+      },
       body: JSON.stringify({
         channel: config.channel,
         recipient: toPhone,
@@ -94,6 +99,7 @@ export async function sendCallerFollowUpNotification(payload: CallerNotification
         apiLogin: config.apiLogin || '',
         webhookUrl: config.webhookUrl || '',
         action: 'caller_notification',
+        ...(adminToken ? { adminToken } : {}),
       }),
     });
 

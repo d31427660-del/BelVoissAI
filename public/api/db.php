@@ -374,7 +374,7 @@ if ($action === 'admin_data') {
             'unpaidDebtByn' => $debtByUser[$uid] ?? 0.0,
             'currentMonthMinutes' => is_array($curInv) ? round((float)$curInv['billable_minutes'], 2) : 0.0,
             'currentMonthAmountByn' => is_array($curInv) ? round((float)$curInv['total_amount_byn'], 2) : 0.0,
-            'sipProvider' => in_array(($u['sip_provider'] ?? ''), ['mts', 'a1', 'beltelecom', 'life'], true)
+            'sipProvider' => in_array(($u['sip_provider'] ?? ''), ['mts', 'a1', 'beltelecom', 'life', 'other'], true)
                 ? (string)$u['sip_provider']
                 : 'a1',
             'sipStatus' => in_array((string)($u['sip_status'] ?? ''), ['connected', 'pending', 'error', 'disconnected'], true)
@@ -451,16 +451,27 @@ if ($action === 'admin_data') {
         } elseif ($rawStatus === 'voicemail_detected') {
             $mappedStatus = 'amd_filtered';
         }
+        $isTestCall = str_starts_with((string)$c['id'], 'call-live-') || str_starts_with((string)$c['id'], 'test-');
+        $capturedCall = !empty($c['captured_data']) ? json_decode((string)$c['captured_data'], true) : [];
+        if (is_array($capturedCall) && !empty($capturedCall['isTest'])) {
+            $isTestCall = true;
+        }
+        $callSentiment = is_array($capturedCall) && in_array(($capturedCall['sentiment'] ?? ''), ['positive', 'neutral', 'negative'], true)
+            ? (string)$capturedCall['sentiment']
+            : 'neutral';
         $telephonyLogs[] = [
             'id' => (string)$c['id'],
+            'clientId' => (string)$c['user_id'],
             'companyName' => (string)($c['company_name'] ?: 'Клиент Voxi.by'),
             'callerPhone' => (string)($c['caller_number'] ?: '+375 (29) 000-00-00'),
             'sipTrunk' => (string)($c['sip_server'] ?: 'sip.mts.by'),
             'durationSeconds' => (int)($c['duration_seconds'] ?? 0),
             'costByn' => round((float)($c['cost_byn'] ?? 0), 2),
             'status' => $mappedStatus,
+            'sentiment' => $callSentiment,
+            'isTest' => $isTestCall,
             'assistantVoice' => (($c['agent_voice'] ?? 'anna') === 'maxim') ? 'maxim' : 'anna',
-            'timestamp' => !empty($c['call_timestamp']) ? date('H:i:s', strtotime((string)$c['call_timestamp'])) : date('H:i:s'),
+            'timestamp' => !empty($c['call_timestamp']) ? date('d.m H:i', strtotime((string)$c['call_timestamp'])) : date('d.m H:i'),
             'transcriptSnippet' => mb_substr((string)($c['summary'] ?: 'Голосовой диалог успешно обработан ИИ-ассистентом'), 0, 220),
         ];
     }
@@ -726,13 +737,20 @@ if ($action === 'admin_update_client_sip') {
         voxi_json(['ok' => false, 'error' => 'Не указан ID клиента'], 400);
     }
 
+    $stmtUserChk = $pdo->prepare('SELECT id FROM users WHERE id = ? LIMIT 1');
+    $stmtUserChk->execute([$targetClientId]);
+    if (!$stmtUserChk->fetch()) {
+        voxi_json(['ok' => false, 'error' => 'Клиент не найден в базе данных'], 404);
+    }
+
     $assignedDid = mb_substr(trim((string)($body['assignedDid'] ?? '')), 0, 64);
-    $sipProvider = in_array(($body['sipProvider'] ?? 'a1'), ['a1', 'mts', 'beltelecom', 'life'], true)
+    $sipProvider = in_array(($body['sipProvider'] ?? 'a1'), ['a1', 'mts', 'beltelecom', 'life', 'other'], true)
         ? (string)$body['sipProvider']
         : 'a1';
     $sipServer = mb_substr(trim((string)($body['sipServer'] ?? 'sip.a1.by:5060')), 0, 191);
     $sipLogin = mb_substr(trim((string)($body['sipLogin'] ?? '')), 0, 191);
     $sipPassword = trim((string)($body['sipPassword'] ?? ''));
+    $hasSipRegIdField = array_key_exists('sipRegistrationId', $body);
     $sipRegistrationId = mb_substr(trim((string)($body['sipRegistrationId'] ?? '')), 0, 128);
 
     $stmtInt = $pdo->prepare('SELECT * FROM integrations WHERE user_id = ? LIMIT 1');
@@ -747,6 +765,9 @@ if ($action === 'admin_update_client_sip') {
         }
     }
 
+    $isConnected = ($assignedDid !== '' || $sipLogin !== '');
+    $nextSipStatus = $isConnected ? 'connected' : 'disconnected';
+
     $sipJson['provider'] = $sipProvider;
     $sipJson['sipServer'] = $sipServer;
     $sipJson['sipLogin'] = $sipLogin;
@@ -754,8 +775,11 @@ if ($action === 'admin_update_client_sip') {
         $sipJson['sipPassword'] = $sipPassword;
     }
     $sipJson['assignedDid'] = $assignedDid;
-    $sipJson['byoSipMode'] = false;
-    $sipJson['status'] = 'connected';
+    if ($assignedDid !== '') {
+        $sipJson['callerId'] = $assignedDid;
+    }
+    $sipJson['byoSipMode'] = true;
+    $sipJson['status'] = $nextSipStatus;
 
     $callerId = (string)($sipJson['callerId'] ?? $assignedDid);
 
@@ -767,6 +791,7 @@ if ($action === 'admin_update_client_sip') {
            sip_provider = VALUES(sip_provider),
            sip_server = VALUES(sip_server),
            sip_login = VALUES(sip_login),
+           sip_caller_id = VALUES(sip_caller_id),
            sip_status = VALUES(sip_status),
            sip_json = VALUES(sip_json),
            updated_at = NOW()'
@@ -778,21 +803,23 @@ if ($action === 'admin_update_client_sip') {
         $sipServer,
         $sipLogin,
         $callerId,
-        'connected',
+        $nextSipStatus,
         json_encode($sipJson, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
     ]);
 
-    if ($sipRegistrationId !== '') {
+    if ($hasSipRegIdField) {
         $pdo->prepare('UPDATE assistants SET vox_sip_registration_id = ?, updated_at = NOW() WHERE user_id = ?')
-            ->execute([$sipRegistrationId, $targetClientId]);
+            ->execute([$sipRegistrationId !== '' ? $sipRegistrationId : null, $targetClientId]);
     }
 
     voxi_json([
         'ok' => true,
         'clientId' => $targetClientId,
         'assignedDid' => $assignedDid,
+        'sipProvider' => $sipProvider,
         'sipServer' => $sipServer,
         'sipLogin' => $sipLogin,
+        'sipStatus' => $nextSipStatus,
         'sipRegistrationId' => $sipRegistrationId,
     ]);
 }
@@ -1374,10 +1401,13 @@ if ($action === 'admin_save_client_workspace') {
 
     if (isset($body['agent']) && is_array($body['agent'])) {
         $agent = $body['agent'];
-        $stmtExisting = $pdo->prepare('SELECT id FROM assistants WHERE user_id = ? LIMIT 1');
+        $stmtExisting = $pdo->prepare('SELECT id, vox_sip_registration_id FROM assistants WHERE user_id = ? LIMIT 1');
         $stmtExisting->execute([$targetClientId]);
         $existingRow = $stmtExisting->fetch();
         $agentId = (is_array($existingRow) && !empty($existingRow['id'])) ? (string)$existingRow['id'] : voxi_uuid();
+        $existingRegId = (is_array($existingRow) && !empty($existingRow['vox_sip_registration_id']))
+            ? (string)$existingRow['vox_sip_registration_id']
+            : null;
 
         $name = mb_substr(trim((string)($agent['name'] ?? 'Голосовой ассистент')), 0, 200);
         $niche = mb_substr(trim((string)($agent['niche'] ?? 'auto_service')), 0, 64);
@@ -1394,10 +1424,14 @@ if ($action === 'admin_save_client_workspace') {
         $kb = (string)($agent['knowledgeBase'] ?? '');
         $firstMsg = (string)($agent['firstMessage'] ?? '');
         $sysPrompt = (string)($agent['systemPrompt'] ?? '');
-        $sipRegId = !empty($agent['sipRegistrationId']) ? mb_substr((string)$agent['sipRegistrationId'], 0, 128) : null;
+        $incomingRegId = !empty($agent['sipRegistrationId']) ? mb_substr(trim((string)$agent['sipRegistrationId']), 0, 128) : null;
+        $sipRegId = $incomingRegId ?? $existingRegId;
         $isSuspended = ((string)($targetUser['billing_status'] ?? 'active')) === 'suspended';
         $isActive = $isSuspended ? 0 : (!isset($agent['isActive']) || (bool)$agent['isActive'] ? 1 : 0);
         $agent['id'] = $agentId;
+        if ($sipRegId !== null) {
+            $agent['sipRegistrationId'] = $sipRegId;
+        }
         $configJson = json_encode($agent, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 
         if (is_array($existingRow)) {
@@ -1493,6 +1527,151 @@ if ($action === 'admin_save_client_workspace') {
             !empty($wh['isEnabled']) ? 1 : 0,
             json_encode($wh, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
         ]);
+    }
+
+    voxi_json(['ok' => true, 'clientId' => $targetClientId]);
+}
+
+// --- POST ?action=admin_reset_client_password (Сброс пароля клиента и отзыв его сессий из #admin) ---
+if ($action === 'admin_reset_client_password') {
+    if (!voxi_verify_admin_request($VOXI_CONFIG, $body)) {
+        voxi_json(['ok' => false, 'error' => 'Требуется авторизация администратора'], 401);
+    }
+    $targetClientId = trim((string)($body['clientId'] ?? ''));
+    if ($targetClientId === '') {
+        voxi_json(['ok' => false, 'error' => 'Не указан ID клиента'], 400);
+    }
+    $stmtU = $pdo->prepare('SELECT id, email, company_name, unp, owner_phone FROM users WHERE id = ? LIMIT 1');
+    $stmtU->execute([$targetClientId]);
+    $targetUser = $stmtU->fetch();
+    if (!is_array($targetUser)) {
+        voxi_json(['ok' => false, 'error' => 'Клиент не найден в базе данных'], 404);
+    }
+
+    $rawPassword = trim((string)($body['newPassword'] ?? ''));
+    if ($rawPassword !== '' && mb_strlen($rawPassword) < 6) {
+        voxi_json(['ok' => false, 'error' => 'Пароль должен содержать минимум 6 символов'], 400);
+    }
+    if ($rawPassword === '') {
+        $alphabet = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ23456789';
+        $rawPassword = '';
+        for ($i = 0; $i < 10; $i++) {
+            $rawPassword .= $alphabet[random_int(0, strlen($alphabet) - 1)];
+        }
+    }
+
+    $passwordHash = password_hash($rawPassword, PASSWORD_BCRYPT);
+    $pdo->beginTransaction();
+    try {
+        $pdo->prepare('UPDATE users SET password_hash = ?, updated_at = NOW() WHERE id = ?')
+            ->execute([$passwordHash, $targetClientId]);
+        $pdo->prepare('DELETE FROM user_sessions WHERE user_id = ?')
+            ->execute([$targetClientId]);
+        $pdo->commit();
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        error_log('[voxi][admin_reset_client_password] ' . $e->getMessage());
+        voxi_json(['ok' => false, 'error' => 'Не удалось сбросить пароль клиента'], 500);
+    }
+
+    voxi_json([
+        'ok' => true,
+        'clientId' => $targetClientId,
+        'email' => (string)$targetUser['email'],
+        'companyName' => (string)($targetUser['company_name'] ?? ''),
+        'unp' => (string)($targetUser['unp'] ?? ''),
+        'ownerPhone' => (string)($targetUser['owner_phone'] ?? ''),
+        'password' => $rawPassword,
+    ]);
+}
+
+// --- POST ?action=admin_update_client_profile (Редактирование реквизитов, контактов и статуса биллинга клиента) ---
+if ($action === 'admin_update_client_profile') {
+    if (!voxi_verify_admin_request($VOXI_CONFIG, $body)) {
+        voxi_json(['ok' => false, 'error' => 'Требуется авторизация администратора'], 401);
+    }
+    $targetClientId = trim((string)($body['clientId'] ?? ''));
+    if ($targetClientId === '') {
+        voxi_json(['ok' => false, 'error' => 'Не указан ID клиента'], 400);
+    }
+    $stmtU = $pdo->prepare('SELECT * FROM users WHERE id = ? LIMIT 1');
+    $stmtU->execute([$targetClientId]);
+    $targetUser = $stmtU->fetch();
+    if (!is_array($targetUser)) {
+        voxi_json(['ok' => false, 'error' => 'Клиент не найден в базе данных'], 404);
+    }
+
+    $companyName = mb_substr(trim((string)($body['companyName'] ?? $targetUser['company_name'])), 0, 200);
+    $unpDigits = preg_replace('/\D+/', '', (string)($body['unp'] ?? ($targetUser['unp'] ?? ''))) ?? '';
+    $ownerPhoneRaw = trim((string)($body['ownerPhone'] ?? ($targetUser['owner_phone'] ?? '')));
+    $ownerPhoneDigits = preg_replace('/\D+/', '', $ownerPhoneRaw) ?? '';
+    $email = mb_strtolower(trim((string)($body['email'] ?? $targetUser['email'])));
+    $businessSphere = mb_substr(trim((string)($body['businessSphere'] ?? ($targetUser['business_sphere'] ?? ''))), 0, 190);
+    $city = mb_substr(trim((string)($body['city'] ?? 'Минск')), 0, 120) ?: 'Минск';
+    $billingStatus = in_array(($body['billingStatus'] ?? ($targetUser['billing_status'] ?? 'active')), ['active', 'grace', 'suspended'], true)
+        ? (string)($body['billingStatus'] ?? $targetUser['billing_status'])
+        : 'active';
+
+    if ($companyName === '') {
+        voxi_json(['ok' => false, 'error' => 'Укажите название компании или ИП'], 400);
+    }
+    if ($unpDigits !== '' && strlen($unpDigits) !== 9) {
+        voxi_json(['ok' => false, 'error' => 'УНП должен состоять ровно из 9 цифр'], 400);
+    }
+    if ($ownerPhoneDigits !== '' && !preg_match('/^375(29|33|44|25|17|15|16|21|22|23)\d{7}$/', $ownerPhoneDigits)) {
+        voxi_json(['ok' => false, 'error' => 'Укажите корректный белорусский телефон (+375...)'], 400);
+    }
+    if ($email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        voxi_json(['ok' => false, 'error' => 'Укажите корректный Email клиента'], 400);
+    }
+
+    if ($email !== mb_strtolower((string)$targetUser['email'])) {
+        $chkEmail = $pdo->prepare('SELECT id FROM users WHERE email = ? AND id <> ? LIMIT 1');
+        $chkEmail->execute([$email, $targetClientId]);
+        if ($chkEmail->fetch()) {
+            voxi_json(['ok' => false, 'error' => 'Другой клиент с таким Email уже существует'], 409);
+        }
+    }
+
+    $ownerPhoneE164 = $ownerPhoneDigits !== '' ? ('+' . $ownerPhoneDigits) : (string)($targetUser['owner_phone'] ?? '');
+
+    $pdo->beginTransaction();
+    try {
+        $pdo->prepare(
+            'UPDATE users
+             SET company_name = ?, unp = ?, owner_phone = ?, email = ?, business_sphere = ?, billing_status = ?, updated_at = NOW()
+             WHERE id = ?'
+        )->execute([
+            $companyName,
+            $unpDigits,
+            $ownerPhoneE164,
+            $email,
+            $businessSphere,
+            $billingStatus,
+            $targetClientId,
+        ]);
+
+        $pdo->prepare(
+            'UPDATE assistants SET company_name = ?, city = ?, updated_at = NOW() WHERE user_id = ?'
+        )->execute([$companyName, $city, $targetClientId]);
+
+        if ($billingStatus === 'suspended') {
+            $pdo->prepare('UPDATE assistants SET is_active = 0, updated_at = NOW() WHERE user_id = ?')
+                ->execute([$targetClientId]);
+        } elseif ($billingStatus === 'active' && (string)($targetUser['billing_status'] ?? '') === 'suspended') {
+            $pdo->prepare('UPDATE assistants SET is_active = 1, updated_at = NOW() WHERE user_id = ?')
+                ->execute([$targetClientId]);
+        }
+
+        $pdo->commit();
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        error_log('[voxi][admin_update_client_profile] ' . $e->getMessage());
+        voxi_json(['ok' => false, 'error' => 'Не удалось обновить профиль клиента'], 500);
     }
 
     voxi_json(['ok' => true, 'clientId' => $targetClientId]);

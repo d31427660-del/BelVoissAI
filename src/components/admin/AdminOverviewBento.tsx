@@ -14,12 +14,14 @@ import {
   PlatformMonthlyInvoice,
   PlatformTelephonyLog,
 } from '../../lib/adminData';
+import { PlatformSystemHealth } from '../../types';
 
 interface AdminOverviewBentoProps {
   clients: PlatformClient[];
   monthlyInvoices: PlatformMonthlyInvoice[];
   telephonyLogs: PlatformTelephonyLog[];
   leadRequests: LeadRequestItem[];
+  systemHealth?: PlatformSystemHealth | null;
   totalRevenueByn: number;
   totalMinutesSpent: number;
   totalActiveClients: number;
@@ -57,6 +59,7 @@ export const AdminOverviewBento: React.FC<AdminOverviewBentoProps> = ({
   monthlyInvoices,
   telephonyLogs,
   leadRequests,
+  systemHealth,
   totalRevenueByn,
   totalMinutesSpent,
   totalActiveClients,
@@ -69,7 +72,8 @@ export const AdminOverviewBento: React.FC<AdminOverviewBentoProps> = ({
   onNavigateTab,
   onCloseMonth,
 }) => {
-  const amdFilteredCount = telephonyLogs.filter((l) => l.status === 'amd_filtered').length;
+  const realTelephonyLogs = telephonyLogs.filter((l) => !l.isTest);
+  const amdFilteredCount = realTelephonyLogs.filter((l) => l.status === 'amd_filtered').length;
   const pendingLeads = leadRequests.filter((l) => l.status !== 'converted' && l.status !== 'archived');
   const paidInvoices = monthlyInvoices.filter((i) => i.status === 'paid');
   const issuedInvoices = monthlyInvoices.filter((i) => i.status === 'issued' || i.status === 'overdue');
@@ -137,7 +141,7 @@ export const AdminOverviewBento: React.FC<AdminOverviewBentoProps> = ({
       onClick: () => onCreateClient(),
     },
     {
-      label: 'Линия А1 ВАТС',
+      label: 'SIP-линия ВАТС',
       hint: 'Привязать DID / SIP',
       icon: <TelephonyIcon size={20} />,
       primary: false,
@@ -316,7 +320,7 @@ export const AdminOverviewBento: React.FC<AdminOverviewBentoProps> = ({
               </div>
               <div className="mt-2.5 flex items-center gap-1.5">
                 <span className="px-2 py-0.5 rounded-full bg-[#2F44FF] text-white text-[10px] font-semibold">
-                  ↑ bePaid / ЕРИП
+                  bePaid / ЕРИП / р/с
                 </span>
               </div>
             </div>
@@ -342,7 +346,7 @@ export const AdminOverviewBento: React.FC<AdminOverviewBentoProps> = ({
                 <ShieldCheckIcon size={20} className="text-[#2F44FF]/25 shrink-0" />
               </div>
               <div className="text-[26px] font-semibold tracking-[-0.03em] text-[#14141A] tabular-nums mt-2 leading-none">
-                {telephonyLogs.length}
+                {realTelephonyLogs.length}
               </div>
               <div className="mt-2.5 flex items-center gap-1.5">
                 <span className="px-2 py-0.5 rounded-full bg-[#2F44FF] text-white text-[10px] font-semibold">
@@ -430,19 +434,46 @@ export const AdminOverviewBento: React.FC<AdminOverviewBentoProps> = ({
 
               <div className="space-y-2 text-xs">
                 {[
-                  { name: 'bePaid РБ (ЕРИП / Карты)', desc: 'Оплата в 1 клик из SMS', ok: isDbConnected },
-                  { name: 'МТС SIP (sip.mts.by)', desc: 'Облачная АТС клиента (SIP)', ok: isDbConnected },
-                  { name: 'А1 SIP (sip.a1.by)', desc: 'Виртуальная АТС клиента (SIP)', ok: isDbConnected },
                   {
                     name: 'ISPmanager MySQL (hoster.by)',
                     desc: isDbConnected ? 'Подключение активно' : isLoadingAdminData ? 'Подключение…' : 'Нет подключения',
-                    ok: isDbConnected,
-                    critical: true,
+                    state: isDbConnected ? 'ok' : isLoadingAdminData ? 'warn' : 'err',
+                  },
+                  {
+                    name: 'Yandex AI Studio (Realtime / GPT)',
+                    desc: systemHealth?.yandexAiConfigured ? 'Ключи активны' : 'Проверьте YANDEX_API_KEY в .env',
+                    state: systemHealth ? (systemHealth.yandexAiConfigured ? 'ok' : 'err') : 'warn',
+                  },
+                  {
+                    name: 'bePaid РБ (ЕРИП / Карты)',
+                    desc: !systemHealth
+                      ? 'Проверка…'
+                      : !systemHealth.bepaidConfigured
+                      ? 'Не настроен в .env'
+                      : systemHealth.bepaidTestMode
+                      ? 'Тестовый режим (BEPAID_TEST_MODE=true)'
+                      : systemHealth.bepaidEripLive
+                      ? 'Боевой режим + ЕРИП'
+                      : 'Боевой режим (карты)',
+                    state: !systemHealth
+                      ? 'warn'
+                      : !systemHealth.bepaidConfigured
+                      ? 'err'
+                      : systemHealth.bepaidTestMode
+                      ? 'warn'
+                      : 'ok',
+                  },
+                  {
+                    name: 'Voximplant.ru (SIP ВАТС)',
+                    desc: systemHealth?.voximplantConfigured ? 'API-ключи подключены' : 'Проверьте VOXIMPLANT_* в .env',
+                    state: systemHealth ? (systemHealth.voximplantConfigured ? 'ok' : 'err') : 'warn',
                   },
                 ].map((srv) => (
-                  <div
+                  <button
                     key={srv.name}
-                    className="flex items-center justify-between gap-2 px-3 py-2 rounded-[12px] bg-white border border-[#ECEEF5]"
+                    type="button"
+                    onClick={() => onNavigateTab('settings')}
+                    className="w-full text-left flex items-center justify-between gap-2 px-3 py-2 rounded-[12px] bg-white hover:bg-[#FBFCFF] border border-[#ECEEF5] transition-colors cursor-pointer"
                   >
                     <div className="min-w-0">
                       <div className="text-[11.5px] font-semibold text-[#14141A] truncate">{srv.name}</div>
@@ -450,16 +481,14 @@ export const AdminOverviewBento: React.FC<AdminOverviewBentoProps> = ({
                     </div>
                     <span
                       className={`w-2.5 h-2.5 rounded-full shrink-0 ${
-                        srv.ok
+                        srv.state === 'ok'
                           ? 'bg-[#22C55E]'
-                          : isLoadingAdminData
-                          ? 'bg-amber-400 animate-pulse'
-                          : srv.critical
-                          ? 'bg-rose-500'
-                          : 'bg-amber-400'
+                          : srv.state === 'warn'
+                          ? 'bg-amber-400'
+                          : 'bg-rose-500'
                       }`}
                     />
-                  </div>
+                  </button>
                 ))}
               </div>
             </div>
@@ -825,7 +854,7 @@ export const AdminOverviewBento: React.FC<AdminOverviewBentoProps> = ({
                 },
                 {
                   count: clientsWithoutDid.length,
-                  title: 'Без линии А1 / DID',
+                  title: 'Без SIP-линии / DID',
                   sub: 'Нужно закрепить SIP-номер',
                   chip: 'bg-rose-50 text-rose-700',
                   onClick: () => onNavigateTab('clients'),

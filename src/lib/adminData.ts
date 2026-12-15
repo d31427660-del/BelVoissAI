@@ -56,6 +56,7 @@ export interface PlatformTelephonyLog {
   sipTrunk: string;
   status: 'completed' | 'lead_captured' | 'transferred' | 'amd_filtered';
   sentiment: 'positive' | 'neutral' | 'negative';
+  isTest?: boolean;
   timestamp: string;
   transcriptSnippet: string;
 }
