@@ -13,7 +13,7 @@ import { SimpleOverviewTab } from './SimpleOverviewTab';
 import { LeadsTab } from './LeadsTab';
 import { BillingTab } from './BillingTab';
 import { LiveBotTester } from './LiveBotTester';
-import { ispToggleMyBot } from '../../lib/ispDbClient';
+import { ispChangePassword, ispToggleMyBot } from '../../lib/ispDbClient';
 import { VOXI_CONTACTS, TelegramIcon } from '../../lib/contacts';
 
 interface DashboardLayoutProps {
@@ -50,10 +50,16 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
   const [activeTab, setActiveTab] = useState<'overview' | 'leads' | 'billing'>('overview');
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isLiveTesterOpen, setIsLiveTesterOpen] = useState(false);
+  const [isPasswordModalOpen, setIsPasswordModalOpen] = useState(false);
+  const [curPwd, setCurPwd] = useState('');
+  const [newPwd, setNewPwd] = useState('');
+  const [pwdError, setPwdError] = useState<string | null>(null);
+  const [isChangingPwd, setIsChangingPwd] = useState(false);
   const [saveToast, setSaveToast] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
 
   const testerDialogRef = useRef<HTMLDialogElement>(null);
+  const passwordDialogRef = useRef<HTMLDialogElement>(null);
   const mobileMenuOpenBtnRef = useRef<HTMLButtonElement>(null);
   const mobileMenuCloseBtnRef = useRef<HTMLButtonElement>(null);
   const pressedOutsideTesterRef = useRef(false);
@@ -138,7 +144,46 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
     }
   };
 
-  const leadsCount = callLogs.filter((c) => c.status === 'lead_captured').length;
+  useEffect(() => {
+    const dialog = passwordDialogRef.current;
+    if (!dialog) return;
+    if (isPasswordModalOpen) {
+      if (!dialog.open) dialog.showModal();
+    } else if (dialog.open) {
+      dialog.close();
+    }
+  }, [isPasswordModalOpen]);
+
+  const handlePasswordSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (isChangingPwd) return;
+    setPwdError(null);
+    if (!curPwd || newPwd.length < 6) {
+      setPwdError('Укажите текущий пароль и новый пароль (минимум 6 символов).');
+      return;
+    }
+    setIsChangingPwd(true);
+    try {
+      const res = await ispChangePassword(curPwd, newPwd);
+      if (res.ok) {
+        setIsPasswordModalOpen(false);
+        setCurPwd('');
+        setNewPwd('');
+        setSaveToast(res.message || 'Пароль успешно обновлён');
+        window.setTimeout(() => setSaveToast(null), 3000);
+      } else {
+        setPwdError(res.error || 'Не удалось сменить пароль');
+      }
+    } finally {
+      setIsChangingPwd(false);
+    }
+  };
+
+  const realCallLogs = callLogs.filter(
+    (c) => !c.isTest && !c.id.startsWith('call-live-') && !c.id.startsWith('test-')
+  );
+  const leadsCount =
+    user.callStats?.leadsCount ?? realCallLogs.filter((c) => c.status === 'lead_captured').length;
   const billing = user.billing;
   const unpaidDebtByn = billing ? billing.unpaidDebtByn : 0;
   const creditLimitByn = 100;
@@ -360,16 +405,32 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
               <span>Поддержка</span>
             </a>
 
-            {onLogout && (
+            <div className="flex items-center gap-3">
               <button
                 type="button"
-                onClick={onLogout}
-                className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold text-[#525252] hover:text-[#FE432A] transition-colors cursor-pointer"
+                onClick={() => {
+                  setIsMobileMenuOpen(false);
+                  setPwdError(null);
+                  setCurPwd('');
+                  setNewPwd('');
+                  setIsPasswordModalOpen(true);
+                }}
+                className="text-[11.5px] font-medium text-[#525252] hover:text-black transition-colors cursor-pointer"
               >
-                <LogOut className="w-3.5 h-3.5" />
-                <span>Выйти</span>
+                Пароль
               </button>
-            )}
+
+              {onLogout && (
+                <button
+                  type="button"
+                  onClick={onLogout}
+                  className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold text-[#525252] hover:text-[#FE432A] transition-colors cursor-pointer"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  <span>Выйти</span>
+                </button>
+              )}
+            </div>
           </div>
         </div>
       </aside>
@@ -487,6 +548,80 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
             <LiveBotTester agent={agent} onCallCompleted={onCallCompleted} />
           )}
         </div>
+      </dialog>
+      {/* Change Password Modal */}
+      <dialog
+        ref={passwordDialogRef}
+        {...({ closedby: 'any' } as React.DialogHTMLAttributes<HTMLDialogElement>)}
+        aria-labelledby="change-password-dialog-title"
+        onClose={() => setIsPasswordModalOpen(false)}
+        className="w-[calc(100%-1.5rem)] max-w-md rounded-[24px] bg-white border border-black/[0.12] shadow-2xl p-0 text-black backdrop:bg-black/65 backdrop:backdrop-blur-xs m-auto"
+      >
+        <div className="px-5 py-4 border-b border-black/[0.08] flex items-center justify-between">
+          <h2 id="change-password-dialog-title" className="font-display text-[17px] font-bold text-black">
+            Смена пароля кабинета
+          </h2>
+          <button
+            type="button"
+            aria-label="Закрыть окно смены пароля"
+            onClick={() => setIsPasswordModalOpen(false)}
+            className="w-9 h-9 rounded-full bg-[#F5F5F5] hover:bg-black hover:text-white text-black flex items-center justify-center transition-colors cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+        <form onSubmit={handlePasswordSubmit} className="p-5 space-y-4 text-[13px]">
+          {pwdError && (
+            <div role="alert" className="p-3 rounded-[12px] bg-[#FFF5F3] border border-[#FE432A]/40 text-[#991B1B] text-[12.5px] font-medium">
+              {pwdError}
+            </div>
+          )}
+          <div>
+            <label htmlFor="cab-cur-pwd" className="block text-[12px] font-semibold text-black mb-1">
+              Текущий пароль
+            </label>
+            <input
+              id="cab-cur-pwd"
+              type="password"
+              autoComplete="current-password"
+              required
+              value={curPwd}
+              onChange={(e) => setCurPwd(e.target.value)}
+              className="w-full px-3.5 py-2.5 min-h-[42px] rounded-[12px] bg-[#F5F5F5] focus:bg-white border border-black/[0.1] focus:border-black text-black focus:outline-none"
+            />
+          </div>
+          <div>
+            <label htmlFor="cab-new-pwd" className="block text-[12px] font-semibold text-black mb-1">
+              Новый пароль (минимум 6 символов)
+            </label>
+            <input
+              id="cab-new-pwd"
+              type="password"
+              autoComplete="new-password"
+              required
+              minLength={6}
+              value={newPwd}
+              onChange={(e) => setNewPwd(e.target.value)}
+              className="w-full px-3.5 py-2.5 min-h-[42px] rounded-[12px] bg-[#F5F5F5] focus:bg-white border border-black/[0.1] focus:border-black text-black focus:outline-none"
+            />
+          </div>
+          <div className="flex items-center justify-end gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => setIsPasswordModalOpen(false)}
+              className="min-h-[40px] px-4 rounded-full bg-[#F5F5F5] text-[#525252] hover:text-black text-xs font-semibold cursor-pointer"
+            >
+              Отмена
+            </button>
+            <button
+              type="submit"
+              disabled={isChangingPwd}
+              className="min-h-[40px] px-5 rounded-full bg-black hover:bg-[#222222] text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+            >
+              {isChangingPwd ? 'Сохраняем...' : 'Обновить пароль'}
+            </button>
+          </div>
+        </form>
       </dialog>
     </div>
   );

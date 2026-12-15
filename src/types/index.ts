@@ -198,6 +198,7 @@ export interface MinutePackage {
 export interface CallLog {
   id: string;
   isTest?: boolean;
+  handledStatus?: 'new' | 'in_progress' | 'done';
   niche?: BusinessNiche;
   callerNumber: string;
   callerName?: string;
@@ -264,6 +265,28 @@ export interface UserBillingSummary {
   invoices: MonthlyInvoice[];
 }
 
+export interface UserCallStats {
+  totalCalls: number;
+  leadsCount: number;
+  savedRevenueByn: number;
+}
+
+export interface PlatformSystemHealth {
+  dbConnected: boolean;
+  yandexAiConfigured: boolean;
+  bepaidConfigured: boolean;
+  bepaidTestMode: boolean;
+  bepaidEripLive: boolean;
+  voximplantConfigured: boolean;
+  voiceWebhookSecretConfigured: boolean;
+  telegramBotConfigured: boolean;
+  telegramAdminChatConfigured: boolean;
+  smtpConfigured: boolean;
+  smsGatewayConfigured: boolean;
+  googleServiceAccountConfigured: boolean;
+  cronSecretConfigured: boolean;
+}
+
 export interface UserSession {
   id: string;
   email: string;
@@ -275,4 +298,5 @@ export interface UserSession {
   ratePerMinute: number;
   spentMinutes: number;
   billing?: UserBillingSummary;
+  callStats?: UserCallStats;
 }

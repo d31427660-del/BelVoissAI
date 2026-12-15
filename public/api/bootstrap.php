@@ -388,7 +388,7 @@ function voxi_ensure_schema(PDO $pdo, string $dbName): void
 {
     $markerFile = rtrim(sys_get_temp_dir(), DIRECTORY_SEPARATOR)
         . DIRECTORY_SEPARATOR
-        . 'voxi_schema_v9_' . substr(hash('sha256', $dbName), 0, 16) . '.ok';
+        . 'voxi_schema_v10_' . substr(hash('sha256', $dbName), 0, 16) . '.ok';
 
     if (is_file($markerFile) && (time() - (int)@filemtime($markerFile)) < 3600) {
         return;
@@ -564,6 +564,10 @@ function voxi_ensure_schema(PDO $pdo, string $dbName): void
           `owner_phone` VARCHAR(64) NOT NULL,
           `business_sphere` VARCHAR(191) NOT NULL,
           `unp` VARCHAR(32) DEFAULT NULL,
+          `contact_channel` VARCHAR(24) NOT NULL DEFAULT 'telegram',
+          `telegram_username` VARCHAR(64) DEFAULT NULL,
+          `comment_or_link` TEXT DEFAULT NULL,
+          `lead_context_json` TEXT DEFAULT NULL,
           `status` VARCHAR(24) NOT NULL DEFAULT 'new',
           `ip_address` VARCHAR(64) DEFAULT NULL,
           `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -613,6 +617,10 @@ function voxi_ensure_schema(PDO $pdo, string $dbName): void
     $allMigrated = voxi_ensure_column($pdo, 'payment_orders', 'invoice_id', 'CHAR(36) DEFAULT NULL') && $allMigrated;
     $allMigrated = voxi_ensure_column($pdo, 'payment_orders', 'order_kind', "VARCHAR(24) NOT NULL DEFAULT 'invoice_payment'") && $allMigrated;
     $allMigrated = voxi_ensure_column($pdo, 'assistants', 'vox_sip_registration_id', 'VARCHAR(128) DEFAULT NULL') && $allMigrated;
+    $allMigrated = voxi_ensure_column($pdo, 'lead_requests', 'contact_channel', "VARCHAR(24) NOT NULL DEFAULT 'telegram'") && $allMigrated;
+    $allMigrated = voxi_ensure_column($pdo, 'lead_requests', 'telegram_username', 'VARCHAR(64) DEFAULT NULL') && $allMigrated;
+    $allMigrated = voxi_ensure_column($pdo, 'lead_requests', 'comment_or_link', 'TEXT DEFAULT NULL') && $allMigrated;
+    $allMigrated = voxi_ensure_column($pdo, 'lead_requests', 'lead_context_json', 'TEXT DEFAULT NULL') && $allMigrated;
 
     if ($allMigrated) {
         @file_put_contents($markerFile, (string)time());
@@ -1160,6 +1168,112 @@ function voxi_voximplant_api_request(array $cfg, string $method, array $params =
     }
 
     return ['ok' => ($httpCode >= 200 && $httpCode < 300), 'status' => $httpCode, 'data' => $decoded, 'error' => null];
+}
+
+/**
+ * Единая авторизация мастер-администратора (#admin) с поддержкой отзыва токенов (admin_logout).
+ */
+function voxi_get_admin_hmac_token(array $cfg, ?int $expiresAt = null): string
+{
+    $pin = trim((string)($cfg['admin_master_pin'] ?? ''));
+    if ($pin === '') {
+        return '';
+    }
+    $exp = $expiresAt ?? (time() + 12 * 3600);
+    $secret = $pin . '|' . (string)($cfg['db_pass'] ?? '') . '|voxi_master_admin_salt';
+    $sig = hash_hmac('sha256', "voxi_admin_panel_session_v2|{$exp}", $secret);
+    return "{$exp}.{$sig}";
+}
+
+function voxi_admin_revoked_tokens_file(): string
+{
+    return rtrim(sys_get_temp_dir(), DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . 'voxi_admin_revoked_tokens.json';
+}
+
+function voxi_is_admin_token_revoked(string $token): bool
+{
+    if ($token === '') {
+        return false;
+    }
+    $file = voxi_admin_revoked_tokens_file();
+    if (!is_file($file)) {
+        return false;
+    }
+    $raw = @file_get_contents($file);
+    if (!is_string($raw) || $raw === '') {
+        return false;
+    }
+    $map = json_decode($raw, true);
+    if (!is_array($map)) {
+        return false;
+    }
+    $hash = hash('sha256', $token);
+    return isset($map[$hash]) && (int)$map[$hash] >= time();
+}
+
+function voxi_revoke_admin_token(string $token): void
+{
+    $token = trim($token);
+    if ($token === '' || !str_contains($token, '.')) {
+        return;
+    }
+    [$expStr] = explode('.', $token, 2);
+    $exp = ctype_digit($expStr) ? (int)$expStr : (time() + 12 * 3600);
+    $now = time();
+    if ($exp < $now) {
+        return;
+    }
+    $file = voxi_admin_revoked_tokens_file();
+    $fp = @fopen($file, 'c+');
+    if (!is_resource($fp)) {
+        return;
+    }
+    @flock($fp, LOCK_EX);
+    $raw = @stream_get_contents($fp);
+    $map = is_string($raw) && $raw !== '' ? json_decode($raw, true) : [];
+    if (!is_array($map)) {
+        $map = [];
+    }
+    foreach ($map as $k => $v) {
+        if ((int)$v < $now) {
+            unset($map[$k]);
+        }
+    }
+    $map[hash('sha256', $token)] = $exp;
+    @ftruncate($fp, 0);
+    @rewind($fp);
+    @fwrite($fp, (string)json_encode($map));
+    @fflush($fp);
+    @flock($fp, LOCK_UN);
+    @fclose($fp);
+}
+
+function voxi_verify_admin_request(array $cfg, array $body = [], bool $allowPin = true): bool
+{
+    $masterPin = trim((string)($cfg['admin_master_pin'] ?? ''));
+    if ($masterPin === '') {
+        return false;
+    }
+    $provided = trim((string)($_SERVER['HTTP_X_ADMIN_TOKEN'] ?? ($body['adminToken'] ?? '')));
+    if ($provided !== '' && str_contains($provided, '.')) {
+        if (voxi_is_admin_token_revoked($provided)) {
+            return false;
+        }
+        [$expStr, $sig] = explode('.', $provided, 2);
+        if (ctype_digit($expStr) && (int)$expStr >= time()) {
+            $expected = voxi_get_admin_hmac_token($cfg, (int)$expStr);
+            if ($expected !== '' && hash_equals($expected, "{$expStr}.{$sig}")) {
+                return true;
+            }
+        }
+    }
+    if ($allowPin) {
+        $pin = trim((string)($_SERVER['HTTP_X_ADMIN_PIN'] ?? ($body['pin'] ?? '')));
+        if ($pin !== '' && hash_equals($masterPin, $pin)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 require_once __DIR__ . '/billing_helpers.php';

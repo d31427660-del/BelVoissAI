@@ -6,6 +6,7 @@
 AddDefaultCharset UTF-8
 DefaultLanguage ru
 Options -Indexes
+DirectorySlash Off
 
 # 1. MIME-типы для современных веб-приложений и аудио
 <IfModule mod_mime.c>
@@ -90,15 +91,21 @@ Options -Indexes
   RewriteRule ^(.*)$ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
 
   # Запрет прямого доступа к служебным файлам конфигурации PHP
-  RewriteRule ^api/(config|bootstrap|billing_helpers)\.php$ - [F,L]
+  RewriteRule ^api/(config|bootstrap|billing_helpers|calendar_helpers)\.php$ - [F,L]
+
+  # Короткие ссылки из SMS для оплаты счёта в 1 клик: /pay/<invoiceId>/<token>
+  RewriteRule ^pay/([a-zA-Z0-9-]+)/([a-fA-F0-9]{24})/?$ api/pay.php?i=$1&t=$2 [QSA,L]
 
   # Маршрутизация путей /api/<endpoint> на локальные PHP-обработчики ISPmanager (работает и на основном, и на временном домене)
-  RewriteRule ^api/(db|chat|tts|bepaid-checkout|bepaid-webhook|cron-billing|dispatch-webhook|calendar|telephony|voice-webhook|telegram-webhook)/?$ api/$1.php [QSA,L]
+  RewriteRule ^api/(db|chat|tts|pay|bepaid-checkout|bepaid-webhook|cron-billing|dispatch-webhook|calendar|telephony|voice-webhook|telegram-webhook)/?$ api/$1.php [QSA,L]
 
-  # Существующие статические файлы и директории отдавать напрямую
-  RewriteCond %{REQUEST_FILENAME} -f [OR]
-  RewriteCond %{REQUEST_FILENAME} -d
+  # Существующие статические файлы отдавать напрямую
+  RewriteCond %{REQUEST_FILENAME} -f
   RewriteRule ^ - [L]
+
+  # Пререндеренные директории (например /sto -> /sto/index.html) отдаём с HTTP 200 без 301-редиректа со слешем
+  RewriteCond %{REQUEST_FILENAME}/index.html -f
+  RewriteRule ^(.+?)/?$ $1/index.html [L]
 
   # Известные SPA-маршруты отдают index.html с HTTP 200
   RewriteRule ^(privacy|offer|sla|dashboard|admin|login|register|cabinet)(/.*)?$ index.html [NC,L]

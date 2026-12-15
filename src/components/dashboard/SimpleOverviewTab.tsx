@@ -66,17 +66,28 @@ export const SimpleOverviewTab: React.FC<SimpleOverviewTabProps> = ({
     };
   }, []);
 
-  const totalCalls = callLogs.length;
-  const leadsCount = callLogs.filter((c) => c.status === 'lead_captured').length;
-  const savedRevenueByn = callLogs.reduce((sum, c) => sum + (c.dealValueByn || 0), 0);
-  const recentCalls = callLogs.slice(0, 5);
+  const realCalls = useMemo(
+    () =>
+      callLogs.filter(
+        (c) => !c.isTest && !c.id.startsWith('call-live-') && !c.id.startsWith('test-')
+      ),
+    [callLogs]
+  );
+  const totalCalls = user.callStats ? user.callStats.totalCalls : realCalls.length;
+  const leadsCount = user.callStats
+    ? user.callStats.leadsCount
+    : realCalls.filter((c) => c.status === 'lead_captured').length;
+  const savedRevenueByn = user.callStats
+    ? user.callStats.savedRevenueByn
+    : realCalls.reduce((sum, c) => sum + (c.dealValueByn || 0), 0);
+  const recentCalls = realCalls.slice(0, 5);
   const unpaidDebtByn = user.billing?.unpaidDebtByn ?? 0;
   const creditLimitByn = 100;
   const isSuspended = user.billing?.billingStatus === 'suspended' || unpaidDebtByn >= creditLimitByn;
   const isBotOnline = agent.isActive && !isSuspended;
 
   const statSeries = useMemo(() => {
-    const recentLogs = callLogs.slice(0, 14);
+    const recentLogs = realCalls.slice(0, 14);
     const recentRevenue = recentLogs.reduce((s, c) => s + (c.dealValueByn || 0), 0);
     const hasRevenue = savedRevenueByn > 0;
 
@@ -91,16 +102,16 @@ export const SimpleOverviewTab: React.FC<SimpleOverviewTabProps> = ({
         valueLabel: hasRevenue ? `${savedRevenueByn.toLocaleString('ru-RU')} BYN` : `${totalCalls} зв.`,
         deltaLabel: `${leadsCount} записей`,
         subtitle: 'Спасённые обращения за текущий месяц',
-        points: buildRealSeriesPoints(callLogs.slice(0, 30), 10),
+        points: buildRealSeriesPoints(realCalls.slice(0, 30), 10),
       },
       year: {
         valueLabel: hasRevenue ? `${savedRevenueByn.toLocaleString('ru-RU')} BYN` : `${totalCalls} зв.`,
         deltaLabel: `Всего: ${totalCalls}`,
         subtitle: 'Накопленный результат за всё время работы',
-        points: buildRealSeriesPoints(callLogs, 12),
+        points: buildRealSeriesPoints(realCalls, 12),
       },
     };
-  }, [callLogs, leadsCount, savedRevenueByn, totalCalls]);
+  }, [realCalls, leadsCount, savedRevenueByn, totalCalls]);
 
   const handlePlayAudio = async (call: CallLog) => {
     if (playingCallId === call.id) {
@@ -358,13 +369,13 @@ export const SimpleOverviewTab: React.FC<SimpleOverviewTabProps> = ({
                   <button
                     type="button"
                     onClick={() => handlePlayAudio(call)}
-                    aria-label={playingCallId === call.id ? 'Остановить запись' : 'Послушать запись разговора'}
+                    aria-label={playingCallId === call.id ? 'Остановить озвучку' : 'Озвучить расшифровку диалога'}
                     className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
                       playingCallId === call.id
                         ? 'bg-black text-[#6BFF91]'
                         : 'bg-[#F5F5F5] text-black hover:bg-black hover:text-white'
                     }`}
-                    title="Послушать запись разговора"
+                    title="Озвучить расшифровку диалога (аудио по 99-З не хранится)"
                   >
                     {playingCallId === call.id ? (
                       <Pause className="w-4 h-4" />

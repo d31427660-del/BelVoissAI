@@ -11,18 +11,8 @@ if (strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET')) !== 'POST') {
 
 $body = voxi_read_json_body();
 
-// Проверяем авторизацию: мастер-админ (#admin) ИЛИ авторизованная сессия клиента
-$isAdmin = false;
-$pin = trim((string)($VOXI_CONFIG['admin_master_pin'] ?? ''));
-$adminHeader = trim((string)($_SERVER['HTTP_X_ADMIN_TOKEN'] ?? ($body['adminToken'] ?? '')));
-if ($pin !== '' && $adminHeader !== '' && str_contains($adminHeader, '.')) {
-    [$expStr, $sig] = explode('.', $adminHeader, 2);
-    if (ctype_digit($expStr) && (int)$expStr >= time()) {
-        $secret = $pin . '|' . (string)($VOXI_CONFIG['db_pass'] ?? '') . '|voxi_master_admin_salt';
-        $expectedSig = hash_hmac('sha256', "voxi_admin_panel_session_v2|{$expStr}", $secret);
-        $isAdmin = hash_equals($expectedSig, $sig);
-    }
-}
+// Проверяем авторизацию: мастер-админ (#admin, с проверкой отзыва токена) ИЛИ авторизованная сессия клиента
+$isAdmin = voxi_verify_admin_request($VOXI_CONFIG, $body, false);
 
 $pdo = null;
 $authUser = null;
@@ -221,15 +211,23 @@ if ($action === 'test_sip') {
     ]);
 }
 
-// --- 3. Проверка резервного номера перевода звонка ---
+// --- 3. Проверка резервного номера перевода звонка (+375... или внутренний добавочный ВАТС 2–6 цифр) ---
 if ($action === 'test_fallback') {
     $fallbackPhoneRaw = trim((string)($body['fallbackPhone'] ?? ''));
     $digits = preg_replace('/\D+/', '', $fallbackPhoneRaw) ?? '';
 
+    if (preg_match('/^\d{2,6}$/', $digits)) {
+        voxi_json([
+            'ok' => true,
+            'e164' => $digits,
+            'message' => "✓ Внутренний добавочный номер ВАТС «{$digits}» готов для бесплатного SIP-перевода на менеджера.",
+        ]);
+    }
+
     if (!preg_match('/^375(29|33|44|25|17|15|16|21|22|23)\d{7}$/', $digits)) {
         voxi_json([
             'ok' => false,
-            'error' => 'Укажите корректный 12-значный белорусский номер (+375 29/33/44/25/17 XXX-XX-XX) для перевода звонка.',
+            'error' => 'Укажите 12-значный белорусский номер (+375 29/33/44/25/17 XXX-XX-XX) либо внутренний добавочный номер ВАТС (2–6 цифр, например 101).',
         ], 400);
     }
 

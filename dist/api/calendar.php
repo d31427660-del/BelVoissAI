@@ -12,18 +12,8 @@ if (strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET')) !== 'POST') {
 
 $body = voxi_read_json_body();
 
-// Доступ разрешён как авторизованному пользователю, так и мастер-администратору (#admin)
-$isAdmin = false;
-$pin = trim((string)($VOXI_CONFIG['admin_master_pin'] ?? ''));
-$adminHeader = trim((string)($_SERVER['HTTP_X_ADMIN_TOKEN'] ?? ($body['adminToken'] ?? '')));
-if ($pin !== '' && $adminHeader !== '' && str_contains($adminHeader, '.')) {
-    [$expStr, $sig] = explode('.', $adminHeader, 2);
-    if (ctype_digit($expStr) && (int)$expStr >= time()) {
-        $secret = $pin . '|' . (string)($VOXI_CONFIG['db_pass'] ?? '') . '|voxi_master_admin_salt';
-        $expectedSig = hash_hmac('sha256', "voxi_admin_panel_session_v2|{$expStr}", $secret);
-        $isAdmin = hash_equals($expectedSig, $sig);
-    }
-}
+// Доступ разрешён как авторизованному пользователю, так и мастер-администратору (#admin, с проверкой отзыва токена)
+$isAdmin = voxi_verify_admin_request($VOXI_CONFIG, $body, false);
 
 if (!$isAdmin) {
     if (!voxi_is_db_configured($VOXI_CONFIG)) {
@@ -51,12 +41,13 @@ if ($platform !== 'yclients' && $platform !== 'google_calendar') {
     voxi_json(['ok' => false, 'error' => 'Поддерживаются только YCLIENTS и Google Calendar'], 400);
 }
 
-if ($companyId === '' || $partnerToken === '') {
+$hasGlobalGoogleSa = trim((string)($VOXI_CONFIG['google_service_account_json'] ?? '')) !== '';
+if ($companyId === '' || ($partnerToken === '' && !($platform === 'google_calendar' && $hasGlobalGoogleSa))) {
     voxi_json([
         'ok' => false,
         'configured' => false,
         'error' => $platform === 'google_calendar'
-            ? 'Укажите Calendar ID и OAuth2 Access Token для Google Calendar'
+            ? 'Укажите Calendar ID (и Service Account JSON либо настройте GOOGLE_SERVICE_ACCOUNT_JSON в .env)'
             : 'Укажите ID филиала и Partner/User Token для YCLIENTS',
     ], 400);
 }
@@ -85,11 +76,16 @@ if ($action === 'test_connection') {
         voxi_json(['ok' => false, 'error' => "Ошибка YCLIENTS: {$msg}"], 400);
     }
 
+    $tokRes = voxi_google_resolve_access_token($partnerToken);
+    if (!$tokRes['ok']) {
+        voxi_json(['ok' => false, 'error' => $tokRes['error'] ?? 'Ошибка авторизации Google Calendar'], 400);
+    }
+    $bearer = $tokRes['token'];
     $res = voxi_calendar_http_json(
         'https://www.googleapis.com/calendar/v3/calendars/' . rawurlencode($companyId),
         'GET',
         [
-            "Authorization: Bearer {$partnerToken}",
+            "Authorization: Bearer {$bearer}",
             'Accept: application/json',
         ]
     );

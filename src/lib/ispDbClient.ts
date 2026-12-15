@@ -1,6 +1,7 @@
 import {
   AgentConfig,
   CallLog,
+  PlatformSystemHealth,
   SipSettings,
   TelegramSettings,
   UserSession,
@@ -369,6 +370,7 @@ export interface IspAdminDataResult {
   telephonyLogs: any[];
   monthlyInvoices: any[];
   leadRequests?: any[];
+  systemHealth?: PlatformSystemHealth;
 }
 
 export async function ispFetchAdminData(adminToken: string): Promise<IspAdminDataResult | null> {
@@ -414,6 +416,9 @@ export async function ispFetchAdminData(adminToken: string): Promise<IspAdminDat
       telephonyLogs: Array.isArray(data.telephonyLogs) ? data.telephonyLogs : [],
       monthlyInvoices: Array.isArray(data.monthlyInvoices) ? data.monthlyInvoices : [],
       leadRequests: Array.isArray(data.leadRequests) ? data.leadRequests : [],
+      systemHealth: data.systemHealth && typeof data.systemHealth === 'object'
+        ? (data.systemHealth as PlatformSystemHealth)
+        : undefined,
     };
   } catch {
     return null;
@@ -431,6 +436,7 @@ export async function ispAdminCreateClient(
     city?: string;
     email: string;
     password?: string;
+    sourceLeadId?: string;
   }
 ): Promise<{
   ok: boolean;
@@ -645,6 +651,55 @@ export async function ispAdminUpdateClientBilling(
     const { isJson, data } = await callIspDb('admin_update_client_billing', {
       method: 'POST',
       body: { adminToken, ...payload },
+    });
+    return Boolean(isJson && data?.ok);
+  } catch {
+    return false;
+  }
+}
+
+export async function ispAdminUpdateLeadStatus(
+  adminToken: string,
+  leadId: string,
+  status: 'new' | 'in_progress' | 'converted' | 'archived'
+): Promise<boolean> {
+  try {
+    const { isJson, data } = await callIspDb('admin_update_lead_status', {
+      method: 'POST',
+      body: { adminToken, leadId, status },
+    });
+    return Boolean(isJson && data?.ok);
+  } catch {
+    return false;
+  }
+}
+
+export async function ispChangePassword(
+  currentPassword: string,
+  newPassword: string
+): Promise<{ ok: boolean; message?: string; error?: string }> {
+  try {
+    const { isJson, data } = await callIspDb('change_password', {
+      method: 'POST',
+      body: { currentPassword, newPassword },
+    });
+    if (isJson && data?.ok) {
+      return { ok: true, message: String(data.message || 'Пароль успешно обновлён') };
+    }
+    return { ok: false, error: String(data?.error || 'Не удалось изменить пароль') };
+  } catch {
+    return { ok: false, error: 'Сетевая ошибка при смене пароля' };
+  }
+}
+
+export async function ispUpdateCallLeadStatus(
+  callId: string,
+  handledStatus: 'new' | 'in_progress' | 'done'
+): Promise<boolean> {
+  try {
+    const { isJson, data } = await callIspDb('update_call_lead_status', {
+      method: 'POST',
+      body: { callId, handledStatus },
     });
     return Boolean(isJson && data?.ok);
   } catch {

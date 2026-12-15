@@ -65,4 +65,7 @@ return [
     'smtp_pass'       => $fnEnv ? voxi_env(['SMTP_PASS', 'SMTP_PASSWORD', 'MAIL_PASSWORD'], '') : (getenv('SMTP_PASS') ?: ''),
     'smtp_from'       => $fnEnv ? voxi_env(['SMTP_FROM', 'MAIL_FROM_ADDRESS'], '') : (getenv('SMTP_FROM') ?: ''),
     'smtp_encryption' => strtolower((string)($fnEnv ? voxi_env(['SMTP_ENCRYPTION', 'MAIL_ENCRYPTION'], 'ssl') : (getenv('SMTP_ENCRYPTION') ?: 'ssl'))),
+
+    // --- 7. Google Calendar Service Account (JWT RS256, без истечения через 1 час) ---
+    'google_service_account_json' => $fnEnv ? voxi_env(['GOOGLE_SERVICE_ACCOUNT_JSON'], '') : (getenv('GOOGLE_SERVICE_ACCOUNT_JSON') ?: ''),
 ];

@@ -33,8 +33,9 @@ import {
   ispAdminCreateClient,
   ispAdminGetClientWorkspace,
   ispAdminSaveClientWorkspace,
+  ispAdminUpdateLeadStatus,
 } from '../../lib/ispDbClient';
-import { AgentConfig, CallLog, SipSettings, TelegramSettings, WebhookSettings } from '../../types';
+import { AgentConfig, CallLog, PlatformSystemHealth, SipSettings, TelegramSettings, WebhookSettings } from '../../types';
 import { DEFAULT_AGENT_CONFIG, DEFAULT_SIP_SETTINGS, DEFAULT_TELEGRAM_SETTINGS, DEFAULT_WEBHOOK_SETTINGS } from '../../lib/mockData';
 import { generateSystemPrompt, syncVoiceSipLine } from '../../lib/voiceEngineService';
 import { BusinessSpherePicker } from '../BusinessSpherePicker';
@@ -65,6 +66,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onExitToLanding }) => {
   const [telephonyLogs, setTelephonyLogs] = useState<PlatformTelephonyLog[]>([]);
   const [monthlyInvoices, setMonthlyInvoices] = useState<PlatformMonthlyInvoice[]>([]);
   const [leadRequests, setLeadRequests] = useState<LeadRequestItem[]>([]);
+  const [systemHealth, setSystemHealth] = useState<PlatformSystemHealth | null>(null);
+  const [sourceLeadIdForCreate, setSourceLeadIdForCreate] = useState<string | null>(null);
   const [adminToken, setAdminToken] = useState<string>(() => {
     try {
       return sessionStorage.getItem('voxi_admin_token') || '';
@@ -179,6 +182,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onExitToLanding }) => {
       setTelephonyLogs(remote.telephonyLogs as PlatformTelephonyLog[]);
       setMonthlyInvoices((remote.monthlyInvoices || []) as PlatformMonthlyInvoice[]);
       setLeadRequests((remote.leadRequests || []) as LeadRequestItem[]);
+      setSystemHealth(remote.systemHealth || null);
     } finally {
       setIsLoadingAdminData(false);
     }
@@ -257,6 +261,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onExitToLanding }) => {
   const openCreateFromLead = (lead?: LeadRequestItem) => {
     setCreateError(null);
     setCreatedCredentials(null);
+    setSourceLeadIdForCreate(lead?.id || null);
     if (lead) {
       setNewCompanyName(lead.companyName || lead.contactName);
       setNewOwnerPhone(lead.ownerPhone || '+375 ');
@@ -315,6 +320,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onExitToLanding }) => {
         city: newCity.trim() || 'Минск',
         email: newEmail.trim(),
         password: newPassword.trim() || undefined,
+        sourceLeadId: sourceLeadIdForCreate || undefined,
       });
 
       if (!res.ok || !res.clientId) {
@@ -330,10 +336,24 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onExitToLanding }) => {
         password: res.password || '',
         ownerPhone: res.ownerPhone || ('+' + phoneDigits),
       });
+      setSourceLeadIdForCreate(null);
       await loadAdminData();
       showToast(`Аккаунт «${newCompanyName.trim()}» создан (0.65 BYN/мин, лимит 100 BYN)`);
     } finally {
       setIsCreatingClient(false);
+    }
+  };
+
+  const handleUpdateLeadRequestStatus = async (
+    leadId: string,
+    nextStatus: 'in_progress' | 'archived'
+  ) => {
+    const ok = await ispAdminUpdateLeadStatus(adminToken, leadId, nextStatus);
+    if (ok) {
+      setLeadRequests((prev) =>
+        prev.map((l) => (l.id === leadId ? { ...l, status: nextStatus } : l))
+      );
+      showToast(nextStatus === 'archived' ? 'Заявка перенесена в архив' : 'Заявка отмечена «В работе»');
     }
   };
 
@@ -1056,6 +1076,70 @@ ${rowsHtml}
               {dbDiag?.hint && (
                 <div className="text-amber-800 bg-amber-50 p-2.5 rounded-lg border border-amber-300 text-[11px]">
                   💡 {dbDiag.hint}
+                  {/* Production .env & Integrations Readiness Checklist */}
+                  {systemHealth && (
+                    <div className="p-6 rounded-[22px] bg-white border border-[#E6E8F0] space-y-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <h3 className="text-[12px] font-bold uppercase tracking-[0.06em] text-[#14141A]">
+                            Готовность продакшена (.env и интеграции на сервере)
+                          </h3>
+                          <p className="text-xs text-[#6B7280] mt-0.5">
+                            Автоматическая проверка конфигурации сервера без раскрытия секретных ключей
+                          </p>
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 text-xs">
+                        {[
+                          { label: 'MySQL (ISPmanager)', ok: systemHealth.dbConnected, note: systemHealth.dbConnected ? 'Подключена' : 'Нет связи' },
+                          { label: 'Yandex AI Studio (Realtime / GPT / TTS)', ok: systemHealth.yandexAiConfigured, note: systemHealth.yandexAiConfigured ? 'Настроен' : 'Нет ключей' },
+                          {
+                            label: 'Платёжный шлюз bePaid',
+                            ok: systemHealth.bepaidConfigured && !systemHealth.bepaidTestMode,
+                            warn: systemHealth.bepaidConfigured && systemHealth.bepaidTestMode,
+                            note: !systemHealth.bepaidConfigured
+                              ? 'Не настроен'
+                              : systemHealth.bepaidTestMode
+                              ? 'Тестовый режим'
+                              : systemHealth.bepaidEripLive
+                              ? 'Боевой + ЕРИП'
+                              : 'Боевой (карты)',
+                          },
+                          { label: 'SIP-шлюз Voximplant.ru', ok: systemHealth.voximplantConfigured, note: systemHealth.voximplantConfigured ? 'Настроен' : 'Нет ключей' },
+                          { label: 'Секрет /api/voice-webhook', ok: systemHealth.voiceWebhookSecretConfigured, note: systemHealth.voiceWebhookSecretConfigured ? 'Защищён' : 'Не задан' },
+                          {
+                            label: 'Telegram-бот и чат админа',
+                            ok: systemHealth.telegramBotConfigured && systemHealth.telegramAdminChatConfigured,
+                            note: systemHealth.telegramBotConfigured && systemHealth.telegramAdminChatConfigured ? 'Активен' : 'Не настроен',
+                          },
+                          { label: 'SMTP-почта (сброс паролей)', ok: systemHealth.smtpConfigured, note: systemHealth.smtpConfigured ? 'Настроен' : 'Fallback mail()' },
+                          { label: 'SMS-шлюз (SMS.by / RocketSMS)', ok: systemHealth.smsGatewayConfigured, note: systemHealth.smsGatewayConfigured ? 'Активен' : 'Не настроен' },
+                          { label: 'Google Calendar Service Account', ok: systemHealth.googleServiceAccountConfigured, note: systemHealth.googleServiceAccountConfigured ? 'Настроен (JWT)' : 'Опционально' },
+                          { label: 'Секрет авто-биллинга (CRON_SECRET)', ok: systemHealth.cronSecretConfigured, note: systemHealth.cronSecretConfigured ? 'Задан' : 'Не задан' },
+                        ].map((item) => (
+                          <div
+                            key={item.label}
+                            className="p-3 rounded-[14px] bg-[#F7F8FC] border border-[#ECEEF5] flex items-center justify-between gap-2"
+                          >
+                            <span className="font-medium text-[#14141A] truncate" title={item.label}>
+                              {item.label}
+                            </span>
+                            <span
+                              className={`px-2 py-0.5 rounded-full font-mono text-[10px] font-bold shrink-0 ${
+                                item.ok
+                                  ? 'bg-[#E7F8EE] text-[#16804A]'
+                                  : item.warn
+                                  ? 'bg-[#FEF3DC] text-[#B26A00]'
+                                  : 'bg-rose-50 text-rose-700'
+                              }`}
+                            >
+                              {item.note}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -1223,26 +1307,33 @@ ${rowsHtml}
               {/* TAB 2: CLIENTS */}
               {activeTab === 'clients' && (
                 <div className="space-y-5">
-                  {leadRequests.filter((lr) => lr.status !== 'converted').length > 0 && (
+                  {leadRequests.filter((lr) => lr.status !== 'converted' && lr.status !== 'archived').length > 0 && (
                     <div className="p-4 rounded-2xl bg-white border border-emerald-600/25  space-y-2.5">
                       <div className="text-xs font-bold text-emerald-700 uppercase tracking-wider">
-                        🔥 Входящие заявки с сайта ({leadRequests.filter((lr) => lr.status !== 'converted').length})
+                        🔥 Входящие заявки с сайта ({leadRequests.filter((lr) => lr.status !== 'converted' && lr.status !== 'archived').length})
                       </div>
                       <div className="divide-y divide-black/[0.06]">
                         {leadRequests
-                          .filter((lr) => lr.status !== 'converted')
-                          .slice(0, 5)
+                          .filter((lr) => lr.status !== 'converted' && lr.status !== 'archived')
+                          .slice(0, 8)
                           .map((lr) => (
                             <div
                               key={lr.id}
                               className="py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
                             >
                               <div>
-                                <span className="font-semibold text-black">{lr.contactName}</span>
-                                {lr.companyName && lr.companyName !== lr.contactName ? (
-                                  <span className="text-[#525252]"> ({lr.companyName})</span>
-                                ) : null}{' '}
-                                <span className="text-emerald-700">• {lr.businessSphere}</span>
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="font-semibold text-black">{lr.contactName}</span>
+                                  {lr.companyName && lr.companyName !== lr.contactName ? (
+                                    <span className="text-[#525252]"> ({lr.companyName})</span>
+                                  ) : null}
+                                  <span className="text-emerald-700">• {lr.businessSphere}</span>
+                                  {lr.status === 'in_progress' && (
+                                    <span className="px-2 py-0.5 rounded-full bg-[#FEF3DC] text-[#B26A00] text-[10px] font-semibold">
+                                      В работе
+                                    </span>
+                                  )}
+                                </div>
                                 <div className="text-[#737373] font-mono text-[11px]">
                                   {lr.ownerPhone}
                                   {lr.contactChannel ? ` • ${lr.contactChannel === 'call' ? 'Звонок' : lr.contactChannel === 'viber' ? 'Viber' : 'Telegram'}` : ''}
@@ -1255,13 +1346,31 @@ ${rowsHtml}
                                   </div>
                                 ) : null}
                               </div>
-                              <button
-                                type="button"
-                                onClick={() => openCreateFromLead(lr)}
-                                className="px-3.5 py-1.5 rounded-full bg-[#0A0A0A] hover:bg-[#262626] text-white font-semibold text-xs cursor-pointer shrink-0 self-start sm:self-auto"
-                              >
-                                Создать аккаунт →
-                              </button>
+                              <div className="flex flex-wrap items-center gap-1.5 shrink-0 self-start sm:self-auto">
+                                {lr.status !== 'in_progress' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleUpdateLeadRequestStatus(lr.id, 'in_progress')}
+                                    className="px-3 py-1.5 rounded-full bg-[#FEF3DC] hover:bg-[#fde8be] text-[#B26A00] font-semibold text-xs cursor-pointer"
+                                  >
+                                    В работе
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => void handleUpdateLeadRequestStatus(lr.id, 'archived')}
+                                  className="px-3 py-1.5 rounded-full bg-[#F5F5F5] hover:bg-[#E5E5E5] text-[#525252] font-semibold text-xs cursor-pointer"
+                                >
+                                  В архив
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => openCreateFromLead(lr)}
+                                  className="px-3.5 py-1.5 rounded-full bg-[#0A0A0A] hover:bg-[#262626] text-white font-semibold text-xs cursor-pointer"
+                                >
+                                  Создать аккаунт →
+                                </button>
+                              </div>
                             </div>
                           ))}
                       </div>
@@ -1410,6 +1519,70 @@ ${rowsHtml}
                       </table>
                     </div>
                   </div>
+                  {/* Production .env & Integrations Readiness Checklist */}
+                  {systemHealth && (
+                    <div className="p-6 rounded-[22px] bg-white border border-[#E6E8F0] space-y-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <h3 className="text-[12px] font-bold uppercase tracking-[0.06em] text-[#14141A]">
+                            Готовность продакшена (.env и интеграции на сервере)
+                          </h3>
+                          <p className="text-xs text-[#6B7280] mt-0.5">
+                            Автоматическая проверка конфигурации сервера без раскрытия секретных ключей
+                          </p>
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 text-xs">
+                        {[
+                          { label: 'MySQL (ISPmanager)', ok: systemHealth.dbConnected, note: systemHealth.dbConnected ? 'Подключена' : 'Нет связи' },
+                          { label: 'Yandex AI Studio (Realtime / GPT / TTS)', ok: systemHealth.yandexAiConfigured, note: systemHealth.yandexAiConfigured ? 'Настроен' : 'Нет ключей' },
+                          {
+                            label: 'Платёжный шлюз bePaid',
+                            ok: systemHealth.bepaidConfigured && !systemHealth.bepaidTestMode,
+                            warn: systemHealth.bepaidConfigured && systemHealth.bepaidTestMode,
+                            note: !systemHealth.bepaidConfigured
+                              ? 'Не настроен'
+                              : systemHealth.bepaidTestMode
+                              ? 'Тестовый режим'
+                              : systemHealth.bepaidEripLive
+                              ? 'Боевой + ЕРИП'
+                              : 'Боевой (карты)',
+                          },
+                          { label: 'SIP-шлюз Voximplant.ru', ok: systemHealth.voximplantConfigured, note: systemHealth.voximplantConfigured ? 'Настроен' : 'Нет ключей' },
+                          { label: 'Секрет /api/voice-webhook', ok: systemHealth.voiceWebhookSecretConfigured, note: systemHealth.voiceWebhookSecretConfigured ? 'Защищён' : 'Не задан' },
+                          {
+                            label: 'Telegram-бот и чат админа',
+                            ok: systemHealth.telegramBotConfigured && systemHealth.telegramAdminChatConfigured,
+                            note: systemHealth.telegramBotConfigured && systemHealth.telegramAdminChatConfigured ? 'Активен' : 'Не настроен',
+                          },
+                          { label: 'SMTP-почта (сброс паролей)', ok: systemHealth.smtpConfigured, note: systemHealth.smtpConfigured ? 'Настроен' : 'Fallback mail()' },
+                          { label: 'SMS-шлюз (SMS.by / RocketSMS)', ok: systemHealth.smsGatewayConfigured, note: systemHealth.smsGatewayConfigured ? 'Активен' : 'Не настроен' },
+                          { label: 'Google Calendar Service Account', ok: systemHealth.googleServiceAccountConfigured, note: systemHealth.googleServiceAccountConfigured ? 'Настроен (JWT)' : 'Опционально' },
+                          { label: 'Секрет авто-биллинга (CRON_SECRET)', ok: systemHealth.cronSecretConfigured, note: systemHealth.cronSecretConfigured ? 'Задан' : 'Не задан' },
+                        ].map((item) => (
+                          <div
+                            key={item.label}
+                            className="p-3 rounded-[14px] bg-[#F7F8FC] border border-[#ECEEF5] flex items-center justify-between gap-2"
+                          >
+                            <span className="font-medium text-[#14141A] truncate" title={item.label}>
+                              {item.label}
+                            </span>
+                            <span
+                              className={`px-2 py-0.5 rounded-full font-mono text-[10px] font-bold shrink-0 ${
+                                item.ok
+                                  ? 'bg-[#E7F8EE] text-[#16804A]'
+                                  : item.warn
+                                  ? 'bg-[#FEF3DC] text-[#B26A00]'
+                                  : 'bg-rose-50 text-rose-700'
+                              }`}
+                            >
+                              {item.note}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -1589,6 +1762,70 @@ ${rowsHtml}
                       </table>
                     </div>
                   </div>
+                  {/* Production .env & Integrations Readiness Checklist */}
+                  {systemHealth && (
+                    <div className="p-6 rounded-[22px] bg-white border border-[#E6E8F0] space-y-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <h3 className="text-[12px] font-bold uppercase tracking-[0.06em] text-[#14141A]">
+                            Готовность продакшена (.env и интеграции на сервере)
+                          </h3>
+                          <p className="text-xs text-[#6B7280] mt-0.5">
+                            Автоматическая проверка конфигурации сервера без раскрытия секретных ключей
+                          </p>
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 text-xs">
+                        {[
+                          { label: 'MySQL (ISPmanager)', ok: systemHealth.dbConnected, note: systemHealth.dbConnected ? 'Подключена' : 'Нет связи' },
+                          { label: 'Yandex AI Studio (Realtime / GPT / TTS)', ok: systemHealth.yandexAiConfigured, note: systemHealth.yandexAiConfigured ? 'Настроен' : 'Нет ключей' },
+                          {
+                            label: 'Платёжный шлюз bePaid',
+                            ok: systemHealth.bepaidConfigured && !systemHealth.bepaidTestMode,
+                            warn: systemHealth.bepaidConfigured && systemHealth.bepaidTestMode,
+                            note: !systemHealth.bepaidConfigured
+                              ? 'Не настроен'
+                              : systemHealth.bepaidTestMode
+                              ? 'Тестовый режим'
+                              : systemHealth.bepaidEripLive
+                              ? 'Боевой + ЕРИП'
+                              : 'Боевой (карты)',
+                          },
+                          { label: 'SIP-шлюз Voximplant.ru', ok: systemHealth.voximplantConfigured, note: systemHealth.voximplantConfigured ? 'Настроен' : 'Нет ключей' },
+                          { label: 'Секрет /api/voice-webhook', ok: systemHealth.voiceWebhookSecretConfigured, note: systemHealth.voiceWebhookSecretConfigured ? 'Защищён' : 'Не задан' },
+                          {
+                            label: 'Telegram-бот и чат админа',
+                            ok: systemHealth.telegramBotConfigured && systemHealth.telegramAdminChatConfigured,
+                            note: systemHealth.telegramBotConfigured && systemHealth.telegramAdminChatConfigured ? 'Активен' : 'Не настроен',
+                          },
+                          { label: 'SMTP-почта (сброс паролей)', ok: systemHealth.smtpConfigured, note: systemHealth.smtpConfigured ? 'Настроен' : 'Fallback mail()' },
+                          { label: 'SMS-шлюз (SMS.by / RocketSMS)', ok: systemHealth.smsGatewayConfigured, note: systemHealth.smsGatewayConfigured ? 'Активен' : 'Не настроен' },
+                          { label: 'Google Calendar Service Account', ok: systemHealth.googleServiceAccountConfigured, note: systemHealth.googleServiceAccountConfigured ? 'Настроен (JWT)' : 'Опционально' },
+                          { label: 'Секрет авто-биллинга (CRON_SECRET)', ok: systemHealth.cronSecretConfigured, note: systemHealth.cronSecretConfigured ? 'Задан' : 'Не задан' },
+                        ].map((item) => (
+                          <div
+                            key={item.label}
+                            className="p-3 rounded-[14px] bg-[#F7F8FC] border border-[#ECEEF5] flex items-center justify-between gap-2"
+                          >
+                            <span className="font-medium text-[#14141A] truncate" title={item.label}>
+                              {item.label}
+                            </span>
+                            <span
+                              className={`px-2 py-0.5 rounded-full font-mono text-[10px] font-bold shrink-0 ${
+                                item.ok
+                                  ? 'bg-[#E7F8EE] text-[#16804A]'
+                                  : item.warn
+                                  ? 'bg-[#FEF3DC] text-[#B26A00]'
+                                  : 'bg-rose-50 text-rose-700'
+                              }`}
+                            >
+                              {item.note}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -1681,6 +1918,70 @@ ${rowsHtml}
                       </div>
                     ))}
                   </div>
+                  {/* Production .env & Integrations Readiness Checklist */}
+                  {systemHealth && (
+                    <div className="p-6 rounded-[22px] bg-white border border-[#E6E8F0] space-y-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <h3 className="text-[12px] font-bold uppercase tracking-[0.06em] text-[#14141A]">
+                            Готовность продакшена (.env и интеграции на сервере)
+                          </h3>
+                          <p className="text-xs text-[#6B7280] mt-0.5">
+                            Автоматическая проверка конфигурации сервера без раскрытия секретных ключей
+                          </p>
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 text-xs">
+                        {[
+                          { label: 'MySQL (ISPmanager)', ok: systemHealth.dbConnected, note: systemHealth.dbConnected ? 'Подключена' : 'Нет связи' },
+                          { label: 'Yandex AI Studio (Realtime / GPT / TTS)', ok: systemHealth.yandexAiConfigured, note: systemHealth.yandexAiConfigured ? 'Настроен' : 'Нет ключей' },
+                          {
+                            label: 'Платёжный шлюз bePaid',
+                            ok: systemHealth.bepaidConfigured && !systemHealth.bepaidTestMode,
+                            warn: systemHealth.bepaidConfigured && systemHealth.bepaidTestMode,
+                            note: !systemHealth.bepaidConfigured
+                              ? 'Не настроен'
+                              : systemHealth.bepaidTestMode
+                              ? 'Тестовый режим'
+                              : systemHealth.bepaidEripLive
+                              ? 'Боевой + ЕРИП'
+                              : 'Боевой (карты)',
+                          },
+                          { label: 'SIP-шлюз Voximplant.ru', ok: systemHealth.voximplantConfigured, note: systemHealth.voximplantConfigured ? 'Настроен' : 'Нет ключей' },
+                          { label: 'Секрет /api/voice-webhook', ok: systemHealth.voiceWebhookSecretConfigured, note: systemHealth.voiceWebhookSecretConfigured ? 'Защищён' : 'Не задан' },
+                          {
+                            label: 'Telegram-бот и чат админа',
+                            ok: systemHealth.telegramBotConfigured && systemHealth.telegramAdminChatConfigured,
+                            note: systemHealth.telegramBotConfigured && systemHealth.telegramAdminChatConfigured ? 'Активен' : 'Не настроен',
+                          },
+                          { label: 'SMTP-почта (сброс паролей)', ok: systemHealth.smtpConfigured, note: systemHealth.smtpConfigured ? 'Настроен' : 'Fallback mail()' },
+                          { label: 'SMS-шлюз (SMS.by / RocketSMS)', ok: systemHealth.smsGatewayConfigured, note: systemHealth.smsGatewayConfigured ? 'Активен' : 'Не настроен' },
+                          { label: 'Google Calendar Service Account', ok: systemHealth.googleServiceAccountConfigured, note: systemHealth.googleServiceAccountConfigured ? 'Настроен (JWT)' : 'Опционально' },
+                          { label: 'Секрет авто-биллинга (CRON_SECRET)', ok: systemHealth.cronSecretConfigured, note: systemHealth.cronSecretConfigured ? 'Задан' : 'Не задан' },
+                        ].map((item) => (
+                          <div
+                            key={item.label}
+                            className="p-3 rounded-[14px] bg-[#F7F8FC] border border-[#ECEEF5] flex items-center justify-between gap-2"
+                          >
+                            <span className="font-medium text-[#14141A] truncate" title={item.label}>
+                              {item.label}
+                            </span>
+                            <span
+                              className={`px-2 py-0.5 rounded-full font-mono text-[10px] font-bold shrink-0 ${
+                                item.ok
+                                  ? 'bg-[#E7F8EE] text-[#16804A]'
+                                  : item.warn
+                                  ? 'bg-[#FEF3DC] text-[#B26A00]'
+                                  : 'bg-rose-50 text-rose-700'
+                              }`}
+                            >
+                              {item.note}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -1767,6 +2068,70 @@ ${rowsHtml}
                       </div>
                     </div>
                   </div>
+                  {/* Production .env & Integrations Readiness Checklist */}
+                  {systemHealth && (
+                    <div className="p-6 rounded-[22px] bg-white border border-[#E6E8F0] space-y-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <h3 className="text-[12px] font-bold uppercase tracking-[0.06em] text-[#14141A]">
+                            Готовность продакшена (.env и интеграции на сервере)
+                          </h3>
+                          <p className="text-xs text-[#6B7280] mt-0.5">
+                            Автоматическая проверка конфигурации сервера без раскрытия секретных ключей
+                          </p>
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 text-xs">
+                        {[
+                          { label: 'MySQL (ISPmanager)', ok: systemHealth.dbConnected, note: systemHealth.dbConnected ? 'Подключена' : 'Нет связи' },
+                          { label: 'Yandex AI Studio (Realtime / GPT / TTS)', ok: systemHealth.yandexAiConfigured, note: systemHealth.yandexAiConfigured ? 'Настроен' : 'Нет ключей' },
+                          {
+                            label: 'Платёжный шлюз bePaid',
+                            ok: systemHealth.bepaidConfigured && !systemHealth.bepaidTestMode,
+                            warn: systemHealth.bepaidConfigured && systemHealth.bepaidTestMode,
+                            note: !systemHealth.bepaidConfigured
+                              ? 'Не настроен'
+                              : systemHealth.bepaidTestMode
+                              ? 'Тестовый режим'
+                              : systemHealth.bepaidEripLive
+                              ? 'Боевой + ЕРИП'
+                              : 'Боевой (карты)',
+                          },
+                          { label: 'SIP-шлюз Voximplant.ru', ok: systemHealth.voximplantConfigured, note: systemHealth.voximplantConfigured ? 'Настроен' : 'Нет ключей' },
+                          { label: 'Секрет /api/voice-webhook', ok: systemHealth.voiceWebhookSecretConfigured, note: systemHealth.voiceWebhookSecretConfigured ? 'Защищён' : 'Не задан' },
+                          {
+                            label: 'Telegram-бот и чат админа',
+                            ok: systemHealth.telegramBotConfigured && systemHealth.telegramAdminChatConfigured,
+                            note: systemHealth.telegramBotConfigured && systemHealth.telegramAdminChatConfigured ? 'Активен' : 'Не настроен',
+                          },
+                          { label: 'SMTP-почта (сброс паролей)', ok: systemHealth.smtpConfigured, note: systemHealth.smtpConfigured ? 'Настроен' : 'Fallback mail()' },
+                          { label: 'SMS-шлюз (SMS.by / RocketSMS)', ok: systemHealth.smsGatewayConfigured, note: systemHealth.smsGatewayConfigured ? 'Активен' : 'Не настроен' },
+                          { label: 'Google Calendar Service Account', ok: systemHealth.googleServiceAccountConfigured, note: systemHealth.googleServiceAccountConfigured ? 'Настроен (JWT)' : 'Опционально' },
+                          { label: 'Секрет авто-биллинга (CRON_SECRET)', ok: systemHealth.cronSecretConfigured, note: systemHealth.cronSecretConfigured ? 'Задан' : 'Не задан' },
+                        ].map((item) => (
+                          <div
+                            key={item.label}
+                            className="p-3 rounded-[14px] bg-[#F7F8FC] border border-[#ECEEF5] flex items-center justify-between gap-2"
+                          >
+                            <span className="font-medium text-[#14141A] truncate" title={item.label}>
+                              {item.label}
+                            </span>
+                            <span
+                              className={`px-2 py-0.5 rounded-full font-mono text-[10px] font-bold shrink-0 ${
+                                item.ok
+                                  ? 'bg-[#E7F8EE] text-[#16804A]'
+                                  : item.warn
+                                  ? 'bg-[#FEF3DC] text-[#B26A00]'
+                                  : 'bg-rose-50 text-rose-700'
+                              }`}
+                            >
+                              {item.note}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
             </>

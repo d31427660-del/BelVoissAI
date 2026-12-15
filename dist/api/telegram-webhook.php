@@ -28,22 +28,7 @@ function voxi_require_telegram_admin_auth(array $cfg, string $method): void
     }
 
     $body = voxi_read_json_body();
-
-    // Токен сессии админки: "<exp>.<hmac>" (v2, 12 часов) — как в db.php / telephony.php / calendar.php
-    $providedToken = trim((string)($_SERVER['HTTP_X_ADMIN_TOKEN'] ?? ($body['adminToken'] ?? '')));
-    if ($providedToken !== '' && str_contains($providedToken, '.')) {
-        [$expStr, $sig] = explode('.', $providedToken, 2);
-        if (ctype_digit($expStr) && (int)$expStr >= time()) {
-            $secret = $masterPin . '|' . (string)($cfg['db_pass'] ?? '') . '|voxi_master_admin_salt';
-            $expectedSig = hash_hmac('sha256', "voxi_admin_panel_session_v2|{$expStr}", $secret);
-            if (hash_equals($expectedSig, $sig)) {
-                return;
-            }
-        }
-    }
-
-    $providedPin = trim((string)($_SERVER['HTTP_X_ADMIN_PIN'] ?? ($body['pin'] ?? '')));
-    if ($providedPin !== '' && hash_equals($masterPin, $providedPin)) {
+    if (voxi_verify_admin_request($cfg, $body, true)) {
         return;
     }
 

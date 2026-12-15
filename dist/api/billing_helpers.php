@@ -260,7 +260,10 @@ function voxi_record_postpaid_usage(
     if ($softWarningTriggered && (string)($userRow['billing_status'] ?? 'active') !== 'suspended') {
         $stmtSaved = $pdo->prepare(
             "SELECT COUNT(*) FROM call_logs
-             WHERE user_id = ? AND call_timestamp >= DATE_FORMAT(NOW(), '%Y-%m-01')"
+             WHERE user_id = ?
+               AND id NOT LIKE 'call-live-%'
+               AND id NOT LIKE 'test-%'
+               AND call_timestamp >= DATE_FORMAT(NOW(), '%Y-%m-01')"
         );
         $stmtSaved->execute([$userId]);
         $savedCallsCount = max(1, (int)$stmtSaved->fetchColumn());
@@ -298,7 +301,10 @@ function voxi_record_postpaid_usage(
 
         $stmtSaved = $pdo->prepare(
             "SELECT COUNT(*) FROM call_logs
-             WHERE user_id = ? AND call_timestamp >= DATE_FORMAT(NOW(), '%Y-%m-01')"
+             WHERE user_id = ?
+               AND id NOT LIKE 'call-live-%'
+               AND id NOT LIKE 'test-%'
+               AND call_timestamp >= DATE_FORMAT(NOW(), '%Y-%m-01')"
         );
         $stmtSaved->execute([$userId]);
         $savedCallsCount = max(1, (int)$stmtSaved->fetchColumn());

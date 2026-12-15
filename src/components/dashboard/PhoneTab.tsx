@@ -123,8 +123,10 @@ export const PhoneTab: React.FC<PhoneTabProps> = ({
     e?.preventDefault();
     setValidationError(null);
     const transferDigits = (localSip.transferPhone || '').replace(/\D+/g, '');
-    if (localSip.transferPhone?.trim() && (transferDigits.length < 9 || transferDigits.length > 15)) {
-      setValidationError('Укажите корректный номер для перевода звонка (например, +375 29 123-45-67).');
+    const isInternalExt = /^\d{2,6}$/.test(transferDigits);
+    const isPhoneNum = transferDigits.length >= 9 && transferDigits.length <= 15;
+    if (localSip.transferPhone?.trim() && !isInternalExt && !isPhoneNum) {
+      setValidationError('Укажите номер для перевода (+375 29 123-45-67) или внутренний добавочный ВАТС (2–6 цифр, например 101).');
       transferPhoneRef.current?.focus();
       return;
     }

@@ -19,6 +19,7 @@ import { CallLog, AgentConfig, TelegramSettings, WebhookSettings, VoiceId } from
 import { VoiceSimulator } from '../../lib/speechSynth';
 import { sendTestTelegramCard } from '../../lib/voiceEngineService';
 import { YclientsService } from '../../lib/yclientsService';
+import { ispUpdateCallLeadStatus } from '../../lib/ispDbClient';
 import { FieldLabel } from './FieldHelp';
 
 interface LeadsTabProps {
@@ -152,6 +153,69 @@ export const LeadsTab: React.FC<LeadsTabProps> = ({
   const [playingCallId, setPlayingCallId] = useState<string | null>(null);
   const playbackRunRef = useRef(0);
   const [copiedPhoneId, setCopiedPhoneId] = useState<string | null>(null);
+  const [handledOverrides, setHandledOverrides] = useState<Record<string, 'new' | 'in_progress' | 'done'>>({});
+
+  const getHandledStatus = (log: CallLog): 'new' | 'in_progress' | 'done' =>
+    handledOverrides[log.id] ?? log.handledStatus ?? 'new';
+
+  const handleCycleHandledStatus = async (log: CallLog) => {
+    const cur = getHandledStatus(log);
+    const next: 'new' | 'in_progress' | 'done' =
+      cur === 'new' ? 'in_progress' : cur === 'in_progress' ? 'done' : 'new';
+    setHandledOverrides((prev) => ({ ...prev, [log.id]: next }));
+    const ok = await ispUpdateCallLeadStatus(log.id, next);
+    if (!ok) {
+      setHandledOverrides((prev) => ({ ...prev, [log.id]: cur }));
+    }
+  };
+
+  const handleExportCsv = () => {
+    const csvEsc = (v: unknown) => {
+      const s = String(v ?? '').replace(/\r?\n/g, ' ').replace(/"/g, '""');
+      return `"${s}"`;
+    };
+    const header = [
+      'Дата и время',
+      'Имя клиента',
+      'Телефон',
+      'Статус звонка',
+      'Обработка',
+      'Услуга / Объект',
+      'Желаемое время',
+      'Сумма (BYN)',
+      'Длительность (сек)',
+      'Резюме',
+    ];
+    const rows = filteredLogs.map((l) => [
+      l.timestamp,
+      l.callerName || l.capturedData?.clientName || 'Клиент',
+      l.callerNumber,
+      l.status,
+      getHandledStatus(l) === 'done'
+        ? 'Обработан'
+        : getHandledStatus(l) === 'in_progress'
+        ? 'В работе'
+        : 'Новый',
+      l.capturedData?.objectOrTopic || l.capturedData?.service || '',
+      l.bookedSlot
+        ? `${l.bookedSlot.date || ''} ${l.bookedSlot.time || ''}`.trim()
+        : l.capturedData?.preferredDate || '',
+      l.dealValueByn > 0 ? l.dealValueByn.toFixed(2) : '',
+      l.durationSeconds,
+      l.summary || '',
+    ]);
+    const csvContent =
+      '\uFEFF' + [header.map(csvEsc).join(';'), ...rows.map((r) => r.map(csvEsc).join(';'))].join('\r\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `voxi-leads-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  };
 
   useEffect(() => {
     return () => {
@@ -344,28 +408,41 @@ export const LeadsTab: React.FC<LeadsTabProps> = ({
           </div>
         </div>
 
-        {allowIntegrationSettings && (
-          <button
-            type="button"
-            aria-expanded={isIntegrationsOpen}
-            aria-controls="leads-integrations-panel"
-            onClick={() => setIsIntegrationsOpen((prev) => !prev)}
-            className={`min-h-[40px] px-4 rounded-full border text-[12.5px] font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer self-start sm:self-auto shrink-0 ${
-              isIntegrationsOpen
-                ? 'bg-black text-white border-black'
-                : 'bg-white hover:bg-[#F5F5F5] text-black border-black/[0.12]'
-            }`}
-          >
-            <span
-              className={`w-2 h-2 rounded-full shrink-0 ${
-                isTelegramReady ? 'bg-[#16A34A]' : 'bg-[#D8E738]'
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto shrink-0">
+          {filteredLogs.length > 0 && (
+            <button
+              type="button"
+              onClick={handleExportCsv}
+              className="min-h-[40px] px-4 rounded-full border border-black/[0.12] bg-white hover:bg-[#F5F5F5] text-black text-[12.5px] font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+              title="Выгрузить текущий список звонков и заявок в Excel (CSV)"
+            >
+              <span>Скачать CSV</span>
+            </button>
+          )}
+
+          {allowIntegrationSettings && (
+            <button
+              type="button"
+              aria-expanded={isIntegrationsOpen}
+              aria-controls="leads-integrations-panel"
+              onClick={() => setIsIntegrationsOpen((prev) => !prev)}
+              className={`min-h-[40px] px-4 rounded-full border text-[12.5px] font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer ${
+                isIntegrationsOpen
+                  ? 'bg-black text-white border-black'
+                  : 'bg-white hover:bg-[#F5F5F5] text-black border-black/[0.12]'
               }`}
-            />
-            <SettingsIcon className="w-4 h-4 shrink-0" />
-            <span>{isTelegramReady ? 'Telegram, YCLIENTS и CRM' : 'Настроить Telegram и CRM'}</span>
-            <ChevronDown className={`w-3.5 h-3.5 transition-transform ${isIntegrationsOpen ? 'rotate-180' : ''}`} />
-          </button>
-        )}
+            >
+              <span
+                className={`w-2 h-2 rounded-full shrink-0 ${
+                  isTelegramReady ? 'bg-[#16A34A]' : 'bg-[#D8E738]'
+                }`}
+              />
+              <SettingsIcon className="w-4 h-4 shrink-0" />
+              <span>{isTelegramReady ? 'Telegram, YCLIENTS и CRM' : 'Настроить Telegram и CRM'}</span>
+              <ChevronDown className={`w-3.5 h-3.5 transition-transform ${isIntegrationsOpen ? 'rotate-180' : ''}`} />
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Subtle 1-line Telegram nudge when unconfigured and panel is closed (admin only) */}
@@ -760,7 +837,7 @@ export const LeadsTab: React.FC<LeadsTabProps> = ({
                   </div>
                   <div className="space-y-1">
                     <label htmlFor="google-oauth-token" className="block text-[11px] font-semibold text-black">
-                      OAuth2 Access Token
+                      Service Account JSON (или пусто = глобальный из .env)
                     </label>
                     <input
                       id="google-oauth-token"
@@ -770,7 +847,7 @@ export const LeadsTab: React.FC<LeadsTabProps> = ({
                       autoCorrect="off"
                       autoCapitalize="none"
                       spellCheck={false}
-                      placeholder="OAuth2 Access Token"
+                      placeholder="Оставьте пустым при GOOGLE_SERVICE_ACCOUNT_JSON в .env"
                       value={googleOAuthToken}
                       onChange={(e) => setGoogleOAuthToken(e.target.value)}
                       className="w-full px-3 py-2 rounded-[10px] bg-white border border-black/[0.08] focus:border-black text-[12px] font-mono focus:outline-none"
@@ -778,7 +855,7 @@ export const LeadsTab: React.FC<LeadsTabProps> = ({
                   </div>
                   <button
                     type="button"
-                    disabled={isTestingCalendar || !googleCalendarId.trim() || !googleOAuthToken.trim()}
+                    disabled={isTestingCalendar || !googleCalendarId.trim()}
                     onClick={() => handleTestCalendar('google_calendar')}
                     className="min-h-[34px] px-3.5 rounded-full bg-black hover:bg-[#171717] text-white text-[11.5px] font-semibold transition-colors disabled:opacity-35 cursor-pointer"
                   >
@@ -993,6 +1070,31 @@ export const LeadsTab: React.FC<LeadsTabProps> = ({
                         >
                           {statusBadgeLabel}
                         </span>
+                        {(log.isTest || log.id.startsWith('call-live-') || log.id.startsWith('test-')) && (
+                          <span className="font-mono text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#F5F5F5] text-[#737373] border border-black/[0.08]">
+                            Тест
+                          </span>
+                        )}
+                        {!allowIntegrationSettings && (
+                          <button
+                            type="button"
+                            onClick={() => void handleCycleHandledStatus(log)}
+                            title="Нажмите, чтобы переключить статус обработки заявки"
+                            className={`font-mono text-[10px] font-bold px-2.5 py-0.5 rounded-full border cursor-pointer transition-colors ${
+                              getHandledStatus(log) === 'done'
+                                ? 'bg-[#E7F8EE] text-[#15803D] border-[#15803D]/25'
+                                : getHandledStatus(log) === 'in_progress'
+                                ? 'bg-[#FEF3DC] text-[#B26A00] border-[#B26A00]/25'
+                                : 'bg-white text-[#525252] border-black/[0.12] hover:border-black'
+                            }`}
+                          >
+                            {getHandledStatus(log) === 'done'
+                              ? '✓ Обработан'
+                              : getHandledStatus(log) === 'in_progress'
+                              ? '• В работе'
+                              : 'Новый'}
+                          </button>
+                        )}
                         {log.capturedData?.assignedAgentName && (
                           <span className="font-mono text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-[#0A0A0A] text-[#6BFF91]">
                             Ответственный: {log.capturedData.assignedAgentName}
@@ -1041,6 +1143,7 @@ export const LeadsTab: React.FC<LeadsTabProps> = ({
                     <button
                       type="button"
                       onClick={(e) => handlePlayAudio(log, e)}
+                      title="Озвучить расшифровку диалога (аудио по Закону 99-З не хранится)"
                       className={`min-h-[38px] px-4 rounded-full text-[12px] font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer border ${
                         isPlayingThis
                           ? 'bg-black text-[#6BFF91] border-black'
@@ -1048,7 +1151,7 @@ export const LeadsTab: React.FC<LeadsTabProps> = ({
                       }`}
                     >
                       {isPlayingThis ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-                      <span>{isPlayingThis ? 'Остановить' : 'Слушать'}</span>
+                      <span>{isPlayingThis ? 'Остановить' : 'Озвучить'}</span>
                     </button>
                   </div>
                 </div>

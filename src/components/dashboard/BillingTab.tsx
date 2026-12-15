@@ -43,7 +43,9 @@ export const BillingTab: React.FC<BillingTabProps> = ({ user }) => {
   const [isProcessing, setIsProcessing] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [selectedActInvoice, setSelectedActInvoice] = useState<MonthlyInvoice | null>(null);
+  const [selectedBankInvoice, setSelectedBankInvoice] = useState<MonthlyInvoice | null>(null);
   const actDialogRef = useRef<HTMLDialogElement>(null);
+  const bankInvoiceDialogRef = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
     const dialog = actDialogRef.current;
@@ -54,6 +56,16 @@ export const BillingTab: React.FC<BillingTabProps> = ({ user }) => {
       dialog.close();
     }
   }, [selectedActInvoice]);
+
+  useEffect(() => {
+    const dialog = bankInvoiceDialogRef.current;
+    if (!dialog) return;
+    if (selectedBankInvoice) {
+      if (!dialog.open) dialog.showModal();
+    } else if (dialog.open) {
+      dialog.close();
+    }
+  }, [selectedBankInvoice]);
 
   const activeAmountByn = defaultTargetInvoice
     ? defaultTargetInvoice.remainingDueByn
@@ -176,12 +188,82 @@ export const BillingTab: React.FC<BillingTabProps> = ({ user }) => {
 </html>`;
   };
 
-  const handlePrintAct = (inv: MonthlyInvoice) => {
-    setSelectedActInvoice(inv);
+  const buildBankInvoiceHtml = (inv: MonthlyInvoice): string => {
+    const esc = (val: string) =>
+      String(val || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+
+    const company = esc(user.companyName || 'Заказчик');
+    const unp = esc(user.unp || '');
+    const invNum = esc(inv.invoiceNumber);
+    const dateStr = esc(inv.issuedAt || new Date().toLocaleDateString('ru-RU'));
+    const dueAmount = inv.remainingDueByn > 0 ? inv.remainingDueByn : inv.totalAmountByn;
+
+    return `<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Счёт на оплату № ${invNum}</title>
+<style>
+  body { font-family: Arial, sans-serif; font-size: 10pt; line-height: 1.45; color: #111; margin: 28px; }
+  h1 { font-size: 13pt; margin: 0 0 6px 0; text-align: center; text-transform: uppercase; }
+  .sub { text-align: center; font-size: 9.5pt; color: #444; margin-bottom: 18px; }
+  .box { border: 1px solid #222; padding: 10px 12px; margin-bottom: 14px; font-size: 9.5pt; }
+  table.inv { width: 100%; border-collapse: collapse; margin: 14px 0; font-size: 9.5pt; }
+  table.inv th, table.inv td { border: 1px solid #222; padding: 6px 8px; }
+  table.inv th { background: #f3f3f3; text-align: center; }
+  .right { text-align: right; }
+  .center { text-align: center; }
+  .mono { font-family: "Courier New", monospace; font-weight: bold; }
+</style>
+</head>
+<body>
+  <h1>СЧЁТ НА ОПЛАТУ № ${invNum}</h1>
+  <div class="sub">от ${dateStr} г. · г. Минск, Республика Беларусь</div>
+  <div class="box">
+    <div><strong>Поставщик (Получатель платежа):</strong> Индивидуальный предприниматель Беляков Кирилл Олегович</div>
+    <div><strong>УНП:</strong> <span class="mono">193991846</span> · <strong>Юр. адрес:</strong> 220045, г. Минск, ул. Наполеона Орды, д. 11, кв. 58</div>
+    <div><strong>Р/с (IBAN):</strong> <span class="mono">BY88ALFA30132G19399184600000</span></div>
+    <div><strong>Банк:</strong> ЗАО «Альфа-Банк», г. Минск, <strong>БИК:</strong> <span class="mono">ALFABY2X</span></div>
+  </div>
+  <div class="box">
+    <div><strong>Плательщик (Заказчик):</strong> ${company}${unp ? `, УНП <span class="mono">${unp}</span>` : ''}</div>
+    <div><strong>Основание:</strong> Публичный договор (оферта) возмездного оказания услуг Voxi.by за период ${esc(inv.periodYm)}</div>
+    <div><strong>Назначение платежа:</strong> Оплата услуг доступа к платформе Voxi.by по счёту ${invNum} за ${esc(inv.periodYm)}, без НДС.</div>
+  </div>
+  <table class="inv">
+    <thead>
+      <tr>
+        <th style="width:6%">№</th>
+        <th>Наименование услуг</th>
+        <th style="width:12%">Кол-во</th>
+        <th style="width:8%">Ед.</th>
+        <th style="width:14%">Тариф (BYN)</th>
+        <th style="width:16%">Сумма (BYN)</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td class="center">1</td>
+        <td>Услуги доступа к голосовому ИИ-администратору телефонных вызовов Voxi.by за ${esc(inv.periodYm)}</td>
+        <td class="center">${inv.billableMinutes.toFixed(2)}</td>
+        <td class="center">мин.</td>
+        <td class="right">${FIXED_RATE_BYN.toFixed(2)}</td>
+        <td class="right"><strong>${dueAmount.toFixed(2)}</strong></td>
+      </tr>
+    </tbody>
+  </table>
+  <p class="right"><strong>Итого к оплате: ${dueAmount.toFixed(2)} BYN (Без НДС согласно НК РБ).</strong></p>
+  <p style="font-size:9pt;color:#333;">Срок оплаты счёта: в течение 7 календарных дней. После зачисления средств по р/с статус счёта в кабинете обновляется автоматически/оператором, а закрывающий односторонний Акт (пост. Минфина РБ № 13) доступен в разделе «Счёт и оплата».</p>
+  <p style="margin-top:24px;"><strong>Индивидуальный предприниматель</strong> _________________________ / К. О. Беляков /</p>
+</body>
+</html>`;
   };
 
-  const handlePrintActViaIframe = (inv: MonthlyInvoice) => {
-    const html = buildActHtml(inv);
+  const handlePrintHtmlViaIframe = (html: string) => {
     const iframe = document.createElement('iframe');
     iframe.style.position = 'fixed';
     iframe.style.right = '0';
@@ -203,12 +285,32 @@ export const BillingTab: React.FC<BillingTabProps> = ({ user }) => {
     }, 1500);
   };
 
+  const handlePrintAct = (inv: MonthlyInvoice) => {
+    setSelectedActInvoice(inv);
+  };
+
+  const handlePrintActViaIframe = (inv: MonthlyInvoice) => {
+    handlePrintHtmlViaIframe(buildActHtml(inv));
+  };
+
   const handleDownloadActHtml = (inv: MonthlyInvoice) => {
     const blob = new Blob([buildActHtml(inv)], { type: 'text/html;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
     a.download = `Act-${inv.invoiceNumber}.html`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleDownloadBankInvoiceHtml = (inv: MonthlyInvoice) => {
+    const blob = new Blob([buildBankInvoiceHtml(inv)], { type: 'text/html;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Schet-${inv.invoiceNumber}.html`;
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -504,6 +606,18 @@ export const BillingTab: React.FC<BillingTabProps> = ({ user }) => {
                         {inv.totalAmountByn > 0 && (
                           <button
                             type="button"
+                            onClick={() => setSelectedBankInvoice(inv)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#F5F5F5] text-black hover:bg-[#E5E5E5] border border-black/[0.1] text-[11px] font-semibold cursor-pointer"
+                            title="Счёт на оплату по безналу (р/с Альфа-Банк) для бухгалтерии"
+                          >
+                            <DocumentTextIcon size={13} />
+                            <span>Счёт (р/с)</span>
+                          </button>
+                        )}
+
+                        {inv.totalAmountByn > 0 && (
+                          <button
+                            type="button"
                             onClick={() => handlePrintAct(inv)}
                             className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-black text-white hover:bg-[#262626] text-[11px] font-medium cursor-pointer"
                           >
@@ -631,6 +745,100 @@ export const BillingTab: React.FC<BillingTabProps> = ({ user }) => {
                 <button
                   type="button"
                   onClick={() => setSelectedActInvoice(null)}
+                  className="min-h-[40px] px-4 rounded-full bg-white border border-black/[0.1] text-[#525252] hover:text-black text-xs font-medium cursor-pointer"
+                >
+                  Закрыть
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </dialog>
+      {/* Native In-Page Printable Bank Transfer Invoice Modal (BYN / IBAN) */}
+      <dialog
+        ref={bankInvoiceDialogRef}
+        {...({ closedby: 'any' } as React.DialogHTMLAttributes<HTMLDialogElement>)}
+        aria-labelledby="client-bank-invoice-modal-title"
+        onClose={() => setSelectedBankInvoice(null)}
+        className="w-[calc(100%-1.5rem)] max-w-2xl rounded-[22px] bg-white border border-black/[0.12] shadow-2xl p-0 text-black backdrop:bg-black/65 backdrop:backdrop-blur-sm m-auto"
+      >
+        {selectedBankInvoice && (
+          <div>
+            <div className="px-6 py-4 border-b border-black/[0.08] flex items-center justify-between gap-3">
+              <div>
+                <div className="font-mono text-[10.5px] uppercase tracking-wider text-[#737373]">
+                  БЕЗНАЛИЧНЫЙ РАСЧЁТ ДЛЯ БУХГАЛТЕРИИ · ЗАО «АЛЬФА-БАНК»
+                </div>
+                <h2 id="client-bank-invoice-modal-title" className="font-display text-base sm:text-lg font-bold text-black">
+                  Счёт на оплату № {selectedBankInvoice.invoiceNumber}
+                </h2>
+              </div>
+              <button
+                type="button"
+                aria-label="Закрыть счёт"
+                onClick={() => setSelectedBankInvoice(null)}
+                className="w-9 h-9 rounded-full bg-[#F5F5F5] hover:bg-black hover:text-white text-[#525252] flex items-center justify-center cursor-pointer transition-colors"
+              >
+                <CloseCircleIcon size={18} />
+              </button>
+            </div>
+
+            <div className="p-6 space-y-4 text-[13px] text-[#171717] leading-relaxed max-h-[68vh] overflow-y-auto">
+              <div className="p-4 rounded-[14px] bg-[#F5F5F5] border border-black/[0.08] space-y-1.5 text-[12.5px]">
+                <div>
+                  <strong>Получатель:</strong> ИП Беляков Кирилл Олегович · УНП <span className="font-mono font-bold">193991846</span>
+                </div>
+                <div>
+                  <strong>Р/с (IBAN):</strong>{' '}
+                  <span className="font-mono font-bold text-black select-all">BY88ALFA30132G19399184600000</span>
+                </div>
+                <div>
+                  <strong>Банк:</strong> ЗАО «Альфа-Банк», г. Минск · БИК <span className="font-mono font-bold">ALFABY2X</span>
+                </div>
+                <div>
+                  <strong>Назначение платежа:</strong> Оплата услуг доступа к платформе Voxi.by по счёту{' '}
+                  <span className="font-mono">{selectedBankInvoice.invoiceNumber}</span> за {selectedBankInvoice.periodYm}, без НДС.
+                </div>
+              </div>
+
+              <div className="text-[12.5px] space-y-1">
+                <div>
+                  <strong>Плательщик:</strong> {user.companyName || 'Заказчик'}
+                  {user.unp ? `, УНП ${user.unp}` : ''}
+                </div>
+                <div>
+                  <strong>Сумма к оплате:</strong>{' '}
+                  <span className="font-mono font-bold text-base text-black">
+                    {(selectedBankInvoice.remainingDueByn > 0
+                      ? selectedBankInvoice.remainingDueByn
+                      : selectedBankInvoice.totalAmountByn
+                    ).toFixed(2)}{' '}
+                    BYN
+                  </span>{' '}
+                  (Без НДС согласно НК РБ)
+                </div>
+              </div>
+            </div>
+
+            <div className="px-6 py-4 border-t border-black/[0.08] bg-[#F5F5F5] flex flex-wrap items-center justify-between gap-2.5">
+              <button
+                type="button"
+                onClick={() => handleDownloadBankInvoiceHtml(selectedBankInvoice)}
+                className="min-h-[40px] px-4 rounded-full bg-white hover:bg-[#EBEBEB] border border-black/[0.12] text-black text-xs font-semibold cursor-pointer"
+              >
+                Скачать счёт (.html)
+              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => handlePrintHtmlViaIframe(buildBankInvoiceHtml(selectedBankInvoice))}
+                  className="min-h-[40px] px-5 rounded-full bg-black hover:bg-[#222222] text-white text-xs font-semibold cursor-pointer"
+                >
+                  Печать / Сохранить PDF
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedBankInvoice(null)}
                   className="min-h-[40px] px-4 rounded-full bg-white border border-black/[0.1] text-[#525252] hover:text-black text-xs font-medium cursor-pointer"
                 >
                   Закрыть

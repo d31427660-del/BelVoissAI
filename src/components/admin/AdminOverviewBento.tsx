@@ -70,7 +70,7 @@ export const AdminOverviewBento: React.FC<AdminOverviewBentoProps> = ({
   onCloseMonth,
 }) => {
   const amdFilteredCount = telephonyLogs.filter((l) => l.status === 'amd_filtered').length;
-  const pendingLeads = leadRequests.filter((l) => l.status !== 'converted');
+  const pendingLeads = leadRequests.filter((l) => l.status !== 'converted' && l.status !== 'archived');
   const paidInvoices = monthlyInvoices.filter((i) => i.status === 'paid');
   const issuedInvoices = monthlyInvoices.filter((i) => i.status === 'issued' || i.status === 'overdue');
   const openInvoices = monthlyInvoices.filter((i) => i.status === 'open');

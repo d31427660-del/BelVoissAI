@@ -7,6 +7,7 @@
 AddDefaultCharset UTF-8
 DefaultLanguage ru
 Options -Indexes
+DirectorySlash Off
 
 # 1. MIME-типы
 <IfModule mod_mime.c>
@@ -103,8 +104,8 @@ Options -Indexes
   RewriteCond %{DOCUMENT_ROOT}/dist/$1 -f
   RewriteRule ^(.*)$ dist/$1 [L]
 
-  RewriteCond %{DOCUMENT_ROOT}/dist/$1 -d
-  RewriteRule ^(.*)$ dist/$1/ [L]
+  RewriteCond %{DOCUMENT_ROOT}/dist/$1/index.html -f
+  RewriteRule ^(.+?)/?$ dist/$1/index.html [L]
 
   RewriteCond %{DOCUMENT_ROOT}/dist/index.html -f
   RewriteRule ^$ dist/index.html [L]

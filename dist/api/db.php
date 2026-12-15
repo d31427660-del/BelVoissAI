@@ -88,8 +88,15 @@ function voxi_load_workspace_bundle(PDO $pdo, array $userRow): array
             ? date('Y-m-d H:i', strtotime((string)$r['call_timestamp']))
             : date('Y-m-d H:i');
 
+        $logIdStr = (string)$r['id'];
+        $isTestLog = !empty($captured['isTest']) || str_starts_with($logIdStr, 'call-live-') || str_starts_with($logIdStr, 'test-');
+        $rawHandled = (string)($captured['handledStatus'] ?? 'new');
+        $handledStatus = in_array($rawHandled, ['new', 'in_progress', 'done'], true) ? $rawHandled : 'new';
+
         $callLogs[] = [
-            'id' => (string)$r['id'],
+            'id' => $logIdStr,
+            'isTest' => $isTestLog,
+            'handledStatus' => $handledStatus,
             'niche' => $r['niche'] ?: 'driving_school',
             'callerNumber' => (string)$r['caller_number'],
             'callerName' => (string)($r['caller_name'] ?: 'Клиент'),
@@ -112,6 +119,35 @@ function voxi_load_workspace_bundle(PDO $pdo, array $userRow): array
         ];
     }
 
+    // Реальные агрегаты KPI из MySQL (без потолка LIMIT 50 и без браузерных тест-звонков)
+    $callStats = [
+        'totalCalls' => 0,
+        'leadsCount' => 0,
+        'savedRevenueByn' => 0.0,
+    ];
+    try {
+        $stmtStats = $pdo->prepare(
+            "SELECT COUNT(*) AS total_calls,
+                    SUM(CASE WHEN status = 'lead_captured' THEN 1 ELSE 0 END) AS leads_count,
+                    COALESCE(SUM(deal_value_byn), 0) AS saved_revenue_byn
+             FROM call_logs
+             WHERE user_id = ?
+               AND id NOT LIKE 'call-live-%'
+               AND id NOT LIKE 'test-%'"
+        );
+        $stmtStats->execute([$userId]);
+        $sRow = $stmtStats->fetch();
+        if (is_array($sRow)) {
+            $callStats = [
+                'totalCalls' => (int)($sRow['total_calls'] ?? 0),
+                'leadsCount' => (int)($sRow['leads_count'] ?? 0),
+                'savedRevenueByn' => round((float)($sRow['saved_revenue_byn'] ?? 0), 2),
+            ];
+        }
+    } catch (Throwable) {
+        // non-fatal
+    }
+
     // Ленивая проверка закрытия прошлых месяцев и просрочки > 7 дней (не чаще раза в 10 мин)
     $billingMarker = rtrim(sys_get_temp_dir(), DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . 'voxi_lazy_billing.ok';
     if (!is_file($billingMarker) || (time() - (int)@filemtime($billingMarker)) > 600) {
@@ -131,6 +167,7 @@ function voxi_load_workspace_bundle(PDO $pdo, array $userRow): array
 
     $formattedUser = voxi_format_user_session($userRow);
     $formattedUser['billing'] = voxi_build_billing_summary($pdo, $userRow);
+    $formattedUser['callStats'] = $callStats;
 
     return [
         'user' => $formattedUser,
@@ -160,107 +197,6 @@ function voxi_issue_session(PDO $pdo, string $userId): string
 
     voxi_set_session_cookie($rawToken, 30 * 86400);
     return $rawToken;
-}
-
-function voxi_get_admin_hmac_token(array $cfg, ?int $expiresAt = null): string
-{
-    $pin = trim((string)($cfg['admin_master_pin'] ?? ''));
-    if ($pin === '') {
-        return '';
-    }
-    $exp = $expiresAt ?? (time() + 12 * 3600);
-    $secret = $pin . '|' . (string)($cfg['db_pass'] ?? '') . '|voxi_master_admin_salt';
-    $sig = hash_hmac('sha256', "voxi_admin_panel_session_v2|{$exp}", $secret);
-    return "{$exp}.{$sig}";
-}
-
-function voxi_admin_revoked_tokens_file(): string
-{
-    return rtrim(sys_get_temp_dir(), DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . 'voxi_admin_revoked_tokens.json';
-}
-
-function voxi_is_admin_token_revoked(string $token): bool
-{
-    if ($token === '') {
-        return false;
-    }
-    $file = voxi_admin_revoked_tokens_file();
-    if (!is_file($file)) {
-        return false;
-    }
-    $raw = @file_get_contents($file);
-    if (!is_string($raw) || $raw === '') {
-        return false;
-    }
-    $map = json_decode($raw, true);
-    if (!is_array($map)) {
-        return false;
-    }
-    $hash = hash('sha256', $token);
-    return isset($map[$hash]) && (int)$map[$hash] >= time();
-}
-
-function voxi_revoke_admin_token(string $token): void
-{
-    $token = trim($token);
-    if ($token === '' || !str_contains($token, '.')) {
-        return;
-    }
-    [$expStr] = explode('.', $token, 2);
-    $exp = ctype_digit($expStr) ? (int)$expStr : (time() + 12 * 3600);
-    $now = time();
-    if ($exp < $now) {
-        return;
-    }
-    $file = voxi_admin_revoked_tokens_file();
-    $fp = @fopen($file, 'c+');
-    if (!is_resource($fp)) {
-        return;
-    }
-    @flock($fp, LOCK_EX);
-    $raw = @stream_get_contents($fp);
-    $map = is_string($raw) && $raw !== '' ? json_decode($raw, true) : [];
-    if (!is_array($map)) {
-        $map = [];
-    }
-    foreach ($map as $k => $v) {
-        if ((int)$v < $now) {
-            unset($map[$k]);
-        }
-    }
-    $map[hash('sha256', $token)] = $exp;
-    @ftruncate($fp, 0);
-    @rewind($fp);
-    @fwrite($fp, (string)json_encode($map));
-    @fflush($fp);
-    @flock($fp, LOCK_UN);
-    @fclose($fp);
-}
-
-function voxi_verify_admin_request(array $cfg, array $body = []): bool
-{
-    $masterPin = trim((string)($cfg['admin_master_pin'] ?? ''));
-    if ($masterPin === '') {
-        return false;
-    }
-    $provided = trim((string)($_SERVER['HTTP_X_ADMIN_TOKEN'] ?? ($body['adminToken'] ?? '')));
-    if ($provided !== '' && str_contains($provided, '.')) {
-        if (voxi_is_admin_token_revoked($provided)) {
-            return false;
-        }
-        [$expStr, $sig] = explode('.', $provided, 2);
-        if (ctype_digit($expStr) && (int)$expStr >= time()) {
-            $expected = voxi_get_admin_hmac_token($cfg, (int)$expStr);
-            if ($expected !== '' && hash_equals($expected, "{$expStr}.{$sig}")) {
-                return true;
-            }
-        }
-    }
-    $pin = trim((string)($body['pin'] ?? ''));
-    if ($pin !== '' && hash_equals($masterPin, $pin)) {
-        return true;
-    }
-    return false;
 }
 
 voxi_csrf_guard();
@@ -596,6 +532,31 @@ if ($action === 'admin_data') {
         // ignore if table not yet migrated
     }
 
+    // 6. Диагностика готовности .env и интеграций (только безопасные булевы флаги, без секретов)
+    $bepaidConfigured = trim((string)($VOXI_CONFIG['bepaid_shop_id'] ?? '')) !== ''
+        && trim((string)($VOXI_CONFIG['bepaid_secret_key'] ?? '')) !== '';
+    $bepaidTestMode = (bool)($VOXI_CONFIG['bepaid_test_mode'] ?? true);
+    $eripServiceNo = trim((string)($VOXI_CONFIG['bepaid_erip_service_no'] ?? ''));
+    $systemHealth = [
+        'dbConnected' => true,
+        'yandexAiConfigured' => trim((string)($VOXI_CONFIG['yandex_folder_id'] ?? '')) !== ''
+            && (trim((string)($VOXI_CONFIG['yandex_api_key'] ?? '')) !== '' || trim((string)($VOXI_CONFIG['yandex_iam_token'] ?? '')) !== ''),
+        'bepaidConfigured' => $bepaidConfigured,
+        'bepaidTestMode' => $bepaidTestMode,
+        'bepaidEripLive' => $bepaidConfigured && !$bepaidTestMode && $eripServiceNo !== '' && $eripServiceNo !== '99999999',
+        'voximplantConfigured' => voxi_voximplant_is_configured($VOXI_CONFIG),
+        'voiceWebhookSecretConfigured' => trim((string)($VOXI_CONFIG['voice_webhook_secret'] ?? '')) !== '',
+        'telegramBotConfigured' => trim((string)($VOXI_CONFIG['telegram_bot_token'] ?? '')) !== '',
+        'telegramAdminChatConfigured' => trim((string)($VOXI_CONFIG['telegram_admin_chat_id'] ?? '')) !== '',
+        'smtpConfigured' => trim((string)($VOXI_CONFIG['smtp_host'] ?? '')) !== ''
+            && trim((string)($VOXI_CONFIG['smtp_user'] ?? '')) !== ''
+            && trim((string)($VOXI_CONFIG['smtp_pass'] ?? '')) !== '',
+        'smsGatewayConfigured' => trim(voxi_env(['SMS_BY_TOKEN'], '')) !== ''
+            || (trim(voxi_env(['ROCKETSMS_USERNAME'], '')) !== '' && trim(voxi_env(['ROCKETSMS_PASSWORD'], '')) !== ''),
+        'googleServiceAccountConfigured' => trim((string)($VOXI_CONFIG['google_service_account_json'] ?? '')) !== '',
+        'cronSecretConfigured' => trim(voxi_env(['CRON_SECRET'], '')) !== '',
+    ];
+
     voxi_json([
         'ok' => true,
         'dbConnected' => true,
@@ -604,6 +565,7 @@ if ($action === 'admin_data') {
         'telephonyLogs' => $telephonyLogs,
         'monthlyInvoices' => $monthlyInvoices,
         'leadRequests' => $leadRequests,
+        'systemHealth' => $systemHealth,
     ]);
 }
 
@@ -1330,6 +1292,16 @@ if ($action === 'admin_create_client') {
             voxi_get_or_create_open_invoice($pdo, $uRow);
         }
 
+        $sourceLeadId = trim((string)($body['sourceLeadId'] ?? ''));
+        if ($sourceLeadId !== '') {
+            try {
+                $pdo->prepare("UPDATE lead_requests SET status = 'converted' WHERE id = ?")
+                    ->execute([$sourceLeadId]);
+            } catch (Throwable) {
+                // non-fatal
+            }
+        }
+
         $pdo->commit();
     } catch (Throwable $ce) {
         if ($pdo->inTransaction()) {
@@ -1349,6 +1321,20 @@ if ($action === 'admin_create_client') {
         'ownerPhone' => $ownerPhoneE164,
         'businessSphere' => $businessSphere,
     ]);
+}
+
+// --- POST ?action=admin_update_lead_status (Управление статусом заявки с лендинга в #admin) ---
+if ($action === 'admin_update_lead_status') {
+    if (!voxi_verify_admin_request($VOXI_CONFIG, $body)) {
+        voxi_json(['ok' => false, 'error' => 'Требуется авторизация администратора'], 401);
+    }
+    $leadId = trim((string)($body['leadId'] ?? ''));
+    $nextStatus = trim((string)($body['status'] ?? ''));
+    if ($leadId === '' || !in_array($nextStatus, ['new', 'in_progress', 'converted', 'archived'], true)) {
+        voxi_json(['ok' => false, 'error' => 'Некорректные параметры статуса заявки'], 400);
+    }
+    $pdo->prepare('UPDATE lead_requests SET status = ? WHERE id = ?')->execute([$nextStatus, $leadId]);
+    voxi_json(['ok' => true, 'leadId' => $leadId, 'status' => $nextStatus]);
 }
 
 // --- POST ?action=admin_get_client_workspace (Загрузка настроек бота клиента для #admin) ---
@@ -1634,6 +1620,49 @@ if (!$authUser) {
 }
 $userId = (string)$authUser['id'];
 
+// --- POST ?action=change_password (Смена пароля авторизованным клиентом в кабинете) ---
+if ($action === 'change_password') {
+    voxi_enforce_rate_limit('change_password', 5, 60);
+    $currentPassword = (string)($body['currentPassword'] ?? '');
+    $newPassword = (string)($body['newPassword'] ?? '');
+    if ($currentPassword === '' || mb_strlen($newPassword) < 6) {
+        voxi_json(['ok' => false, 'error' => 'Укажите текущий пароль и новый пароль (не менее 6 символов)'], 400);
+    }
+    if (!password_verify($currentPassword, (string)$authUser['password_hash'])) {
+        voxi_json(['ok' => false, 'error' => 'Текущий пароль указан неверно'], 400);
+    }
+    $newHash = password_hash($newPassword, PASSWORD_BCRYPT);
+    $pdo->prepare('UPDATE users SET password_hash = ?, updated_at = NOW() WHERE id = ?')
+        ->execute([$newHash, $userId]);
+    // Отзываем старые сессии и сразу перевыпускаем свежую HttpOnly-сессию для текущего устройства
+    $pdo->prepare('DELETE FROM user_sessions WHERE user_id = ?')->execute([$userId]);
+    voxi_issue_session($pdo, $userId);
+    voxi_json(['ok' => true, 'message' => 'Пароль успешно обновлён']);
+}
+
+// --- POST ?action=update_call_lead_status (Отметка обработки заявки клиентом: Новый / В работе / Обработан) ---
+if ($action === 'update_call_lead_status') {
+    $callId = trim((string)($body['callId'] ?? ''));
+    $handledStatus = trim((string)($body['handledStatus'] ?? ''));
+    if ($callId === '' || !in_array($handledStatus, ['new', 'in_progress', 'done'], true)) {
+        voxi_json(['ok' => false, 'error' => 'Некорректные параметры статуса заявки'], 400);
+    }
+    $stmtCall = $pdo->prepare('SELECT captured_data FROM call_logs WHERE id = ? AND user_id = ? LIMIT 1');
+    $stmtCall->execute([$callId, $userId]);
+    $row = $stmtCall->fetch();
+    if (!is_array($row)) {
+        voxi_json(['ok' => false, 'error' => 'Звонок не найден'], 404);
+    }
+    $captured = json_decode((string)($row['captured_data'] ?? '{}'), true);
+    if (!is_array($captured)) {
+        $captured = [];
+    }
+    $captured['handledStatus'] = $handledStatus;
+    $pdo->prepare('UPDATE call_logs SET captured_data = ? WHERE id = ? AND user_id = ?')
+        ->execute([json_encode($captured, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), $callId, $userId]);
+    voxi_json(['ok' => true, 'callId' => $callId, 'handledStatus' => $handledStatus]);
+}
+
 // --- POST ?action=toggle_my_bot (Единственный переключатель, доступный самому клиенту: пауза / запуск линии) ---
 if ($action === 'toggle_my_bot') {
     $isSuspended = ((string)($authUser['billing_status'] ?? 'active')) === 'suspended';
@@ -1911,6 +1940,9 @@ if ($action === 'record_call') {
     }
     if (!empty($log['amdDetails']) && is_array($log['amdDetails'])) {
         $captured['amdDetails'] = $log['amdDetails'];
+    }
+    if (!empty($log['isTest']) || str_starts_with($callId, 'call-live-') || str_starts_with($callId, 'test-')) {
+        $captured['isTest'] = true;
     }
     $capturedJson = json_encode($captured, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     $transcriptJson = json_encode($log['transcript'] ?? [], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);

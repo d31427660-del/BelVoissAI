@@ -38,6 +38,8 @@ VoxEngine.addEventListener(AppEvents.CallAlerting, async (e) => {
   let userId = '';
   let realtimeClient = null;
   let maxDurationTimer = null;
+  let farewellTimer = null;
+  let transferTimeoutTimer = null;
   let reportSent = false;
   let isTransferring = false;
 
@@ -98,6 +100,14 @@ VoxEngine.addEventListener(AppEvents.CallAlerting, async (e) => {
   }
 
   async function cleanupAndTerminate() {
+    if (farewellTimer) {
+      clearTimeout(farewellTimer);
+      farewellTimer = null;
+    }
+    if (transferTimeoutTimer) {
+      clearTimeout(transferTimeoutTimer);
+      transferTimeoutTimer = null;
+    }
     if (maxDurationTimer) {
       clearTimeout(maxDurationTimer);
       maxDurationTimer = null;
@@ -146,6 +156,10 @@ VoxEngine.addEventListener(AppEvents.CallAlerting, async (e) => {
   const voiceRole = cfg.role || 'friendly';
   const maxDurationSec = Math.min(300, Math.max(30, Number(cfg.maxDurationSeconds) || 300));
   const forwardingNumber = cfg.forwardingPhoneNumber || '';
+  const whisperMessage = cfg.whisperMessage || 'Секунду, соединяю вас с дежурным менеджером, оставайтесь на линии.';
+  const endCallMessage =
+    cfg.endCallMessage ||
+    'Время автоматической консультации подошло к концу. Я передала ваш контакт администратору компании — мы перезвоним вам в ближайшие минуты. Всего доброго!';
   const sipRegIdNumeric = Number(authData.sipRegistrationId) || undefined;
 
   // 2. СНЯТИЕ ТРУБКИ И ОТКРЫТИЕ ПОТОКА YANDEX REALTIME API
@@ -236,30 +250,106 @@ VoxEngine.addEventListener(AppEvents.CallAlerting, async (e) => {
       } catch (_) {}
 
       if (fnName === 'transfer_to_manager' && forwardingNumber) {
+        if (isTransferring) return;
         isTransferring = true;
-        endedReason = 'assistant-forwarded-call';
-        // Фиксируем окончание работы ИИ до соединения с живым менеджером,
-        // чтобы разговор с сотрудником компании НЕ тарифицировался и НЕ обрывался по 5-минутному лимиту ИИ
-        aiEndedAtMs = Date.now();
-        if (maxDurationTimer) {
-          clearTimeout(maxDurationTimer);
-          maxDurationTimer = null;
-        }
-        if (realtimeClient) {
+
+        // 1. Озвучиваем клиенту фразу перевода, не закрывая сессию ИИ до реального ответа менеджера
+        if (realtimeClient && whisperMessage) {
           try {
-            realtimeClient.close();
+            realtimeClient.responseCreate({
+              response: {
+                instructions: 'Произнеси коротко и вежливо перед соединением: ' + whisperMessage,
+              },
+            });
           } catch (_) {}
-          realtimeClient = null;
         }
+
+        let transferResolved = false;
         const managerCall = VoxEngine.callSIP(forwardingNumber, {
           regId: sipRegIdNumeric,
           callerid: callerNumber,
         });
+
+        const returnToAiOnTransferFailure = (failReason) => {
+          if (transferResolved) return;
+          transferResolved = true;
+          isTransferring = false;
+          if (transferTimeoutTimer) {
+            clearTimeout(transferTimeoutTimer);
+            transferTimeoutTimer = null;
+          }
+          try {
+            managerCall.hangup();
+          } catch (_) {}
+          Logger.write('[Voxi] Manager transfer failed (' + failReason + '), returning caller to AI');
+
+          if (realtimeClient) {
+            try {
+              incomingCall.sendMediaTo(realtimeClient);
+              realtimeClient.sendMediaTo(incomingCall);
+              realtimeClient.conversationItemCreate({
+                item: {
+                  type: 'function_call_output',
+                  call_id: fnCallId,
+                  output: JSON.stringify({
+                    result:
+                      'Менеджер сейчас занят и не ответил в течение 20 секунд. Вежливо извинись перед клиентом, скажи что все сотрудники заняты, и предложи зафиксировать его имя, суть вопроса и удобное время для скорого перезвона.',
+                  }),
+                },
+              });
+              realtimeClient.responseCreate({});
+            } catch (err) {
+              Logger.write('[Voxi] Failed to resume AI after transfer failure: ' + err);
+              cleanupAndTerminate();
+            }
+          } else {
+            cleanupAndTerminate();
+          }
+        };
+
+        // 20-секундный таймаут ожидания ответа менеджера
+        transferTimeoutTimer = setTimeout(() => {
+          returnToAiOnTransferFailure('timeout_20s');
+        }, 20000);
+
         managerCall.addEventListener(CallEvents.Connected, () => {
+          if (transferResolved) return;
+          transferResolved = true;
+          if (transferTimeoutTimer) {
+            clearTimeout(transferTimeoutTimer);
+            transferTimeoutTimer = null;
+          }
+          endedReason = 'assistant-forwarded-call';
+          // Фиксируем окончание работы ИИ в момент соединения с живым менеджером,
+          // чтобы разговор с сотрудником компании НЕ тарифицировался и НЕ обрывался по 5-минутному лимиту ИИ
+          aiEndedAtMs = Date.now();
+          if (farewellTimer) {
+            clearTimeout(farewellTimer);
+            farewellTimer = null;
+          }
+          if (maxDurationTimer) {
+            clearTimeout(maxDurationTimer);
+            maxDurationTimer = null;
+          }
+          if (realtimeClient) {
+            try {
+              realtimeClient.close();
+            } catch (_) {}
+            realtimeClient = null;
+          }
           VoxEngine.sendMediaBetween(incomingCall, managerCall);
         });
-        managerCall.addEventListener(CallEvents.Disconnected, () => cleanupAndTerminate());
-        managerCall.addEventListener(CallEvents.Failed, () => cleanupAndTerminate());
+
+        managerCall.addEventListener(CallEvents.Failed, () => {
+          returnToAiOnTransferFailure('sip_failed');
+        });
+        managerCall.addEventListener(CallEvents.Disconnected, () => {
+          if (transferResolved) {
+            cleanupAndTerminate();
+          } else {
+            returnToAiOnTransferFailure('sip_disconnected_before_answer');
+          }
+        });
         incomingCall.addEventListener(CallEvents.Disconnected, () => {
           try {
             managerCall.hangup();
@@ -320,7 +410,22 @@ VoxEngine.addEventListener(AppEvents.CallAlerting, async (e) => {
       });
     }
 
-    // Жёсткий потолок длительности (5 минут) с вежливым прощанием
+    // Вежливое голосовое предупреждение за 15 секунд до 5-минутного потолка (согласно п. 3 Оферты)
+    if (maxDurationSec > 25 && endCallMessage) {
+      farewellTimer = setTimeout(() => {
+        if (!isTransferring && realtimeClient) {
+          try {
+            realtimeClient.responseCreate({
+              response: {
+                instructions: 'Вежливо заверши разговор, произнеся дословно: ' + endCallMessage,
+              },
+            });
+          } catch (_) {}
+        }
+      }, (maxDurationSec - 15) * 1000);
+    }
+
+    // Жёсткий потолок длительности (5 минут)
     maxDurationTimer = setTimeout(() => {
       endedReason = 'max-duration-exceeded';
       incomingCall.hangup();

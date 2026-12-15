@@ -369,11 +369,16 @@ if ($msgType === 'assistant-request') {
         ? (json_decode((string)$intRow['sip_json'], true) ?: [])
         : [];
 
-    $targetPhoneRaw = (string)($sipJson['transferPhone'] ?? $sipJson['fallbackPhone'] ?? $aRow['phone'] ?? '');
+    $targetPhoneRaw = trim((string)($sipJson['transferPhone'] ?? $sipJson['fallbackPhone'] ?? $aRow['phone'] ?? ''));
     $fallbackDigits = preg_replace('/\D+/', '', $targetPhoneRaw) ?? '';
-    $forwardingNumber = (strlen($fallbackDigits) === 12 && str_starts_with($fallbackDigits, '375'))
-        ? '+' . $fallbackDigits
-        : '';
+    $forwardingNumber = '';
+    if (strlen($fallbackDigits) === 12 && str_starts_with($fallbackDigits, '375')) {
+        $forwardingNumber = '+' . $fallbackDigits;
+    } elseif (preg_match('/^\d{2,6}$/', $fallbackDigits)) {
+        // Внутренний добавочный номер ВАТС клиента (например 101, 205) — бесплатный перевод внутри АТС
+        $forwardingNumber = $fallbackDigits;
+    }
+    $whisperMessage = trim((string)($sipJson['whisperMessage'] ?? 'Секунду, соединяю вас с дежурным менеджером, оставайтесь на линии.'));
 
     $voiceProfile = strtolower((string)($aRow['voice'] ?? 'anna'));
     $ycVoice = in_array($voiceProfile, ['maxim', 'dmitry'], true) ? 'kirill' : 'marina';
@@ -442,6 +447,7 @@ if ($msgType === 'assistant-request') {
             'realtimeModel' => $realtimeModel,
             'maxDurationSeconds' => $maxDurationSec,
             'forwardingPhoneNumber' => $forwardingNumber,
+            'whisperMessage' => $whisperMessage,
             'tools' => $tools,
         ],
     ], 200);
@@ -482,6 +488,7 @@ if ($msgType === 'tool-calls' || $msgType === 'function-call') {
     $calCompanyId = trim((string)($ycConfig['companyId'] ?? ($calPlatform === 'google_calendar' ? ($ycConfig['googleCalendarId'] ?? '') : ($ycConfig['yclientsCompanyId'] ?? ''))));
     $calToken = trim((string)($ycConfig['partnerToken'] ?? ($calPlatform === 'google_calendar' ? ($ycConfig['googleOAuthToken'] ?? '') : ($ycConfig['yclientsPartnerToken'] ?? ''))));
     $calStaffId = (int)($ycConfig['selectedStaff'] ?? 0);
+    $hasCalAuth = $calToken !== '' || ($calPlatform === 'google_calendar' && trim((string)($VOXI_CONFIG['google_service_account_json'] ?? '')) !== '');
 
     $results = [];
     foreach ($toolCallList as $tc) {
@@ -494,7 +501,7 @@ if ($msgType === 'tool-calls' || $msgType === 'function-call') {
             $dateReq = (string)($args['date'] ?? 'завтра');
             $isoDate = voxi_normalize_iso_date_input($dateReq);
 
-            if ($calEnabled && in_array($calPlatform, ['yclients', 'google_calendar'], true) && $calCompanyId !== '' && $calToken !== '') {
+            if ($calEnabled && in_array($calPlatform, ['yclients', 'google_calendar'], true) && $calCompanyId !== '' && $hasCalAuth) {
                 $slotRes = voxi_calendar_check_slots($calPlatform, $calCompanyId, $calToken, $isoDate, $calStaffId);
                 if (!empty($slotRes['ok'])) {
                     $slots = array_slice((array)($slotRes['availableSlots'] ?? []), 0, 6);
@@ -519,7 +526,7 @@ if ($msgType === 'tool-calls' || $msgType === 'function-call') {
             $cPhone = trim((string)($args['clientPhone'] ?? $callerNumber));
             $svc = trim((string)($args['service'] ?? 'Запись по звонку'));
 
-            if ($calEnabled && in_array($calPlatform, ['yclients', 'google_calendar'], true) && $calCompanyId !== '' && $calToken !== '') {
+            if ($calEnabled && in_array($calPlatform, ['yclients', 'google_calendar'], true) && $calCompanyId !== '' && $hasCalAuth) {
                 $bookRes = voxi_calendar_book_slot($calPlatform, $calCompanyId, $calToken, $dateReq, $timeReq, $cName, $cPhone, $svc, $calStaffId);
                 if (!empty($bookRes['ok'])) {
                     $code = (string)($bookRes['bookingCode'] ?? '');
@@ -863,21 +870,26 @@ try {
             unset($ch);
         }
 
-        // 3. SMS-визитка звонящему абоненту (если включена для этого ассистента)
+        // 3. SMS-визитка звонящему абоненту (выключена по умолчанию; если включена вручную в #admin —
+        // отправляется строго по реальному лиду/записи, чтобы не слать ложных «Вы записаны» на обычную справку)
         $callerNotif = isset($agentConfigExtra['callerNotification']) && is_array($agentConfigExtra['callerNotification'])
             ? $agentConfigExtra['callerNotification']
             : [];
         $callerDigits = preg_replace('/\D+/', '', $callerNumber) ?? '';
-        if (!empty($callerNotif['isEnabled']) && strlen($callerDigits) >= 9) {
-            $tmpl = (string)($callerNotif['template'] ?? 'Здравствуйте, {ИМЯ}! Вы записаны в {КОМПАНИЯ} ({УСЛУГА}). Время: {ВРЕМЯ}. Адрес: {АДРЕС}. Тел: {ТЕЛЕФОН}');
+        $notifyOnlyOnLead = ($callerNotif['notifyOnlyOnLead'] ?? true) !== false;
+        $allowCallerSms = !empty($callerNotif['isEnabled'])
+            && strlen($callerDigits) >= 9
+            && (!$notifyOnlyOnLead || $status === 'lead_captured');
+        if ($allowCallerSms) {
+            $tmpl = (string)($callerNotif['template'] ?? 'Здравствуйте, {ИМЯ}! Ваша заявка в {КОМПАНИЯ} ({УСЛУГА}) принята. Время: {ВРЕМЯ}. Адрес: {АДРЕС}. Тел: {ТЕЛЕФОН}');
             $smsText = str_replace(
                 ['{ИМЯ}', '{КОМПАНИЯ}', '{УСЛУГА}', '{ДАТА}', '{ВРЕМЯ}', '{АДРЕС}', '{ТЕЛЕФОН}'],
                 [
                     $callerName ?: 'клиент',
                     $companyName,
                     $service ?: 'консультацию',
-                    $preferredDate ?: 'сегодня',
-                    $preferredTime ?: 'по графику',
+                    $preferredDate ?: 'уточняется',
+                    $preferredTime ?: 'по согласованию',
                     $companyAddress ?: 'г. Минск',
                     $companyPhone ?: '',
                 ],
