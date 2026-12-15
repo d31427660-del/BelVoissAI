@@ -528,26 +528,15 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
         onClose={() => setIsLiveTesterOpen(false)}
         onPointerDown={handleTesterPointerDown}
         onPointerUp={handleTesterPointerUp}
-        className="w-[calc(100%-1.5rem)] max-w-2xl rounded-[24px] bg-white border border-black/[0.12] shadow-2xl p-0 text-black backdrop:bg-black/65 backdrop:backdrop-blur-xs m-auto"
+        className="w-[calc(100%-1.5rem)] max-w-[440px] rounded-[26px] bg-transparent border-0 shadow-none p-0 text-white backdrop:bg-black/75 backdrop:backdrop-blur-md m-auto overflow-visible"
       >
-        <div className="px-5 py-4 border-b border-black/[0.08] flex items-center justify-between">
-          <h2 id="live-tester-dialog-title" className="font-display text-[17px] font-bold text-black">
-            Проверка голосового ИИ-перехватчика
-          </h2>
-          <button
-            type="button"
-            aria-label="Закрыть проверку бота"
-            onClick={() => setIsLiveTesterOpen(false)}
-            className="w-9 h-9 rounded-full bg-[#F5F5F5] hover:bg-black hover:text-white text-black flex items-center justify-center transition-colors cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-        <div className="p-4 sm:p-6 max-h-[82vh] overflow-y-auto">
-          {isLiveTesterOpen && (
-            <LiveBotTester agent={agent} onCallCompleted={onCallCompleted} />
-          )}
-        </div>
+        {isLiveTesterOpen && (
+          <LiveBotTester
+            agent={agent}
+            onCallCompleted={onCallCompleted}
+            onClose={() => setIsLiveTesterOpen(false)}
+          />
+        )}
       </dialog>
       {/* Change Password Modal */}
       <dialog
