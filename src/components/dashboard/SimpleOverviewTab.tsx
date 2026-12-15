@@ -5,12 +5,10 @@ import {
   ClockCircleIcon as Clock,
   PlayIcon as Play,
   PauseIcon as Pause,
-  CheckCircleIcon as CheckCircle2,
   ShieldCheckIcon as ShieldCheck,
-  SoundwaveCircleIcon as Radio,
   AltArrowRightIcon as ChevronRight,
 } from '@solar-icons/react/bold-duotone';
-import { AgentConfig, CallLog, SipSettings, UserSession, VoiceId } from '../../types';
+import { AgentConfig, CallLog, SipSettings, TelegramSettings, UserSession, VoiceId } from '../../types';
 import { VoiceSimulator } from '../../lib/speechSynth';
 import { VOXI_CONTACTS, TelegramIcon } from '../../lib/contacts';
 import { StatCard } from '@/components/motion';
@@ -20,8 +18,8 @@ interface SimpleOverviewTabProps {
   agent: AgentConfig;
   callLogs: CallLog[];
   sipSettings: SipSettings;
+  telegramSettings: TelegramSettings;
   onNavigateTab: (tab: 'overview' | 'leads' | 'billing') => void;
-  onOpenVoiceTest: () => void;
   onToggleActive: () => void;
 }
 
@@ -52,8 +50,8 @@ export const SimpleOverviewTab: React.FC<SimpleOverviewTabProps> = ({
   agent,
   callLogs,
   sipSettings,
+  telegramSettings,
   onNavigateTab,
-  onOpenVoiceTest,
   onToggleActive,
 }) => {
   const [playingCallId, setPlayingCallId] = useState<string | null>(null);
@@ -195,7 +193,7 @@ export const SimpleOverviewTab: React.FC<SimpleOverviewTabProps> = ({
               </span>
 
               <span className="font-mono text-[11px] text-white/60">
-                Голос: {agent.voice === 'maxim' ? 'Максим' : 'Анна'} · 0.65 BYN/мин
+                Голос: {agent.voice === 'maxim' ? 'Максим' : 'Анна'}
               </span>
             </div>
 
@@ -218,29 +216,20 @@ export const SimpleOverviewTab: React.FC<SimpleOverviewTabProps> = ({
             </div>
           </div>
 
-          {/* Action Buttons */}
+          {/* Primary Line Control */}
           <div className="flex flex-wrap items-center gap-2.5 self-start lg:self-center shrink-0">
-            <button
-              type="button"
-              onClick={onOpenVoiceTest}
-              className="min-h-[42px] px-5 rounded-full bg-[#6BFF91] hover:bg-[#52F07A] text-black text-[13px] font-semibold flex items-center gap-2 transition-colors cursor-pointer"
-            >
-              <Radio className="w-4 h-4" />
-              <span>Послушать бота</span>
-            </button>
-
             <button
               type="button"
               disabled={isSuspended}
               onClick={() => {
                 if (!isSuspended) onToggleActive();
               }}
-              className={`min-h-[42px] px-4 rounded-full text-[12.5px] font-semibold transition-colors border ${
+              className={`min-h-[42px] px-5 rounded-full text-[13px] font-semibold transition-colors border ${
                 isSuspended
                   ? 'bg-[#FE432A]/15 text-[#FCA5A5] border-[#FE432A]/30 cursor-not-allowed'
                   : agent.isActive
-                  ? 'bg-white/[0.08] hover:bg-white/[0.14] text-white border-white/15 cursor-pointer'
-                  : 'bg-white text-black border-white hover:bg-[#D8E738] cursor-pointer'
+                  ? 'bg-white/[0.1] hover:bg-white/[0.16] text-white border-white/15 cursor-pointer'
+                  : 'bg-[#6BFF91] text-black border-[#6BFF91] hover:bg-[#52F07A] cursor-pointer'
               }`}
             >
               {isSuspended
@@ -255,7 +244,7 @@ export const SimpleOverviewTab: React.FC<SimpleOverviewTabProps> = ({
 
       {/* 2. KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
-        <div className="p-5 rounded-[20px] bg-[#F5F5F5] border border-black/[0.06] flex flex-col justify-between gap-3">
+        <div className="p-5 rounded-[20px] bg-white border border-black/[0.08] shadow-[0_1px_2px_rgba(0,0,0,0.03)] flex flex-col justify-between gap-3">
           <div className="flex items-center justify-between">
             <span className="text-[12px] font-semibold text-[#525252]">Спасено звонков</span>
             <PhoneCall className="w-4 h-4 text-black/40" />
@@ -273,7 +262,7 @@ export const SimpleOverviewTab: React.FC<SimpleOverviewTabProps> = ({
         <button
           type="button"
           onClick={() => onNavigateTab('leads')}
-          className="p-5 rounded-[20px] bg-white hover:bg-[#F5F5F5] border border-black/[0.08] text-left flex flex-col justify-between gap-3 transition-colors group cursor-pointer"
+          className="p-5 rounded-[20px] bg-white hover:border-black/20 border border-black/[0.08] shadow-[0_1px_2px_rgba(0,0,0,0.03)] text-left flex flex-col justify-between gap-3 transition-colors group cursor-pointer"
         >
           <div className="flex items-center justify-between">
             <span className="text-[12px] font-semibold text-[#525252]">Сумма спасённых заявок</span>
@@ -296,7 +285,7 @@ export const SimpleOverviewTab: React.FC<SimpleOverviewTabProps> = ({
         <button
           type="button"
           onClick={() => onNavigateTab('billing')}
-          className="p-5 rounded-[20px] bg-white hover:bg-[#F5F5F5] border border-black/[0.08] text-left flex flex-col justify-between gap-3 transition-colors group cursor-pointer"
+          className="p-5 rounded-[20px] bg-white hover:border-black/20 border border-black/[0.08] shadow-[0_1px_2px_rgba(0,0,0,0.03)] text-left flex flex-col justify-between gap-3 transition-colors group cursor-pointer"
         >
           <div className="flex items-center justify-between">
             <span className="text-[12px] font-semibold text-[#525252]">К оплате за месяц</span>
@@ -308,7 +297,7 @@ export const SimpleOverviewTab: React.FC<SimpleOverviewTabProps> = ({
               <span className="text-base font-mono font-semibold text-[#737373]">/ 100 BYN</span>
             </div>
             <div className="text-[12px] text-[#737373] mt-1 flex items-center justify-between gap-2">
-              <span className="truncate">0 BYN/мес · 0.65 BYN/мин по факту</span>
+              <span className="truncate">0 BYN/мес · 0.65 BYN/мин</span>
               <span className="font-semibold text-black group-hover:translate-x-0.5 transition-transform shrink-0">
                 Оплата →
               </span>
@@ -326,19 +315,19 @@ export const SimpleOverviewTab: React.FC<SimpleOverviewTabProps> = ({
       )}
 
       {/* 4. Recent Call Leads Section */}
-      <section className="p-5 sm:p-6 rounded-[22px] bg-[#F5F5F5] border border-black/[0.06] space-y-3.5">
+      <section className="p-5 sm:p-6 rounded-[22px] bg-white border border-black/[0.08] shadow-[0_1px_2px_rgba(0,0,0,0.03)] space-y-3.5">
         <div className="flex items-center justify-between gap-3">
           <h2 className="font-display text-[17px] font-bold text-black tracking-[-0.02em]">
             Последние перехваченные звонки
           </h2>
 
-          {callLogs.length > 0 && (
+          {realCalls.length > 0 && (
             <button
               type="button"
               onClick={() => onNavigateTab('leads')}
-              className="min-h-[36px] px-3.5 rounded-full bg-white hover:bg-black hover:text-white border border-black/[0.08] text-black text-[12px] font-semibold flex items-center gap-1 transition-colors cursor-pointer shrink-0"
+              className="min-h-[36px] px-3.5 rounded-full bg-[#F5F5F5] hover:bg-black hover:text-white border border-black/[0.06] text-black text-[12px] font-semibold flex items-center gap-1 transition-colors cursor-pointer shrink-0"
             >
-              <span>Все звонки ({callLogs.length})</span>
+              <span>Все звонки ({realCalls.length})</span>
               <ChevronRight className="w-3.5 h-3.5" />
             </button>
           )}
@@ -346,24 +335,16 @@ export const SimpleOverviewTab: React.FC<SimpleOverviewTabProps> = ({
 
         <div className="space-y-2">
           {recentCalls.length === 0 ? (
-            <div className="py-8 px-4 rounded-[16px] bg-white border border-black/[0.06] text-center space-y-3">
-              <p className="text-[13px] text-[#525252] max-w-md mx-auto">
-                Пока перехваченных звонков не было. Как только ваш администратор не успеет снять трубку или поступит вечерний звонок — запись сразу появится здесь и в вашем Telegram.
+            <div className="py-7 px-4 rounded-[16px] bg-[#F7F7F8] border border-black/[0.05] text-center">
+              <p className="text-[13px] text-[#525252] max-w-md mx-auto leading-relaxed">
+                Пока перехваченных звонков не было. Как только администратор не успеет снять трубку или поступит вечерний звонок — заявка сразу появится здесь и в вашем Telegram.
               </p>
-              <button
-                type="button"
-                onClick={onOpenVoiceTest}
-                className="min-h-[40px] px-5 rounded-full bg-black hover:bg-[#171717] text-white text-[12px] font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer"
-              >
-                <Radio className="w-4 h-4 text-[#6BFF91]" />
-                <span>Проверить ответ бота</span>
-              </button>
             </div>
           ) : (
             recentCalls.map((call) => (
               <div
                 key={call.id}
-                className="p-3.5 sm:p-4 rounded-[16px] bg-white border border-black/[0.06] flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                className="p-3.5 sm:p-4 rounded-[16px] bg-[#F7F7F8] border border-black/[0.06] flex flex-col sm:flex-row sm:items-center justify-between gap-3"
               >
                 <div className="flex items-start sm:items-center gap-3 min-w-0">
                   <button
@@ -373,7 +354,7 @@ export const SimpleOverviewTab: React.FC<SimpleOverviewTabProps> = ({
                     className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
                       playingCallId === call.id
                         ? 'bg-black text-[#6BFF91]'
-                        : 'bg-[#F5F5F5] text-black hover:bg-black hover:text-white'
+                        : 'bg-white border border-black/[0.08] text-black hover:bg-black hover:text-white'
                     }`}
                     title="Озвучить расшифровку диалога (аудио по 99-З не хранится)"
                   >
@@ -401,7 +382,7 @@ export const SimpleOverviewTab: React.FC<SimpleOverviewTabProps> = ({
 
                 <div className="flex items-center gap-2.5 sm:self-center pl-13 sm:pl-0 shrink-0">
                   {call.dealValueByn > 0 && (
-                    <span className="font-mono text-[11px] font-bold text-black bg-[#F5F5F5] border border-black/[0.06] px-2.5 py-1 rounded-full tabular-nums">
+                    <span className="font-mono text-[11px] font-bold text-black bg-white border border-black/[0.08] px-2.5 py-1 rounded-full tabular-nums">
                       +{call.dealValueByn} BYN
                     </span>
                   )}
@@ -415,32 +396,82 @@ export const SimpleOverviewTab: React.FC<SimpleOverviewTabProps> = ({
         </div>
       </section>
 
-      {/* 5. Turnkey Support Strip (Need price list or schedule change? Write engineer in 1 click) */}
-      <div className="p-4 sm:p-5 rounded-[18px] bg-white border border-black/[0.08] flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-[13px]">
-        <div className="flex items-start sm:items-center gap-3">
-          <span className="w-8 h-8 rounded-full bg-[#6BFF91]/30 text-black flex items-center justify-center shrink-0">
-            <CheckCircle2 className="w-4 h-4" />
-          </span>
+      {/* 5. Read-Only Bot Profile Card + Turnkey Engineer CTA */}
+      <section className="p-5 sm:p-6 rounded-[22px] bg-white border border-black/[0.08] shadow-[0_1px_2px_rgba(0,0,0,0.03)] space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <div className="font-semibold text-black">Сопровождение «под ключ» включено (0 BYN)</div>
-            <p className="text-[12px] text-[#525252]">
-              Поменялись цены, график работы или акции? Напишите персональному инженеру — обновим сценарий за 10 минут.
+            <h2 className="font-display text-[17px] font-bold text-black tracking-[-0.02em]">
+              Профиль моего бота
+            </h2>
+            <p className="text-[12px] text-[#737373] mt-0.5">
+              Настройка и правки сценария включены под ключ (0 BYN) — обновляем за 10 минут
             </p>
           </div>
+          <a
+            href={VOXI_CONTACTS.telegramUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="min-h-[38px] px-4 rounded-full bg-[#F5F5F5] hover:bg-black hover:text-white text-black text-[12.5px] font-semibold inline-flex items-center justify-center gap-2 transition-colors shrink-0 self-start sm:self-auto"
+          >
+            <TelegramIcon size={14} />
+            <span>Изменить через инженера</span>
+          </a>
         </div>
-        <a
-          href={VOXI_CONTACTS.telegramUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="min-h-[40px] px-4 rounded-full bg-[#F5F5F5] hover:bg-black hover:text-white text-black text-[12.5px] font-semibold inline-flex items-center justify-center gap-2 transition-colors shrink-0"
-        >
-          <TelegramIcon size={14} />
-          <span>Написать инженеру</span>
-        </a>
-      </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-[12.5px]">
+          <div className="p-3.5 rounded-[14px] bg-[#F7F7F8] border border-black/[0.05]">
+            <div className="font-mono text-[10px] uppercase tracking-[0.08em] text-[#737373] mb-1">
+              График работы
+            </div>
+            <div className="font-semibold text-black leading-snug">
+              {agent.workingHours || 'Ежедневно 09:00–21:00'}
+            </div>
+          </div>
+
+          <div className="p-3.5 rounded-[14px] bg-[#F7F7F8] border border-black/[0.05]">
+            <div className="font-mono text-[10px] uppercase tracking-[0.08em] text-[#737373] mb-1">
+              Перевод на менеджера
+            </div>
+            <div className="font-mono font-semibold text-black leading-snug">
+              {agent.phone || user.ownerPhone || 'Не указан'}
+            </div>
+          </div>
+
+          <div className="p-3.5 rounded-[14px] bg-[#F7F7F8] border border-black/[0.05]">
+            <div className="font-mono text-[10px] uppercase tracking-[0.08em] text-[#737373] mb-1">
+              Уведомления в Telegram
+            </div>
+            <div className="font-semibold text-black flex items-center gap-1.5 leading-snug">
+              <span
+                className={`w-2 h-2 rounded-full shrink-0 ${
+                  telegramSettings.isEnabled && telegramSettings.chatId?.trim()
+                    ? 'bg-[#16A34A]'
+                    : 'bg-[#A3A3A3]'
+                }`}
+              />
+              <span>
+                {telegramSettings.isEnabled && telegramSettings.chatId?.trim()
+                  ? 'Подключён'
+                  : 'Настраивается инженером'}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {agent.firstMessage && (
+          <div className="p-3.5 rounded-[14px] bg-[#F7F7F8] border border-black/[0.05] text-[12.5px]">
+            <div className="font-mono text-[10px] uppercase tracking-[0.08em] text-[#737373] mb-1">
+              Приветствие клиенту
+            </div>
+            <p className="text-[#262626] leading-relaxed line-clamp-2">
+              «{agent.firstMessage}»
+            </p>
+          </div>
+        )}
+      </section>
 
       {/* 6. Minimal Data Safety Note */}
-      <div className="px-4 py-3 rounded-[14px] bg-[#F5F5F5]/60 text-[11.5px] text-[#737373] flex items-center gap-2.5">
+      <div className="px-4 py-3 rounded-[14px] bg-white/70 border border-black/[0.05] text-[11.5px] text-[#737373] flex items-center gap-2.5">
         <ShieldCheck className="w-4 h-4 text-[#525252] shrink-0" />
         <span>
           Обработка записей разговоров и персональных данных в соответствии с Законом РБ № 99‑З · ИП Беляков К.О. (УНП 193991846).

@@ -39,7 +39,8 @@ export const BillingTab: React.FC<BillingTabProps> = ({ user }) => {
     billing?.billingStatus === 'suspended' || unpaidDebtByn >= FIXED_LIMIT_BYN;
   const limitPercent = Math.min(100, Math.max(0, (unpaidDebtByn / FIXED_LIMIT_BYN) * 100));
 
-  const [paymentMethod, setPaymentMethod] = useState<'card' | 'erip'>('card');
+  const [paymentMethod, setPaymentMethod] = useState<'card' | 'erip' | 'bank'>('card');
+  const [copiedIban, setCopiedIban] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [selectedActInvoice, setSelectedActInvoice] = useState<MonthlyInvoice | null>(null);
@@ -417,15 +418,15 @@ export const BillingTab: React.FC<BillingTabProps> = ({ user }) => {
         </div>
       </section>
 
-      {/* 2. One-Click Payment Card (bePaid Card + ERIP) */}
+      {/* 2. One-Click Payment Card (bePaid Card + ERIP + Bank Transfer) */}
       <section
         id="payment-section"
-        className="p-5 sm:p-6 rounded-[22px] bg-white border border-black/[0.08] space-y-5 scroll-mt-20"
+        className="p-5 sm:p-6 rounded-[22px] bg-white border border-black/[0.08] shadow-[0_1px_2px_rgba(0,0,0,0.03)] space-y-5 scroll-mt-20"
       >
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
             <h2 className="font-display text-lg sm:text-xl font-bold text-black tracking-[-0.025em]">
-              Оплата счёта в 1 клик (ЕРИП или банковская карта)
+              Оплата счёта (Карта, ЕРИП или безнал по р/с)
             </h2>
             <p className="text-[12.5px] text-[#525252] mt-0.5">
               Можно оплатить по итогам месяца 1–7 числа либо погасить текущий счёт досрочно в любой момент.
@@ -474,7 +475,21 @@ export const BillingTab: React.FC<BillingTabProps> = ({ user }) => {
               <span className="font-mono px-1.5 py-0.5 rounded bg-black/15 text-[10px] font-bold">
                 ЕРИП
               </span>
-              <span>Система «Расчёт» (QR)</span>
+              <span>Система «Расчёт»</span>
+            </button>
+
+            <button
+              type="button"
+              aria-pressed={paymentMethod === 'bank'}
+              onClick={() => setPaymentMethod('bank')}
+              className={`min-h-[42px] px-4 rounded-full text-[12.5px] font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer border ${
+                paymentMethod === 'bank'
+                  ? 'bg-white text-black border-white'
+                  : 'bg-white/[0.08] text-white border-white/15 hover:bg-white/[0.15]'
+              }`}
+            >
+              <DocumentTextIcon size={16} />
+              <span>Безнал (р/с)</span>
             </button>
           </div>
 
@@ -486,37 +501,83 @@ export const BillingTab: React.FC<BillingTabProps> = ({ user }) => {
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={() => void handlePayInvoice()}
-              disabled={isProcessing || activeAmountByn < 0.5}
-              className="min-h-[46px] px-6 rounded-full bg-[#D8E738] hover:bg-[#CFDF2E] text-black text-[13px] font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed shrink-0"
-            >
-              <WalletMoneyIcon size={18} />
-              <span>
-                {isProcessing
-                  ? 'Переход в bePaid...'
-                  : activeAmountByn < 0.5
-                  ? 'К оплате 0.00 BYN'
-                  : paymentMethod === 'erip'
-                  ? `Оплатить ${activeAmountByn.toFixed(2)} BYN через ЕРИП`
-                  : `Оплатить ${activeAmountByn.toFixed(2)} BYN картой`}
-              </span>
-            </button>
+            {paymentMethod === 'bank' ? (
+              <button
+                type="button"
+                onClick={() => {
+                  if (defaultTargetInvoice && defaultTargetInvoice.totalAmountByn > 0) {
+                    setSelectedBankInvoice(defaultTargetInvoice);
+                  } else {
+                    void navigator.clipboard?.writeText('BY88ALFA30132G19399184600000');
+                    setCopiedIban(true);
+                    window.setTimeout(() => setCopiedIban(false), 2200);
+                  }
+                }}
+                className="min-h-[46px] px-6 rounded-full bg-white hover:bg-[#F5F5F5] text-black text-[13px] font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer shrink-0"
+              >
+                <DocumentTextIcon size={18} />
+                <span>
+                  {defaultTargetInvoice && defaultTargetInvoice.totalAmountByn > 0
+                    ? 'Счёт на оплату (р/с)'
+                    : copiedIban
+                    ? 'IBAN скопирован ✓'
+                    : 'Скопировать IBAN'}
+                </span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => void handlePayInvoice()}
+                disabled={isProcessing || activeAmountByn < 0.5}
+                className="min-h-[46px] px-6 rounded-full bg-[#D8E738] hover:bg-[#CFDF2E] text-black text-[13px] font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed shrink-0"
+              >
+                <WalletMoneyIcon size={18} />
+                <span>
+                  {isProcessing
+                    ? 'Переход в bePaid...'
+                    : activeAmountByn < 0.5
+                    ? 'К оплате 0.00 BYN'
+                    : paymentMethod === 'erip'
+                    ? `Оплатить ${activeAmountByn.toFixed(2)} BYN через ЕРИП`
+                    : `Оплатить ${activeAmountByn.toFixed(2)} BYN картой`}
+                </span>
+              </button>
+            )}
           </div>
         </div>
+
+        {paymentMethod === 'bank' && (
+          <div className="p-4 rounded-[16px] bg-[#F7F7F8] border border-black/[0.08] text-[12.5px] text-[#262626] grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <div className="font-mono text-[10px] uppercase tracking-[0.08em] text-[#737373]">
+                Получатель (без НДС)
+              </div>
+              <div className="font-semibold text-black">ИП Беляков Кирилл Олегович</div>
+              <div className="font-mono text-[12px] text-[#525252]">УНП 193991846 · г. Минск</div>
+            </div>
+            <div className="space-y-1">
+              <div className="font-mono text-[10px] uppercase tracking-[0.08em] text-[#737373]">
+                Расчётный счёт (ЗАО «Альфа-Банк»)
+              </div>
+              <div className="font-mono font-bold text-black break-all">
+                BY88ALFA30132G19399184600000
+              </div>
+              <div className="font-mono text-[12px] text-[#525252]">БИК ALFABY2X · Акт по пост. Минфина № 13</div>
+            </div>
+          </div>
+        )}
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[12px] text-[#525252]">
           <div className="flex items-start gap-2.5 p-3.5 rounded-[14px] bg-[#F5F5F5]">
             <CheckCircleIcon size={16} className="text-[#15803D] shrink-0 mt-0.5" />
             <span>
-              На отметке <strong className="text-black">80 BYN</strong> внутри месяца придёт мягкое SMS со ссылкой оплаты в 1 клик без остановки бота; защитная пауза включается только на <strong className="text-black">100 BYN</strong>.
+              На отметке <strong className="text-black">80 BYN</strong> внутри месяца придёт мягкое уведомление в Telegram / SMS со ссылкой оплаты без остановки бота; защитная пауза включается только на <strong className="text-black">100 BYN</strong>.
             </span>
           </div>
           <div className="flex items-start gap-2.5 p-3.5 rounded-[14px] bg-[#F5F5F5]">
             <ShieldCheckIcon size={16} className="text-black shrink-0 mt-0.5" />
             <span>
-              Платежи в BYN без НДС через <strong className="text-black">bePaid</strong> (ИП Беляков К. О., УНП 193991846). Односторонние акты по пост. Минфина РБ № 13.
+              Платежи в BYN без НДС через <strong className="text-black">bePaid</strong> (Карта / ЕРИП) или по <strong className="text-black">р/с</strong> (ИП Беляков К. О., УНП 193991846). Односторонние акты по пост. Минфина РБ № 13.
             </span>
           </div>
         </div>

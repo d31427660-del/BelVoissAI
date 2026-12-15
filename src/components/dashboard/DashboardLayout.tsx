@@ -266,7 +266,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
   };
 
   return (
-    <div className="min-h-screen bg-white text-black flex font-sans selection:bg-black selection:text-white relative">
+    <div className="min-h-screen bg-[#F7F7F8] text-black flex font-sans selection:bg-black selection:text-white relative">
       {/* Left Sidebar */}
       <aside
         id="dashboard-sidebar"
@@ -494,8 +494,8 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
               agent={agent}
               callLogs={callLogs}
               sipSettings={sipSettings}
+              telegramSettings={telegramSettings}
               onNavigateTab={(tab) => setActiveTab(tab)}
-              onOpenVoiceTest={() => setIsLiveTesterOpen(true)}
               onToggleActive={handleToggleLineActive}
             />
           )}

@@ -146,7 +146,8 @@ export const LeadsTab: React.FC<LeadsTabProps> = ({
 
   // Filter & Search states
   const [searchQuery, setSearchQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'all' | 'lead_captured' | 'consultation' | 'forwarded'>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'unhandled' | 'lead_captured' | 'consultation' | 'forwarded'>('all');
+  const [showTestCalls, setShowTestCalls] = useState(false);
   const [expandedCallId, setExpandedCallId] = useState<string | null>(null);
 
   // Audio playback states
@@ -356,7 +357,14 @@ export const LeadsTab: React.FC<LeadsTabProps> = ({
     setTgTestResult(res);
   };
 
-  const filteredLogs = callLogs.filter((log) => {
+  const isTestCall = (log: CallLog) =>
+    Boolean(log.isTest || log.id.startsWith('call-live-') || log.id.startsWith('test-'));
+
+  const realLogs = callLogs.filter((c) => !isTestCall(c));
+  const testLogsCount = callLogs.length - realLogs.length;
+  const sourceLogs = showTestCalls ? callLogs : realLogs;
+
+  const filteredLogs = sourceLogs.filter((log) => {
     const q = searchQuery.toLowerCase().trim();
     const callerNum = (log.callerNumber || '').toLowerCase();
     const callerName = (log.callerName || '').toLowerCase();
@@ -370,15 +378,21 @@ export const LeadsTab: React.FC<LeadsTabProps> = ({
       summary.includes(q) ||
       service.includes(q);
 
-    const matchesStatus = statusFilter === 'all' || log.status === statusFilter;
+    const matchesStatus =
+      statusFilter === 'all'
+        ? true
+        : statusFilter === 'unhandled'
+        ? getHandledStatus(log) !== 'done'
+        : log.status === statusFilter;
 
     return matchesQuery && matchesStatus;
   });
 
-  const totalLeadsCount = callLogs.filter((c) => c.status === 'lead_captured').length;
-  const consultationsCount = callLogs.filter((c) => c.status === 'consultation').length;
-  const forwardedCount = callLogs.filter((c) => c.status === 'forwarded').length;
-  const totalRevenueByn = callLogs.reduce((sum, c) => sum + (c.dealValueByn || 0), 0);
+  const totalLeadsCount = realLogs.filter((c) => c.status === 'lead_captured').length;
+  const consultationsCount = realLogs.filter((c) => c.status === 'consultation').length;
+  const forwardedCount = realLogs.filter((c) => c.status === 'forwarded').length;
+  const unhandledCount = realLogs.filter((c) => getHandledStatus(c) !== 'done').length;
+  const totalRevenueByn = realLogs.reduce((sum, c) => sum + (c.dealValueByn || 0), 0);
   const isTelegramReady = Boolean(localTg.isEnabled && localTg.chatId?.trim());
 
   return (
@@ -391,7 +405,7 @@ export const LeadsTab: React.FC<LeadsTabProps> = ({
           </h1>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12.5px] text-[#525252] mt-1">
             <span>
-              Всего: <strong className="text-black font-mono">{callLogs.length}</strong>
+              Всего: <strong className="text-black font-mono">{realLogs.length}</strong>
             </span>
             <span>·</span>
             <span>
@@ -932,49 +946,77 @@ export const LeadsTab: React.FC<LeadsTabProps> = ({
       )}
 
       {/* 3. Semantic <search> Filter & Search Bar — immediately visible above leads */}
-      <search aria-label="Поиск и фильтрация звонков" className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="inline-flex flex-wrap items-center gap-1 p-1 rounded-full bg-[#F5F5F5] border border-black/[0.06] self-start">
-          <button
-            type="button"
-            onClick={() => setStatusFilter('all')}
-            className={`min-h-[34px] px-3.5 py-1 rounded-full text-[12px] font-semibold transition-colors cursor-pointer ${
-              statusFilter === 'all' ? 'bg-black text-white' : 'text-[#525252] hover:text-black'
-            }`}
-          >
-            Все ({callLogs.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setStatusFilter('lead_captured')}
-            className={`min-h-[34px] px-3.5 py-1 rounded-full text-[12px] font-semibold transition-colors cursor-pointer ${
-              statusFilter === 'lead_captured' ? 'bg-black text-white' : 'text-[#525252] hover:text-black'
-            }`}
-          >
-            С записью ({totalLeadsCount})
-          </button>
-          <button
-            type="button"
-            onClick={() => setStatusFilter('consultation')}
-            className={`min-h-[34px] px-3.5 py-1 rounded-full text-[12px] font-semibold transition-colors cursor-pointer ${
-              statusFilter === 'consultation' ? 'bg-black text-white' : 'text-[#525252] hover:text-black'
-            }`}
-          >
-            Консультации ({consultationsCount})
-          </button>
-          {forwardedCount > 0 && (
+      <search aria-label="Поиск и фильтрация звонков" className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex flex-wrap items-center gap-1 p-1 rounded-full bg-white border border-black/[0.08] shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
             <button
               type="button"
-              onClick={() => setStatusFilter('forwarded')}
+              onClick={() => setStatusFilter('all')}
               className={`min-h-[34px] px-3.5 py-1 rounded-full text-[12px] font-semibold transition-colors cursor-pointer ${
-                statusFilter === 'forwarded' ? 'bg-black text-white' : 'text-[#525252] hover:text-black'
+                statusFilter === 'all' ? 'bg-black text-white' : 'text-[#525252] hover:text-black'
               }`}
             >
-              Перевод ({forwardedCount})
+              Все ({realLogs.length})
+            </button>
+            {!allowIntegrationSettings && (
+              <button
+                type="button"
+                onClick={() => setStatusFilter('unhandled')}
+                className={`min-h-[34px] px-3.5 py-1 rounded-full text-[12px] font-semibold transition-colors cursor-pointer ${
+                  statusFilter === 'unhandled' ? 'bg-black text-white' : 'text-[#525252] hover:text-black'
+                }`}
+              >
+                Необработанные ({unhandledCount})
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setStatusFilter('lead_captured')}
+              className={`min-h-[34px] px-3.5 py-1 rounded-full text-[12px] font-semibold transition-colors cursor-pointer ${
+                statusFilter === 'lead_captured' ? 'bg-black text-white' : 'text-[#525252] hover:text-black'
+              }`}
+            >
+              С записью ({totalLeadsCount})
+            </button>
+            <button
+              type="button"
+              onClick={() => setStatusFilter('consultation')}
+              className={`min-h-[34px] px-3.5 py-1 rounded-full text-[12px] font-semibold transition-colors cursor-pointer ${
+                statusFilter === 'consultation' ? 'bg-black text-white' : 'text-[#525252] hover:text-black'
+              }`}
+            >
+              Консультации ({consultationsCount})
+            </button>
+            {forwardedCount > 0 && (
+              <button
+                type="button"
+                onClick={() => setStatusFilter('forwarded')}
+                className={`min-h-[34px] px-3.5 py-1 rounded-full text-[12px] font-semibold transition-colors cursor-pointer ${
+                  statusFilter === 'forwarded' ? 'bg-black text-white' : 'text-[#525252] hover:text-black'
+                }`}
+              >
+                Перевод ({forwardedCount})
+              </button>
+            )}
+          </div>
+
+          {testLogsCount > 0 && (
+            <button
+              type="button"
+              aria-pressed={showTestCalls}
+              onClick={() => setShowTestCalls((prev) => !prev)}
+              className={`min-h-[38px] px-3.5 rounded-full text-[12px] font-semibold border transition-colors cursor-pointer ${
+                showTestCalls
+                  ? 'bg-[#0A0A0A] text-[#6BFF91] border-black'
+                  : 'bg-white text-[#525252] hover:text-black border-black/[0.08]'
+              }`}
+            >
+              {showTestCalls ? `Скрыть тестовые (${testLogsCount})` : `Показать тестовые (${testLogsCount})`}
             </button>
           )}
         </div>
 
-        <div className="relative w-full sm:w-72">
+        <div className="relative w-full lg:w-72">
           <Search className="w-4 h-4 text-[#737373] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="search"
@@ -986,7 +1028,7 @@ export const LeadsTab: React.FC<LeadsTabProps> = ({
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Поиск по имени, номеру, услуге..."
-            className="w-full min-h-[40px] pl-9 pr-4 rounded-full bg-[#F5F5F5] focus:bg-white border border-black/[0.08] focus:border-black text-base sm:text-[12.5px] text-black placeholder:text-[#8C8C8C] focus:outline-none transition-colors"
+            className="w-full min-h-[40px] pl-9 pr-4 rounded-full bg-white border border-black/[0.08] focus:border-black text-base sm:text-[12.5px] text-black placeholder:text-[#8C8C8C] focus:outline-none transition-colors"
           />
         </div>
       </search>
