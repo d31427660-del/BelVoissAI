@@ -369,7 +369,17 @@ if ($msgType === 'assistant-request') {
         ? (json_decode((string)$intRow['sip_json'], true) ?: [])
         : [];
 
-    $targetPhoneRaw = trim((string)($sipJson['transferPhone'] ?? $sipJson['fallbackPhone'] ?? $aRow['phone'] ?? ''));
+    $assistantCfg = !empty($aRow['config_json']) ? json_decode((string)$aRow['config_json'], true) : [];
+    $quickNotes = (is_array($assistantCfg) && isset($assistantCfg['quickNotes']) && is_array($assistantCfg['quickNotes']))
+        ? $assistantCfg['quickNotes']
+        : [];
+    $quickPromo = mb_substr(trim((string)($quickNotes['dailyPromo'] ?? '')), 0, 240);
+    $quickHours = mb_substr(trim((string)($quickNotes['temporaryHours'] ?? '')), 0, 160);
+    $quickDutyPhone = trim((string)($quickNotes['dutyTransferPhone'] ?? ''));
+
+    $targetPhoneRaw = $quickDutyPhone !== ''
+        ? $quickDutyPhone
+        : trim((string)($sipJson['transferPhone'] ?? $sipJson['fallbackPhone'] ?? $aRow['phone'] ?? ''));
     $fallbackDigits = preg_replace('/\D+/', '', $targetPhoneRaw) ?? '';
     $forwardingNumber = '';
     if (strlen($fallbackDigits) === 12 && str_starts_with($fallbackDigits, '375')) {
@@ -380,9 +390,14 @@ if ($msgType === 'assistant-request') {
     }
     $whisperMessage = trim((string)($sipJson['whisperMessage'] ?? 'Секунду, соединяю вас с дежурным менеджером, оставайтесь на линии.'));
 
+    $lineCallerId = trim((string)($intRow['sip_caller_id'] ?? $sipJson['callerId'] ?? $sipJson['assignedDid'] ?? $intRow['sip_login'] ?? ''));
+
     $voiceProfile = strtolower((string)($aRow['voice'] ?? 'anna'));
-    $ycVoice = in_array($voiceProfile, ['maxim', 'dmitry'], true) ? 'kirill' : 'marina';
-    $ycRole = in_array($voiceProfile, ['maxim', 'dmitry'], true) ? 'neutral' : 'friendly';
+    $ycVoice = $voiceProfile === 'maxim' ? 'kirill' : 'marina';
+    $ycRole = $voiceProfile === 'maxim' ? 'neutral' : 'friendly';
+    $endCallMessage = $ycVoice === 'kirill'
+        ? 'Время автоматической консультации подошло к концу. Я передал ваш контакт администратору компании — мы перезвоним вам в ближайшие минуты. Всего доброго!'
+        : 'Время автоматической консультации подошло к концу. Я передала ваш контакт администратору компании — мы перезвоним вам в ближайшие минуты. Всего доброго!';
 
     $tools = [
         [
@@ -430,6 +445,20 @@ if ($msgType === 'assistant-request') {
         ];
     }
 
+    $effectiveSystemPrompt = (string)($aRow['system_prompt'] ?? '');
+    $quickPromptLines = [];
+    if ($quickPromo !== '') {
+        $quickPromptLines[] = '- Акция / объявление дня (упоминай при уместном вопросе клиента): ' . $quickPromo;
+    }
+    if ($quickHours !== '') {
+        $quickPromptLines[] = '- Временный график работы (имеет приоритет над обычным графиком): ' . $quickHours;
+    }
+    if (!empty($quickPromptLines)) {
+        $effectiveSystemPrompt = rtrim($effectiveSystemPrompt)
+            . "\n\n[ОПЕРАТИВНЫЕ ЗАМЕТКИ РУКОВОДИТЕЛЯ — ПРИОРИТЕТНЫЕ ДАННЫЕ]\n"
+            . implode("\n", $quickPromptLines);
+    }
+
     $maxDurationSec = defined('VOXI_MAX_CALL_DURATION_SEC') ? VOXI_MAX_CALL_DURATION_SEC : 300;
     $realtimeModel = trim((string)($VOXI_CONFIG['yandex_realtime_model'] ?? 'speech-realtime-250923')) ?: 'speech-realtime-250923';
 
@@ -439,14 +468,15 @@ if ($msgType === 'assistant-request') {
         'sipRegistrationId' => (string)($aRow['vox_sip_registration_id'] ?? $sipRegId),
         'assistant' => [
             'name' => (string)($aRow['name'] ?? 'Voxi AI'),
-            'firstMessage' => (string)($aRow['first_message'] ?? 'Здравствуйте! Разговор записывается. Чем могу вам помочь?'),
-            'endCallMessage' => 'Время автоматической консультации подошло к концу. Я передала ваш контакт администратору компании — мы перезвоним вам в ближайшие минуты. Всего доброго!',
-            'systemPrompt' => (string)($aRow['system_prompt'] ?? ''),
+            'firstMessage' => (string)($aRow['first_message'] ?? 'Здравствуйте! Чем могу вам помочь?'),
+            'endCallMessage' => $endCallMessage,
+            'systemPrompt' => $effectiveSystemPrompt,
             'voice' => $ycVoice,
             'role' => $ycRole,
             'realtimeModel' => $realtimeModel,
             'maxDurationSeconds' => $maxDurationSec,
             'forwardingPhoneNumber' => $forwardingNumber,
+            'lineCallerId' => $lineCallerId,
             'whisperMessage' => $whisperMessage,
             'tools' => $tools,
         ],

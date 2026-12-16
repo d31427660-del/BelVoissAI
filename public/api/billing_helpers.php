@@ -105,7 +105,7 @@ function voxi_build_one_click_pay_url(string $invoiceId, string $userId): string
 {
     $baseUrl = voxi_public_site_base_url();
     $token = voxi_generate_invoice_pay_token($invoiceId, $userId);
-    return "{$baseUrl}/api/pay?i=" . rawurlencode($invoiceId) . '&t=' . rawurlencode($token);
+    return "{$baseUrl}/pay/" . rawurlencode($invoiceId) . '/' . rawurlencode($token);
 }
 
 function voxi_resolve_owner_contact_phone(PDO $pdo, array $userRow): string

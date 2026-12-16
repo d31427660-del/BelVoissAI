@@ -3,6 +3,11 @@ export interface PlatformClient {
   name: string;
   companyName: string;
   unp: string;
+  legalAddress?: string;
+  bankIban?: string;
+  bankBic?: string;
+  bankName?: string;
+  signatoryName?: string;
   ownerPhone?: string;
   businessSphere?: string;
   niche: 'driving_school' | 'auto_service' | 'medical_clinic' | 'beauty_salon' | 'custom';

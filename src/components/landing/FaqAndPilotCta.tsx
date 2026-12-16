@@ -3,8 +3,8 @@ import {
   PhoneCallingRoundedIcon,
   ArrowRightUpIcon,
   ShieldCheckIcon,
+  AltArrowDownIcon as ChevronDown,
 } from '@solar-icons/react/bold-duotone';
-import { ChevronDown } from 'lucide-react';
 import { VOXI_CONTACTS, TelegramIcon } from '../../lib/contacts';
 
 interface FaqAndPilotCtaProps {

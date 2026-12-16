@@ -434,7 +434,7 @@ function voxi_ensure_schema(PDO $pdo, string $dbName): void
 {
     $markerFile = rtrim(sys_get_temp_dir(), DIRECTORY_SEPARATOR)
         . DIRECTORY_SEPARATOR
-        . 'voxi_schema_v10_' . substr(hash('sha256', $dbName), 0, 16) . '.ok';
+        . 'voxi_schema_v11_' . substr(hash('sha256', $dbName), 0, 16) . '.ok';
 
     if (is_file($markerFile) && (time() - (int)@filemtime($markerFile)) < 3600) {
         return;
@@ -447,6 +447,11 @@ function voxi_ensure_schema(PDO $pdo, string $dbName): void
           `password_hash` VARCHAR(255) NOT NULL,
           `company_name` VARCHAR(255) NOT NULL DEFAULT 'Моя компания РБ',
           `unp` VARCHAR(32) DEFAULT NULL,
+          `legal_address` VARCHAR(255) DEFAULT NULL,
+          `bank_iban` VARCHAR(64) DEFAULT NULL,
+          `bank_bic` VARCHAR(32) DEFAULT NULL,
+          `bank_name` VARCHAR(191) DEFAULT NULL,
+          `signatory_name` VARCHAR(191) DEFAULT NULL,
           `owner_phone` VARCHAR(64) DEFAULT NULL,
           `business_sphere` VARCHAR(191) DEFAULT NULL,
           `niche` VARCHAR(64) NOT NULL DEFAULT 'auto_service',
@@ -651,6 +656,11 @@ function voxi_ensure_schema(PDO $pdo, string $dbName): void
     // Безопасная миграция существующих таблиц
     $allMigrated = true;
     $allMigrated = voxi_ensure_column($pdo, 'users', 'unp', 'VARCHAR(32) DEFAULT NULL') && $allMigrated;
+    $allMigrated = voxi_ensure_column($pdo, 'users', 'legal_address', 'VARCHAR(255) DEFAULT NULL') && $allMigrated;
+    $allMigrated = voxi_ensure_column($pdo, 'users', 'bank_iban', 'VARCHAR(64) DEFAULT NULL') && $allMigrated;
+    $allMigrated = voxi_ensure_column($pdo, 'users', 'bank_bic', 'VARCHAR(32) DEFAULT NULL') && $allMigrated;
+    $allMigrated = voxi_ensure_column($pdo, 'users', 'bank_name', 'VARCHAR(191) DEFAULT NULL') && $allMigrated;
+    $allMigrated = voxi_ensure_column($pdo, 'users', 'signatory_name', 'VARCHAR(191) DEFAULT NULL') && $allMigrated;
     $allMigrated = voxi_ensure_column($pdo, 'users', 'owner_phone', 'VARCHAR(64) DEFAULT NULL') && $allMigrated;
     $allMigrated = voxi_ensure_column($pdo, 'users', 'business_sphere', 'VARCHAR(191) DEFAULT NULL') && $allMigrated;
     $allMigrated = voxi_ensure_column($pdo, 'users', 'number_rental_mode', "VARCHAR(16) NOT NULL DEFAULT 'own_sip'") && $allMigrated;
@@ -810,6 +820,11 @@ function voxi_format_user_session(array $u): array
         'email' => (string)$u['email'],
         'companyName' => (string)$u['company_name'],
         'unp' => trim((string)($u['unp'] ?? '')),
+        'legalAddress' => trim((string)($u['legal_address'] ?? '')),
+        'bankIban' => trim((string)($u['bank_iban'] ?? '')),
+        'bankBic' => trim((string)($u['bank_bic'] ?? '')),
+        'bankName' => trim((string)($u['bank_name'] ?? '')),
+        'signatoryName' => trim((string)($u['signatory_name'] ?? '')),
         'ownerPhone' => trim((string)($u['owner_phone'] ?? '')),
         'businessSphere' => trim((string)($u['business_sphere'] ?? '')),
         'balanceMinutes' => round((float)$u['balance_minutes'], 2),
@@ -997,21 +1012,32 @@ function voxi_notify_admin_telegram(string $htmlText): bool
  * Отправка системного SMS руководителю бизнеса (о достижении лимита 100 BYN и счёте за месяц)
  * через шлюзы РБ SMS.by или RocketSMS.by.
  */
-function voxi_send_sms(string $phoneRaw, string $messageText, string $senderName = 'Voxi'): bool
+function voxi_send_sms(string $phoneRaw, string $messageText, ?string $senderName = null): bool
 {
+    global $VOXI_CONFIG;
     $digits = preg_replace('/\D+/', '', $phoneRaw) ?? '';
     if (strlen($digits) < 9 || trim($messageText) === '') {
         return false;
     }
 
-    // 1. SMS.by API v1
-    $smsByToken = trim(voxi_env(['SMS_BY_TOKEN'], ''));
+    $resolvedSender = trim((string)($senderName ?? ($VOXI_CONFIG['sms_sender_name'] ?? voxi_env(['SMS_SENDER_NAME', 'SMS_ALPHANAME'], 'Voxi.by'))));
+    if ($resolvedSender === '') {
+        $resolvedSender = 'Voxi.by';
+    }
+
+    // 1. SMS.by API v1 (поддерживает зарегистрированное альфа-имя через alphaname_id)
+    $smsByToken = trim((string)($VOXI_CONFIG['sms_by_token'] ?? voxi_env(['SMS_BY_TOKEN'], '')));
+    $smsByAlphaId = trim((string)($VOXI_CONFIG['sms_by_alphaname_id'] ?? voxi_env(['SMS_BY_ALPHANAME_ID'], '')));
     if ($smsByToken !== '') {
-        $qs = http_build_query([
+        $params = [
             'token' => $smsByToken,
             'message' => $messageText,
             'phone' => $digits,
-        ]);
+        ];
+        if ($smsByAlphaId !== '') {
+            $params['alphaname_id'] = $smsByAlphaId;
+        }
+        $qs = http_build_query($params);
         $ch = curl_init("https://app.sms.by/api/v1/sendQuickSMS?{$qs}");
         curl_setopt_array($ch, [
             CURLOPT_RETURNTRANSFER => true,
@@ -1027,9 +1053,9 @@ function voxi_send_sms(string $phoneRaw, string $messageText, string $senderName
         }
     }
 
-    // 2. RocketSMS.by API
-    $rocketUser = trim(voxi_env(['ROCKETSMS_USERNAME'], ''));
-    $rocketPass = trim(voxi_env(['ROCKETSMS_PASSWORD'], ''));
+    // 2. RocketSMS.by API (передаёт зарегистрированное альфа-имя в sender)
+    $rocketUser = trim((string)($VOXI_CONFIG['rocketsms_username'] ?? voxi_env(['ROCKETSMS_USERNAME'], '')));
+    $rocketPass = trim((string)($VOXI_CONFIG['rocketsms_password'] ?? voxi_env(['ROCKETSMS_PASSWORD'], '')));
     if ($rocketUser !== '' && $rocketPass !== '') {
         $ch = curl_init('https://api.rocketsms.by/simple/send');
         curl_setopt_array($ch, [
@@ -1042,7 +1068,7 @@ function voxi_send_sms(string $phoneRaw, string $messageText, string $senderName
                 'password' => $rocketPass,
                 'phone' => $digits,
                 'text' => $messageText,
-                'sender' => $senderName,
+                'sender' => $resolvedSender,
             ]),
         ]);
         $resp = @curl_exec($ch);

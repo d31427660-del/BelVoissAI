@@ -1,5 +1,6 @@
 import {
   AgentConfig,
+  AgentQuickNotes,
   CallLog,
   PlatformSystemHealth,
   SipSettings,
@@ -115,33 +116,6 @@ export async function ispGetMe(): Promise<IspWorkspaceBundle | null> {
   } catch {
     return null;
   }
-}
-
-export async function ispSignUp(
-  email: string,
-  password: string,
-  companyName: string
-): Promise<IspWorkspaceBundle> {
-  const { isJson, data } = await callIspDb('signup', {
-    method: 'POST',
-    body: { email, password, companyName },
-  });
-
-  if (!isJson || !data) {
-    throw new Error('Сервер базы данных недоступен');
-  }
-  if (!data.ok || !data.user) {
-    throw new Error(data.error || 'Не удалось создать аккаунт');
-  }
-  setSessionHint(true);
-  return {
-    user: data.user as UserSession,
-    agent: (data.agent as AgentConfig) || null,
-    sipSettings: (data.sipSettings as SipSettings) || null,
-    telegramSettings: (data.telegramSettings as TelegramSettings) || null,
-    webhookSettings: (data.webhookSettings as WebhookSettings) || null,
-    callLogs: Array.isArray(data.callLogs) ? (data.callLogs as CallLog[]) : [],
-  };
 }
 
 export async function ispSignIn(
@@ -265,54 +239,22 @@ export async function ispToggleMyBot(isActive: boolean): Promise<boolean> {
   return Boolean(data.isActive);
 }
 
-export async function ispSaveAgent(agent: AgentConfig, adminToken?: string): Promise<void> {
-  const { status, isJson, data } = await callIspDb('save_agent', {
+export async function ispUpdateMyQuickNotes(notes: AgentQuickNotes): Promise<AgentQuickNotes> {
+  const { status, isJson, data } = await callIspDb('update_my_quick_notes', {
     method: 'POST',
-    body: { agent, ...(adminToken ? { adminToken } : {}) },
+    body: {
+      dailyPromo: notes.dailyPromo || '',
+      temporaryHours: notes.temporaryHours || '',
+      dutyTransferPhone: notes.dutyTransferPhone || '',
+    },
   });
   if (!isJson || !data?.ok) {
     if (status === 401) {
       setSessionHint(false);
-      throw new Error('Сессия истекла. Пожалуйста, войдите в кабинет повторно.');
     }
-    throw new Error(
-      (typeof data?.error === 'string' && data.error) ||
-        `Не удалось сохранить настройки ассистента (HTTP ${status || 'сети'})`
-    );
+    throw new Error(data?.error || 'Не удалось сохранить оперативные заметки для бота');
   }
-}
-
-export async function ispSaveIntegrations(payload: {
-  sipSettings?: SipSettings;
-  telegramSettings?: TelegramSettings;
-  webhookSettings?: WebhookSettings;
-  adminToken?: string;
-}): Promise<void> {
-  const { status, isJson, data } = await callIspDb('save_integrations', {
-    method: 'POST',
-    body: payload as Record<string, unknown>,
-  });
-  if (!isJson || !data?.ok) {
-    if (status === 401) {
-      setSessionHint(false);
-      throw new Error('Сессия истекла. Пожалуйста, войдите в кабинет повторно.');
-    }
-    throw new Error(
-      (typeof data?.error === 'string' && data.error) ||
-        `Не удалось сохранить настройки интеграций (HTTP ${status || 'сети'})`
-    );
-  }
-}
-
-export async function ispRecordCall(callLog: CallLog): Promise<UserSession | null> {
-  const { isJson, data } = await callIspDb('record_call', {
-    method: 'POST',
-    body: { callLog },
-  });
-  if (isJson && data?.ok && data?.user) {
-    return data.user as UserSession;
-  }
-  return null;
+  return (data.quickNotes as AgentQuickNotes) || notes;
 }
 
 export async function ispAdminLogout(adminToken: string): Promise<void> {
@@ -628,6 +570,11 @@ export async function ispAdminUpdateClientProfile(
     clientId: string;
     companyName: string;
     unp: string;
+    legalAddress?: string;
+    bankIban?: string;
+    bankBic?: string;
+    bankName?: string;
+    signatoryName?: string;
     ownerPhone: string;
     email: string;
     businessSphere?: string;
@@ -648,23 +595,6 @@ export async function ispAdminUpdateClientProfile(
     return { ok: false, error: data?.error ? String(data.error) : 'Не удалось обновить профиль клиента' };
   } catch {
     return { ok: false, error: 'Сетевая ошибка при обновлении профиля' };
-  }
-}
-
-export async function ispUpdateNumberRentalMode(
-  numberRentalMode: 'rental' | 'own_sip'
-): Promise<UserSession | null> {
-  try {
-    const { isJson, data } = await callIspDb('update_number_rental_mode', {
-      method: 'POST',
-      body: { numberRentalMode },
-    });
-    if (isJson && data?.ok && data?.user) {
-      return data.user as UserSession;
-    }
-    return null;
-  } catch {
-    return null;
   }
 }
 
@@ -772,5 +702,40 @@ export async function ispUpdateCallLeadStatus(
     return Boolean(isJson && data?.ok);
   } catch {
     return false;
+  }
+}
+
+export async function ispFetchCallLogs(params: {
+  page?: number;
+  limit?: number;
+  status?: string;
+  dateFrom?: string;
+  dateTo?: string;
+  search?: string;
+  includeTests?: boolean;
+}): Promise<{
+  ok: boolean;
+  callLogs: CallLog[];
+  total: number;
+  page: number;
+  hasMore: boolean;
+}> {
+  try {
+    const { isJson, data } = await callIspDb('get_call_logs', {
+      method: 'POST',
+      body: params as Record<string, unknown>,
+    });
+    if (isJson && data?.ok) {
+      return {
+        ok: true,
+        callLogs: Array.isArray(data.callLogs) ? (data.callLogs as CallLog[]) : [],
+        total: Number(data.total || 0),
+        page: Number(data.page || params.page || 1),
+        hasMore: Boolean(data.hasMore),
+      };
+    }
+    return { ok: false, callLogs: [], total: 0, page: 1, hasMore: false };
+  } catch {
+    return { ok: false, callLogs: [], total: 0, page: 1, hasMore: false };
   }
 }

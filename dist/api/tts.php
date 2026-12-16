@@ -33,10 +33,11 @@ $cleanText = str_replace(['"', '«', '»', '&', '<', '>'], ' ', $cleanText);
 $cleanText = trim(preg_replace('/\s+/u', ' ', $cleanText) ?? $cleanText);
 $cleanText = mb_substr($cleanText, 0, $isAdmin ? 600 : 320);
 
+// Ровно 2 реальных голоса телефонии Yandex LiveTTS (женский Марина / мужской Кирилл)
+// Для совместимости со SpeechKit TTS v1 используется marina (жен.) и ermil (муж.)
+$normalizedVoice = ($voiceParam === 'maxim' || $voiceParam === 'kirill') ? 'maxim' : 'anna';
 $voiceMapYandex = [
-    'anna' => ['voice' => 'alena', 'emotion' => 'good'],
-    'dmitry' => ['voice' => 'filipp'],
-    'polina' => ['voice' => 'marina'],
+    'anna' => ['voice' => 'marina'],
     'maxim' => ['voice' => 'ermil', 'emotion' => 'good'],
 ];
 
@@ -53,7 +54,7 @@ $safeSpeed = number_format(max(0.7, min(1.3, $rawSpeed > 0 ? $rawSpeed : 1.05)),
 
 // 1. Primary: Yandex SpeechKit TTS v1
 if (!$ycCircuitBroken && ($yandexApiKey !== '' || ($yandexIamToken !== '' && $yandexFolderId !== ''))) {
-    $profile = $voiceMapYandex[$voiceParam] ?? $voiceMapYandex['anna'];
+    $profile = $voiceMapYandex[$normalizedVoice] ?? $voiceMapYandex['anna'];
     $params = [
         'text' => $cleanText,
         'lang' => 'ru-RU',

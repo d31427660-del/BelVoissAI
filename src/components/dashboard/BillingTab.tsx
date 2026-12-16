@@ -131,6 +131,18 @@ export const BillingTab: React.FC<BillingTabProps> = ({ user }) => {
 
     const company = esc(user.companyName || 'Заказчик');
     const unp = esc(user.unp || '');
+    const legalAddress = esc(user.legalAddress || '');
+    const bankIban = esc(user.bankIban || '');
+    const bankBic = esc(user.bankBic || '');
+    const bankName = esc(user.bankName || '');
+    const signatory = esc(user.signatoryName || '');
+    const customerBankDetails = [
+      bankIban ? `р/с ${bankIban}` : '',
+      bankName,
+      bankBic ? `БИК ${bankBic}` : '',
+    ]
+      .filter(Boolean)
+      .join(', ');
     const invNum = esc(inv.invoiceNumber);
     const dateStr = esc(inv.paidAt?.split(' ')[0] || inv.issuedAt || new Date().toLocaleDateString('ru-RU'));
 
@@ -156,7 +168,7 @@ export const BillingTab: React.FC<BillingTabProps> = ({ user }) => {
   <h1>АКТ сдачи-приёмки оказанных услуг № ${invNum}</h1>
   <div class="sub">г. Минск • Дата составления: ${dateStr} г.</div>
   <p><strong>Исполнитель:</strong> Индивидуальный предприниматель Беляков Кирилл Олегович, УНП 193991846, Республика Беларусь, 220045, г. Минск, ул. Наполеона Орды, д. 11, кв. 58.</p>
-  <p><strong>Заказчик:</strong> ${company}${unp ? `, УНП ${unp}` : ''}.</p>
+  <p><strong>Заказчик:</strong> ${company}${unp ? `, УНП ${unp}` : ''}${legalAddress ? `, ${legalAddress}` : ''}${customerBankDetails ? `, ${customerBankDetails}` : ''}.</p>
   <p><strong>Основание:</strong> Публичный договор (оферта) возмездного оказания услуг Voxi.by за период ${esc(inv.periodYm)}.</p>
   <table class="act">
     <thead>
@@ -185,7 +197,7 @@ export const BillingTab: React.FC<BillingTabProps> = ({ user }) => {
   <table class="signs">
     <tr>
       <td><strong>ИСПОЛНИТЕЛЬ:</strong><br>ИП Беляков Кирилл Олегович<br>УНП 193991846</td>
-      <td><strong>ЗАКАЗЧИК:</strong><br>${company}<br>${unp ? `УНП ${unp}` : ''}</td>
+      <td><strong>ЗАКАЗЧИК:</strong><br>${company}${unp ? `<br>УНП ${unp}` : ''}${legalAddress ? `<br>${legalAddress}` : ''}${customerBankDetails ? `<br>${customerBankDetails}` : ''}${signatory ? `<br>Подписант: ${signatory}` : ''}</td>
     </tr>
   </table>
 </body>
@@ -202,6 +214,17 @@ export const BillingTab: React.FC<BillingTabProps> = ({ user }) => {
 
     const company = esc(user.companyName || 'Заказчик');
     const unp = esc(user.unp || '');
+    const legalAddress = esc(user.legalAddress || '');
+    const bankIban = esc(user.bankIban || '');
+    const bankBic = esc(user.bankBic || '');
+    const bankName = esc(user.bankName || '');
+    const customerBankDetails = [
+      bankIban ? `Р/с <span class="mono">${bankIban}</span>` : '',
+      bankName,
+      bankBic ? `БИК <span class="mono">${bankBic}</span>` : '',
+    ]
+      .filter(Boolean)
+      .join(', ');
     const invNum = esc(inv.invoiceNumber);
     const dateStr = esc(inv.issuedAt || new Date().toLocaleDateString('ru-RU'));
     const dueAmount = inv.remainingDueByn > 0 ? inv.remainingDueByn : inv.totalAmountByn;
@@ -234,7 +257,8 @@ export const BillingTab: React.FC<BillingTabProps> = ({ user }) => {
     <div><strong>Банк:</strong> ЗАО «Альфа-Банк», г. Минск, <strong>БИК:</strong> <span class="mono">ALFABY2X</span></div>
   </div>
   <div class="box">
-    <div><strong>Плательщик (Заказчик):</strong> ${company}${unp ? `, УНП <span class="mono">${unp}</span>` : ''}</div>
+    <div><strong>Плательщик (Заказчик):</strong> ${company}${unp ? `, УНП <span class="mono">${unp}</span>` : ''}${legalAddress ? `, ${legalAddress}` : ''}</div>
+    ${customerBankDetails ? `<div><strong>Банковские реквизиты плательщика:</strong> ${customerBankDetails}</div>` : ''}
     <div><strong>Основание:</strong> Публичный договор (оферта) возмездного оказания услуг Voxi.by за период ${esc(inv.periodYm)}</div>
     <div><strong>Назначение платежа:</strong> Оплата услуг доступа к платформе Voxi.by по счёту ${invNum} за ${esc(inv.periodYm)}, без НДС.</div>
   </div>
@@ -748,7 +772,12 @@ export const BillingTab: React.FC<BillingTabProps> = ({ user }) => {
                 </p>
                 <p>
                   <strong>Заказчик:</strong> {user.companyName || 'Заказчик'}
-                  {user.unp ? `, УНП ${user.unp}` : ''}.
+                  {user.unp ? `, УНП ${user.unp}` : ''}
+                  {user.legalAddress ? `, ${user.legalAddress}` : ''}
+                  {user.bankIban ? `, р/с ${user.bankIban}` : ''}
+                  {user.bankName ? `, ${user.bankName}` : ''}
+                  {user.bankBic ? `, БИК ${user.bankBic}` : ''}.
+                  {user.signatoryName ? ` (${user.signatoryName})` : ''}
                 </p>
                 <p>
                   <strong>Основание:</strong> Публичный договор (оферта) возмездного оказания услуг Voxi.by за период{' '}
@@ -772,7 +801,12 @@ export const BillingTab: React.FC<BillingTabProps> = ({ user }) => {
                         Услуги доступа к голосовому ИИ-администратору телефонных вызовов Voxi.by ({selectedActInvoice.periodYm})
                       </td>
                       <td className="p-2.5 text-right font-mono">{selectedActInvoice.billableMinutes.toFixed(2)} мин</td>
-                      <td className="p-2.5 text-right font-mono">{FIXED_RATE_BYN.toFixed(2)}</td>
+                      <td className="p-2.5 text-right font-mono">
+                        {(selectedActInvoice.ratePerMinute && selectedActInvoice.ratePerMinute > 0
+                          ? selectedActInvoice.ratePerMinute
+                          : effectiveRateByn
+                        ).toFixed(2)}
+                      </td>
                       <td className="p-2.5 text-right font-mono font-bold">
                         {selectedActInvoice.totalAmountByn.toFixed(2)}
                       </td>
@@ -869,7 +903,20 @@ export const BillingTab: React.FC<BillingTabProps> = ({ user }) => {
                 <div>
                   <strong>Плательщик:</strong> {user.companyName || 'Заказчик'}
                   {user.unp ? `, УНП ${user.unp}` : ''}
+                  {user.legalAddress ? `, ${user.legalAddress}` : ''}
                 </div>
+                {(user.bankIban || user.bankName || user.bankBic) && (
+                  <div>
+                    <strong>Реквизиты плательщика:</strong>{' '}
+                    {[
+                      user.bankIban ? `р/с ${user.bankIban}` : '',
+                      user.bankName || '',
+                      user.bankBic ? `БИК ${user.bankBic}` : '',
+                    ]
+                      .filter(Boolean)
+                      .join(', ')}
+                  </div>
+                )}
                 <div>
                   <strong>Сумма к оплате:</strong>{' '}
                   <span className="font-mono font-bold text-base text-black">

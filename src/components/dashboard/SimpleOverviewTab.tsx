@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   PhoneCallingRoundedIcon as PhoneCall,
   WalletMoneyIcon as Wallet,
@@ -7,7 +7,7 @@ import {
   ShieldCheckIcon as ShieldCheck,
   AltArrowRightIcon as ChevronRight,
 } from '@solar-icons/react/bold-duotone';
-import { AgentConfig, CallLog, SipSettings, TelegramSettings, UserSession } from '../../types';
+import { AgentConfig, AgentQuickNotes, CallLog, SipSettings, TelegramSettings, UserSession } from '../../types';
 import { VOXI_CONTACTS, TelegramIcon } from '../../lib/contacts';
 import { StatCard } from '@/components/motion';
 
@@ -19,6 +19,7 @@ interface SimpleOverviewTabProps {
   telegramSettings: TelegramSettings;
   onNavigateTab: (tab: 'overview' | 'leads' | 'billing') => void;
   onToggleActive: () => void;
+  onSaveQuickNotes?: (notes: AgentQuickNotes) => Promise<void>;
 }
 
 function buildRealSeriesPoints(logs: CallLog[], maxBuckets: number): number[] {
@@ -51,8 +52,38 @@ export const SimpleOverviewTab: React.FC<SimpleOverviewTabProps> = ({
   telegramSettings,
   onNavigateTab,
   onToggleActive,
+  onSaveQuickNotes,
 }) => {
   const [expandedCallId, setExpandedCallId] = useState<string | null>(null);
+  const [dailyPromo, setDailyPromo] = useState<string>(agent.quickNotes?.dailyPromo || '');
+  const [temporaryHours, setTemporaryHours] = useState<string>(agent.quickNotes?.temporaryHours || '');
+  const [dutyTransferPhone, setDutyTransferPhone] = useState<string>(agent.quickNotes?.dutyTransferPhone || '');
+  const [isSavingNotes, setIsSavingNotes] = useState(false);
+  const [notesError, setNotesError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setDailyPromo(agent.quickNotes?.dailyPromo || '');
+    setTemporaryHours(agent.quickNotes?.temporaryHours || '');
+    setDutyTransferPhone(agent.quickNotes?.dutyTransferPhone || '');
+  }, [agent.quickNotes?.dailyPromo, agent.quickNotes?.temporaryHours, agent.quickNotes?.dutyTransferPhone]);
+
+  const handleQuickNotesSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onSaveQuickNotes || isSavingNotes) return;
+    setNotesError(null);
+    setIsSavingNotes(true);
+    try {
+      await onSaveQuickNotes({
+        dailyPromo: dailyPromo.trim(),
+        temporaryHours: temporaryHours.trim(),
+        dutyTransferPhone: dutyTransferPhone.trim(),
+      });
+    } catch (err: unknown) {
+      setNotesError(err instanceof Error ? err.message : 'Не удалось сохранить заметки для бота');
+    } finally {
+      setIsSavingNotes(false);
+    }
+  };
 
   const realCalls = useMemo(
     () =>
@@ -380,6 +411,96 @@ export const SimpleOverviewTab: React.FC<SimpleOverviewTabProps> = ({
           )}
         </div>
       </section>
+
+      {/* 4.5. Safe Owner Quick-Override Card (Акция дня / временный график / дежурный телефон) */}
+      {onSaveQuickNotes && (
+        <section className="p-5 sm:p-6 rounded-[22px] bg-white border border-black/[0.08] shadow-[0_1px_2px_rgba(0,0,0,0.03)] space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <h2 className="font-display text-[17px] font-bold text-black tracking-[-0.02em]">
+                Акция дня и временный график
+              </h2>
+              <p className="text-[12px] text-[#737373] mt-0.5">
+                Бот применит изменения на следующем звонке автоматически — без риска сломать основной сценарий
+              </p>
+            </div>
+            {(agent.quickNotes?.dailyPromo || agent.quickNotes?.temporaryHours || agent.quickNotes?.dutyTransferPhone) && (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#6BFF91]/20 border border-[#16A34A]/25 text-[#14532D] font-mono text-[10.5px] font-semibold self-start sm:self-auto shrink-0">
+                <span className="w-1.5 h-1.5 rounded-full bg-[#16A34A]" />
+                Активно в сценарии
+              </span>
+            )}
+          </div>
+
+          {notesError && (
+            <div role="alert" className="p-3 rounded-[14px] bg-[#FFF5F3] border border-[#FE432A]/35 text-[#7F1D1D] text-[12px]">
+              {notesError}
+            </div>
+          )}
+
+          <form onSubmit={handleQuickNotesSubmit} className="space-y-3">
+            <div>
+              <label htmlFor="voxi-quick-promo" className="block text-[12px] font-semibold text-[#262626] mb-1">
+                Акция / объявление дня
+              </label>
+              <input
+                id="voxi-quick-promo"
+                type="text"
+                maxLength={240}
+                value={dailyPromo}
+                onChange={(e) => setDailyPromo(e.target.value)}
+                placeholder="Например: Сегодня скидка 10% на первичную диагностику при записи по телефону"
+                className="w-full px-3.5 py-2.5 rounded-[14px] bg-[#F7F7F8] border border-black/[0.1] text-[13px] text-black placeholder-[#8E8E93] focus:outline-none focus:border-black"
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label htmlFor="voxi-quick-hours" className="block text-[12px] font-semibold text-[#262626] mb-1">
+                  Временный график работы
+                </label>
+                <input
+                  id="voxi-quick-hours"
+                  type="text"
+                  maxLength={160}
+                  value={temporaryHours}
+                  onChange={(e) => setTemporaryHours(e.target.value)}
+                  placeholder="Например: Завтра работаем 10:00–17:00, 1 мая — выходной"
+                  className="w-full px-3.5 py-2.5 rounded-[14px] bg-[#F7F7F8] border border-black/[0.1] text-[13px] text-black placeholder-[#8E8E93] focus:outline-none focus:border-black"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="voxi-quick-duty-phone" className="block text-[12px] font-semibold text-[#262626] mb-1">
+                  Телефон дежурного для перевода (необязательно)
+                </label>
+                <input
+                  id="voxi-quick-duty-phone"
+                  type="tel"
+                  maxLength={24}
+                  value={dutyTransferPhone}
+                  onChange={(e) => setDutyTransferPhone(e.target.value)}
+                  placeholder="+375 (29) 000-00-00 или добавочный 105"
+                  className="w-full px-3.5 py-2.5 rounded-[14px] bg-[#F7F7F8] border border-black/[0.1] text-[13px] font-mono text-black placeholder-[#8E8E93] focus:outline-none focus:border-black"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+              <span className="text-[11.5px] text-[#737373]">
+                Оставьте поле пустым, чтобы вернуть базовое значение из профиля бота.
+              </span>
+              <button
+                type="submit"
+                disabled={isSavingNotes}
+                className="min-h-[40px] px-5 rounded-full bg-black hover:bg-[#262626] text-white text-[12.5px] font-semibold transition-colors cursor-pointer disabled:opacity-50 shrink-0"
+              >
+                {isSavingNotes ? 'Сохранение…' : 'Сохранить для бота'}
+              </button>
+            </div>
+          </form>
+        </section>
+      )}
 
       {/* 5. Read-Only Bot Profile Card + Turnkey Engineer CTA */}
       <section className="p-5 sm:p-6 rounded-[22px] bg-white border border-black/[0.08] shadow-[0_1px_2px_rgba(0,0,0,0.03)] space-y-4">

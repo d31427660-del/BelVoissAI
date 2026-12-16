@@ -3,6 +3,7 @@ import { getSavedCookieConsent } from '../components/CookieConsentBanner';
 export type AnalyticsGoal =
   | 'lead_submitted'
   | 'voice_demo_opened'
+  | 'demo_phone_click'
   | 'roi_calculator_used'
   | 'auth_login_success';
 

@@ -156,6 +156,7 @@ VoxEngine.addEventListener(AppEvents.CallAlerting, async (e) => {
   const voiceRole = cfg.role || 'friendly';
   const maxDurationSec = Math.min(300, Math.max(30, Number(cfg.maxDurationSeconds) || 300));
   const forwardingNumber = cfg.forwardingPhoneNumber || '';
+  const lineCallerId = cfg.lineCallerId || '';
   const whisperMessage = cfg.whisperMessage || 'Секунду, соединяю вас с дежурным менеджером, оставайтесь на линии.';
   const endCallMessage =
     cfg.endCallMessage ||
@@ -265,9 +266,15 @@ VoxEngine.addEventListener(AppEvents.CallAlerting, async (e) => {
         }
 
         let transferResolved = false;
+        // Для внешних номеров (+375...) передаём собственный callerid SIP-линии клиента,
+        // чтобы белорусская ВАТС (А1/МТС/Белтелеком) не отклоняла перевод с 403 Forbidden (anti-spoofing).
+        const isExternalForward = /^\+?\d{7,}$/.test(String(forwardingNumber).replace(/[\s()-]+/g, ''));
+        const transferCallerId = isExternalForward
+          ? (lineCallerId || destination || callerNumber)
+          : (callerNumber || lineCallerId);
         const managerCall = VoxEngine.callSIP(forwardingNumber, {
           regId: sipRegIdNumeric,
-          callerid: callerNumber,
+          callerid: transferCallerId,
         });
 
         const returnToAiOnTransferFailure = (failReason) => {

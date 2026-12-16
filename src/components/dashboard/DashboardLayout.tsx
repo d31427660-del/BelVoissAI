@@ -2,35 +2,27 @@ import React, { useState, useEffect, useRef } from 'react';
 import {
   Widget5Icon as LayoutDashboard,
   ChecklistIcon,
-  SoundwaveCircleIcon as Radio,
   Logout2Icon as LogOut,
   HamburgerMenuIcon as Menu,
   CloseCircleIcon as X,
   WalletMoneyIcon as Wallet,
 } from '@solar-icons/react/bold-duotone';
-import { AgentConfig, CallLog, SipSettings, TelegramSettings, WebhookSettings, UserSession } from '../../types';
+import { AgentConfig, AgentQuickNotes, CallLog, SipSettings, TelegramSettings, WebhookSettings, UserSession } from '../../types';
 import { SimpleOverviewTab } from './SimpleOverviewTab';
 import { LeadsTab } from './LeadsTab';
 import { BillingTab } from './BillingTab';
-import { LiveBotTester } from './LiveBotTester';
-import { ispChangePassword, ispToggleMyBot } from '../../lib/ispDbClient';
+import { ispChangePassword, ispToggleMyBot, ispUpdateMyQuickNotes } from '../../lib/ispDbClient';
 import { VOXI_CONTACTS, TelegramIcon } from '../../lib/contacts';
 
 interface DashboardLayoutProps {
   user: UserSession;
-  onUserUpdated?: (user: UserSession) => void;
   agent: AgentConfig;
-  onSaveAgent: (agent: AgentConfig) => Promise<void> | void;
   sipSettings: SipSettings;
-  onSaveSip: (settings: SipSettings) => Promise<void> | void;
   telegramSettings: TelegramSettings;
-  onSaveTelegram: (settings: TelegramSettings) => Promise<void> | void;
   webhookSettings: WebhookSettings;
-  onSaveWebhook: (settings: WebhookSettings) => Promise<void> | void;
   callLogs: CallLog[];
-  onCallCompleted?: (log: CallLog) => void;
-  onOpenVoiceTest: () => void;
   onToggleAgentState?: (isActive: boolean) => void;
+  onQuickNotesUpdated?: (notes: AgentQuickNotes) => void;
   onExitToLanding?: () => void;
   onLogout?: () => void;
 }
@@ -42,14 +34,13 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
   telegramSettings,
   webhookSettings,
   callLogs,
-  onCallCompleted,
   onToggleAgentState,
+  onQuickNotesUpdated,
   onExitToLanding,
   onLogout,
 }) => {
   const [activeTab, setActiveTab] = useState<'overview' | 'leads' | 'billing'>('overview');
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
-  const [isLiveTesterOpen, setIsLiveTesterOpen] = useState(false);
   const [isPasswordModalOpen, setIsPasswordModalOpen] = useState(false);
   const [curPwd, setCurPwd] = useState('');
   const [newPwd, setNewPwd] = useState('');
@@ -58,11 +49,9 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
   const [saveToast, setSaveToast] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
 
-  const testerDialogRef = useRef<HTMLDialogElement>(null);
   const passwordDialogRef = useRef<HTMLDialogElement>(null);
   const mobileMenuOpenBtnRef = useRef<HTMLButtonElement>(null);
   const mobileMenuCloseBtnRef = useRef<HTMLButtonElement>(null);
-  const pressedOutsideTesterRef = useRef(false);
 
   const closeMobileDrawer = (restoreFocus = false) => {
     setIsMobileMenuOpen(false);
@@ -96,40 +85,6 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
     };
   }, [isMobileMenuOpen]);
 
-  useEffect(() => {
-    const dialog = testerDialogRef.current;
-    if (!dialog) return;
-    if (isLiveTesterOpen) {
-      if (!dialog.open) {
-        dialog.showModal();
-      }
-    } else if (dialog.open) {
-      dialog.close();
-    }
-  }, [isLiveTesterOpen]);
-
-  const handleTesterPointerDown = (e: React.PointerEvent<HTMLDialogElement>) => {
-    if ('closedBy' in HTMLDialogElement.prototype) return;
-    const dialog = testerDialogRef.current;
-    if (!dialog) return;
-    const r = dialog.getBoundingClientRect();
-    pressedOutsideTesterRef.current =
-      e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
-  };
-
-  const handleTesterPointerUp = (e: React.PointerEvent<HTMLDialogElement>) => {
-    if ('closedBy' in HTMLDialogElement.prototype) return;
-    const dialog = testerDialogRef.current;
-    if (!dialog || !pressedOutsideTesterRef.current) return;
-    const r = dialog.getBoundingClientRect();
-    const isOutside =
-      e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
-    pressedOutsideTesterRef.current = false;
-    if (isOutside) {
-      dialog.close();
-    }
-  };
-
   const handleToggleLineActive = async () => {
     try {
       const next = await ispToggleMyBot(!agent.isActive);
@@ -142,6 +97,14 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
       setSaveError(err instanceof Error ? err.message : 'Не удалось изменить статус линии');
       window.setTimeout(() => setSaveError(null), 5000);
     }
+  };
+
+  const handleSaveQuickNotes = async (notes: AgentQuickNotes) => {
+    const saved = await ispUpdateMyQuickNotes(notes);
+    onQuickNotesUpdated?.(saved);
+    setSaveError(null);
+    setSaveToast('Оперативные заметки сохранены — бот учтёт их на следующем звонке');
+    window.setTimeout(() => setSaveToast(null), 3200);
   };
 
   useEffect(() => {
@@ -357,7 +320,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
                 className={`h-full rounded-full transition-all ${
                   isSuspended ? 'bg-[#FE432A]' : 'bg-[#6BFF91]'
                 }`}
-                style={{ width: `${Math.min(100, (unpaidDebtByn / 100) * 100)}%` }}
+                style={{ width: `${Math.min(100, (unpaidDebtByn / creditLimitByn) * 100)}%` }}
               />
             </div>
           </button>
@@ -366,21 +329,6 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
           <nav aria-label="Разделы личного кабинета" className="space-y-1">
             {primaryNavItems.map(renderNavButton)}
           </nav>
-
-          {/* Test Bot Voice Button */}
-          <div className="pt-2 border-t border-black/[0.08]">
-            <button
-              type="button"
-              onClick={() => {
-                setIsMobileMenuOpen(false);
-                setIsLiveTesterOpen(true);
-              }}
-              className="w-full min-h-[42px] px-3.5 py-2 rounded-full bg-[#D8E738] hover:bg-[#CFDF2E] text-black text-[12.5px] font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer"
-            >
-              <Radio className="w-4 h-4 shrink-0" />
-              <span>Послушать своего бота</span>
-            </button>
-          </div>
         </div>
 
         {/* Bottom User & Support Footer */}
@@ -465,14 +413,10 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
             </span>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setIsLiveTesterOpen(true)}
-            className="min-h-[36px] px-3.5 rounded-full bg-black text-white text-[12px] font-semibold inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
-          >
-            <Radio className="w-3.5 h-3.5 text-[#6BFF91]" />
-            <span>Тест</span>
-          </button>
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#F5F5F5] border border-black/[0.08] font-mono text-[11px] font-semibold text-black shrink-0">
+            <span className={`w-1.5 h-1.5 rounded-full ${isBotOnline ? 'bg-[#16A34A]' : 'bg-[#FE432A]'}`} />
+            {isBotOnline ? 'Активен' : 'Пауза'}
+          </span>
         </header>
 
         {/* Save / Error Toast */}
@@ -497,19 +441,20 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
               telegramSettings={telegramSettings}
               onNavigateTab={(tab) => setActiveTab(tab)}
               onToggleActive={handleToggleLineActive}
+              onSaveQuickNotes={handleSaveQuickNotes}
             />
           )}
 
           {activeTab === 'leads' && (
             <LeadsTab
               callLogs={callLogs}
+              totalCallsCount={user.callStats?.totalCalls}
               agent={agent}
               onSaveAgent={async () => {}}
               telegramSettings={telegramSettings}
               onSaveTelegram={async () => {}}
               webhookSettings={webhookSettings}
               onSaveWebhook={async () => {}}
-              onOpenVoiceTest={() => setIsLiveTesterOpen(true)}
               allowIntegrationSettings={false}
             />
           )}
@@ -520,24 +465,6 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
         </div>
       </div>
 
-      {/* Modal Voice Tester */}
-      <dialog
-        ref={testerDialogRef}
-        {...({ closedby: 'any' } as React.DialogHTMLAttributes<HTMLDialogElement>)}
-        aria-labelledby="live-tester-dialog-title"
-        onClose={() => setIsLiveTesterOpen(false)}
-        onPointerDown={handleTesterPointerDown}
-        onPointerUp={handleTesterPointerUp}
-        className="w-[calc(100%-1.5rem)] max-w-[440px] rounded-[26px] bg-transparent border-0 shadow-none p-0 text-white backdrop:bg-black/75 backdrop:backdrop-blur-md m-auto overflow-visible"
-      >
-        {isLiveTesterOpen && (
-          <LiveBotTester
-            agent={agent}
-            onCallCompleted={onCallCompleted}
-            onClose={() => setIsLiveTesterOpen(false)}
-          />
-        )}
-      </dialog>
       {/* Change Password Modal */}
       <dialog
         ref={passwordDialogRef}

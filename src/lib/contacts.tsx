@@ -1,9 +1,38 @@
 import React from 'react';
 
+function formatBelarusPhoneDisplay(raw: string): string {
+  const digits = raw.replace(/\D+/g, '');
+  if (digits.length === 12 && digits.startsWith('375')) {
+    return `+375 (${digits.slice(3, 5)}) ${digits.slice(5, 8)}-${digits.slice(8, 10)}-${digits.slice(10, 12)}`;
+  }
+  return raw;
+}
+
+function resolveDemoPhone(): { phone: string; display: string; tel: string } {
+  const envVal = (import.meta.env.VITE_DEMO_PHONE || '').trim();
+  const metaVal =
+    typeof document !== 'undefined'
+      ? (document.querySelector('meta[name="voxi-demo-phone"]')?.getAttribute('content') || '').trim()
+      : '';
+  const raw = envVal || metaVal || '+375291387150';
+  const digits = raw.replace(/\D+/g, '');
+  const e164 = digits.length >= 9 ? `+${digits}` : '+375291387150';
+  return {
+    phone: e164,
+    display: formatBelarusPhoneDisplay(e164),
+    tel: `tel:${e164}`,
+  };
+}
+
+const DEMO_LINE = resolveDemoPhone();
+
 export const VOXI_CONTACTS = {
   phone: '+375291387150',
   phoneDisplay: '+375 (29) 138-71-50',
   phoneTel: 'tel:+375291387150',
+  demoPhone: DEMO_LINE.phone,
+  demoPhoneDisplay: DEMO_LINE.display,
+  demoPhoneTel: DEMO_LINE.tel,
   telegramHandle: '@voxi_manager',
   telegramUrl: 'https://t.me/voxi_manager',
   whatsappUrl: 'https://wa.me/message/LYI7WC4SL5PQD1',

@@ -62,8 +62,6 @@ $isAnonDemo = (!$isAdmin && !$authUser);
 $voice = strtolower((string)($ctx['voice'] ?? 'anna'));
 $voiceNameMap = [
     'maxim' => 'Максим',
-    'dmitry' => 'Дмитрий',
-    'polina' => 'Полина',
     'anna' => 'Анна',
 ];
 $assistantName = $voiceNameMap[$voice] ?? 'Анна';

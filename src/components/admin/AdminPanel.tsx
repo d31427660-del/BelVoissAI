@@ -129,6 +129,11 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onExitToLanding }) => {
   const [editBillingStatus, setEditBillingStatus] = useState<'active' | 'grace' | 'suspended'>('active');
   const [editRatePerMinute, setEditRatePerMinute] = useState<string>('0.65');
   const [editCreditLimitByn, setEditCreditLimitByn] = useState<string>('100');
+  const [editLegalAddress, setEditLegalAddress] = useState<string>('');
+  const [editBankIban, setEditBankIban] = useState<string>('');
+  const [editBankBic, setEditBankBic] = useState<string>('');
+  const [editBankName, setEditBankName] = useState<string>('');
+  const [editSignatoryName, setEditSignatoryName] = useState<string>('');
   const [bonusMinutesInput, setBonusMinutesInput] = useState<string>('15');
   const [profileError, setProfileError] = useState<string | null>(null);
   const [isSavingProfile, setIsSavingProfile] = useState<boolean>(false);
@@ -174,6 +179,11 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onExitToLanding }) => {
     invoiceNumber: string;
     clientName: string;
     unp: string;
+    legalAddress?: string;
+    bankIban?: string;
+    bankBic?: string;
+    bankName?: string;
+    signatoryName?: string;
     dateStr: string;
     periodLabel: string;
     minutes: number;
@@ -583,6 +593,11 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onExitToLanding }) => {
     setEditBillingStatus(client.billingStatus || 'active');
     setEditRatePerMinute(String(client.ratePerMinute ?? 0.65));
     setEditCreditLimitByn(String(client.creditLimitByn ?? 100));
+    setEditLegalAddress(client.legalAddress || '');
+    setEditBankIban(client.bankIban || '');
+    setEditBankBic(client.bankBic || '');
+    setEditBankName(client.bankName || '');
+    setEditSignatoryName(client.signatoryName || '');
     setBonusMinutesInput('15');
     setProfileError(null);
     setResetCredsResult(null);
@@ -598,6 +613,11 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onExitToLanding }) => {
         clientId: editingClient.id,
         companyName: editCompanyName.trim(),
         unp: editUnp.replace(/\D+/g, ''),
+        legalAddress: editLegalAddress.trim(),
+        bankIban: editBankIban.trim().toUpperCase(),
+        bankBic: editBankBic.trim().toUpperCase(),
+        bankName: editBankName.trim(),
+        signatoryName: editSignatoryName.trim(),
         ownerPhone: editOwnerPhone.trim(),
         email: editEmail.trim(),
         city: editCity.trim() || 'Минск',
@@ -727,9 +747,21 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onExitToLanding }) => {
 
     const safeClientName = esc(act.clientName);
     const safeUnp = esc(act.unp);
+    const safeLegalAddress = esc(act.legalAddress || '');
+    const safeBankIban = esc(act.bankIban || '');
+    const safeBankBic = esc(act.bankBic || '');
+    const safeBankName = esc(act.bankName || '');
+    const safeSignatory = esc(act.signatoryName || '');
     const safeInvoice = esc(act.invoiceNumber);
     const safeDate = esc(act.dateStr);
     const safePeriod = esc(act.periodLabel);
+    const customerBankDetails = [
+      safeBankIban ? `р/с ${safeBankIban}` : '',
+      safeBankName,
+      safeBankBic ? `БИК ${safeBankBic}` : '',
+    ]
+      .filter(Boolean)
+      .join(', ');
 
     const rate = act.ratePerMinute ?? 0.65;
     const subFee = act.subscriptionFeeByn ?? 0;
@@ -786,7 +818,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onExitToLanding }) => {
 
   <div class="meta">
     <p><strong>Исполнитель:</strong> Индивидуальный предприниматель Беляков Кирилл Олегович, УНП 193991846, 220045, Республика Беларусь, г. Минск, ул. Наполеона Орды, д. 11, кв. 58.</p>
-    <p><strong>Заказчик:</strong> ${safeClientName}${safeUnp ? `, УНП ${safeUnp}` : ''}.</p>
+    <p><strong>Заказчик:</strong> ${safeClientName}${safeUnp ? `, УНП ${safeUnp}` : ''}${safeLegalAddress ? `, ${safeLegalAddress}` : ''}${customerBankDetails ? `, ${customerBankDetails}` : ''}.</p>
     <p><strong>Основание:</strong> Публичный договор (оферта) возмездного оказания услуг Voxi.by (${safePeriod}), счёт № ${safeInvoice}.</p>
   </div>
 
@@ -819,7 +851,7 @@ ${rowsHtml}
       <td>
         <strong>ЗАКАЗЧИК:</strong><br>
         ${safeClientName}<br>
-        ${safeUnp ? `УНП ${safeUnp}` : 'УНП: _______________'}
+        ${safeUnp ? `УНП ${safeUnp}` : 'УНП: _______________'}${safeLegalAddress ? `<br>${safeLegalAddress}` : ''}${customerBankDetails ? `<br>${customerBankDetails}` : ''}${safeSignatory ? `<br>Подписант: ${safeSignatory}` : ''}
       </td>
     </tr>
   </table>
@@ -840,6 +872,11 @@ ${rowsHtml}
       invoiceNumber: tx.invoiceNumber,
       clientName: tx.clientName,
       unp: tx.unp || matchedClient?.unp || '',
+      legalAddress: matchedClient?.legalAddress || '',
+      bankIban: matchedClient?.bankIban || '',
+      bankBic: matchedClient?.bankBic || '',
+      bankName: matchedClient?.bankName || '',
+      signatoryName: matchedClient?.signatoryName || '',
       dateStr: tx.createdAt.split(' ')[0] || new Date().toLocaleDateString('ru-RU'),
       periodLabel: `по счёту ${tx.invoiceNumber}`,
       minutes: mins,
@@ -855,6 +892,11 @@ ${rowsHtml}
       invoiceNumber: inv.invoiceNumber,
       clientName: inv.companyName,
       unp: matchedClient?.unp || '',
+      legalAddress: matchedClient?.legalAddress || '',
+      bankIban: matchedClient?.bankIban || '',
+      bankBic: matchedClient?.bankBic || '',
+      bankName: matchedClient?.bankName || '',
+      signatoryName: matchedClient?.signatoryName || '',
       dateStr: inv.paidAt?.split(' ')[0] || inv.issuedAt || new Date().toLocaleDateString('ru-RU'),
       periodLabel: `за период ${inv.periodYm}`,
       minutes: inv.billableMinutes,
@@ -2607,6 +2649,68 @@ ${rowsHtml}
                 </p>
               </div>
 
+              <div className="pt-2 border-t border-[#ECEEF5] space-y-2.5">
+                <div className="font-semibold text-[#14141A] text-[11.5px]">
+                  Реквизиты юрлица для Актов № 13 и счетов на оплату
+                </div>
+                <div>
+                  <label className="block text-[#404040] mb-1 font-medium">Юридический адрес</label>
+                  <input
+                    type="text"
+                    value={editLegalAddress}
+                    onChange={(e) => setEditLegalAddress(e.target.value)}
+                    placeholder="220000, г. Минск, ул. Притыцкого, д. 10, оф. 5"
+                    className="w-full bg-[#F5F5F5] border border-black/[0.12] rounded-xl px-3.5 py-2 text-sm text-black focus:outline-none focus:border-black"
+                  />
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[#404040] mb-1 font-medium">Расчётный счёт (IBAN)</label>
+                    <input
+                      type="text"
+                      maxLength={34}
+                      value={editBankIban}
+                      onChange={(e) => setEditBankIban(e.target.value.toUpperCase())}
+                      placeholder="BY00ALFA3012..."
+                      className="w-full bg-[#F5F5F5] border border-black/[0.12] rounded-xl px-3.5 py-2 text-sm font-mono text-black focus:outline-none focus:border-black"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[#404040] mb-1 font-medium">БИК банка (BIC)</label>
+                    <input
+                      type="text"
+                      maxLength={16}
+                      value={editBankBic}
+                      onChange={(e) => setEditBankBic(e.target.value.toUpperCase())}
+                      placeholder="ALFABY2X"
+                      className="w-full bg-[#F5F5F5] border border-black/[0.12] rounded-xl px-3.5 py-2 text-sm font-mono text-black focus:outline-none focus:border-black"
+                    />
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[#404040] mb-1 font-medium">Наименование банка</label>
+                    <input
+                      type="text"
+                      value={editBankName}
+                      onChange={(e) => setEditBankName(e.target.value)}
+                      placeholder="ЗАО «Альфа-Банк», г. Минск"
+                      className="w-full bg-[#F5F5F5] border border-black/[0.12] rounded-xl px-3.5 py-2 text-sm text-black focus:outline-none focus:border-black"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[#404040] mb-1 font-medium">Подписант (должность, ФИО)</label>
+                    <input
+                      type="text"
+                      value={editSignatoryName}
+                      onChange={(e) => setEditSignatoryName(e.target.value)}
+                      placeholder="Директор Иванов И. И."
+                      className="w-full bg-[#F5F5F5] border border-black/[0.12] rounded-xl px-3.5 py-2 text-sm text-black focus:outline-none focus:border-black"
+                    />
+                  </div>
+                </div>
+              </div>
+
               <div className="flex items-center gap-2 pt-1">
                 <button
                   type="submit"
@@ -2900,7 +3004,12 @@ ${rowsHtml}
                 </p>
                 <p>
                   <strong>Заказчик:</strong> {actPreviewData.clientName}
-                  {actPreviewData.unp ? `, УНП ${actPreviewData.unp}` : ''}.
+                  {actPreviewData.unp ? `, УНП ${actPreviewData.unp}` : ''}
+                  {actPreviewData.legalAddress ? `, ${actPreviewData.legalAddress}` : ''}
+                  {actPreviewData.bankIban ? `, р/с ${actPreviewData.bankIban}` : ''}
+                  {actPreviewData.bankName ? `, ${actPreviewData.bankName}` : ''}
+                  {actPreviewData.bankBic ? `, БИК ${actPreviewData.bankBic}` : ''}.
+                  {actPreviewData.signatoryName ? ` (${actPreviewData.signatoryName})` : ''}
                 </p>
                 <p>
                   <strong>Основание:</strong> Публичный договор (оферта) возмездного оказания услуг Voxi.by ({actPreviewData.periodLabel}).

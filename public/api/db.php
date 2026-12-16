@@ -51,6 +51,48 @@ function voxi_sanitize_bundle_for_client(array $bundle): array
     return $bundle;
 }
 
+function voxi_format_call_log_row(array $r): array
+{
+    $durSec = (int)($r['duration_seconds'] ?? 0);
+    $mins = intdiv($durSec, 60);
+    $secs = str_pad((string)($durSec % 60), 2, '0', STR_PAD_LEFT);
+    $captured = json_decode((string)($r['captured_data'] ?? '{}'), true);
+    $transcript = json_decode((string)($r['transcript'] ?? '[]'), true);
+    $tsFormatted = !empty($r['call_timestamp'])
+        ? date('Y-m-d H:i', strtotime((string)$r['call_timestamp']))
+        : date('Y-m-d H:i');
+
+    $logIdStr = (string)$r['id'];
+    $isTestLog = !empty($captured['isTest']) || str_starts_with($logIdStr, 'call-live-') || str_starts_with($logIdStr, 'test-');
+    $rawHandled = (string)($captured['handledStatus'] ?? 'new');
+    $handledStatus = in_array($rawHandled, ['new', 'in_progress', 'done'], true) ? $rawHandled : 'new';
+
+    return [
+        'id' => $logIdStr,
+        'isTest' => $isTestLog,
+        'handledStatus' => $handledStatus,
+        'niche' => $r['niche'] ?: 'driving_school',
+        'callerNumber' => (string)$r['caller_number'],
+        'callerName' => (string)($r['caller_name'] ?: 'Клиент'),
+        'timestamp' => $tsFormatted,
+        'durationSeconds' => $durSec,
+        'audioDuration' => "{$mins}:{$secs}",
+        'costByn' => round((float)($r['cost_byn'] ?? 0), 2),
+        'status' => (string)($r['status'] ?: 'consultation'),
+        'dealValueByn' => round((float)($r['deal_value_byn'] ?? 0), 2),
+        'summary' => (string)($r['summary'] ?? ''),
+        'sentiment' => (string)($captured['sentiment'] ?? 'neutral'),
+        'tags' => isset($captured['tags']) && is_array($captured['tags']) ? $captured['tags'] : [],
+        'followUpSent' => !empty($captured['followUpSent']),
+        'followUpChannel' => (string)($captured['followUpChannel'] ?? 'none'),
+        'followUpText' => (string)($captured['followUpText'] ?? ''),
+        'transferDetails' => isset($captured['transferDetails']) && is_array($captured['transferDetails']) ? $captured['transferDetails'] : null,
+        'amdDetails' => isset($captured['amdDetails']) && is_array($captured['amdDetails']) ? $captured['amdDetails'] : null,
+        'capturedData' => is_array($captured) ? $captured : [],
+        'transcript' => is_array($transcript) ? $transcript : [],
+    ];
+}
+
 function voxi_load_workspace_bundle(PDO $pdo, array $userRow, bool $includeSecrets = false): array
 {
     $userId = (string)$userRow['id'];
@@ -124,44 +166,7 @@ function voxi_load_workspace_bundle(PDO $pdo, array $userRow, bool $includeSecre
     $rows = $stmtLogs->fetchAll();
     $callLogs = [];
     foreach ($rows as $r) {
-        $durSec = (int)($r['duration_seconds'] ?? 0);
-        $mins = intdiv($durSec, 60);
-        $secs = str_pad((string)($durSec % 60), 2, '0', STR_PAD_LEFT);
-        $captured = json_decode((string)($r['captured_data'] ?? '{}'), true);
-        $transcript = json_decode((string)($r['transcript'] ?? '[]'), true);
-        $tsFormatted = !empty($r['call_timestamp'])
-            ? date('Y-m-d H:i', strtotime((string)$r['call_timestamp']))
-            : date('Y-m-d H:i');
-
-        $logIdStr = (string)$r['id'];
-        $isTestLog = !empty($captured['isTest']) || str_starts_with($logIdStr, 'call-live-') || str_starts_with($logIdStr, 'test-');
-        $rawHandled = (string)($captured['handledStatus'] ?? 'new');
-        $handledStatus = in_array($rawHandled, ['new', 'in_progress', 'done'], true) ? $rawHandled : 'new';
-
-        $callLogs[] = [
-            'id' => $logIdStr,
-            'isTest' => $isTestLog,
-            'handledStatus' => $handledStatus,
-            'niche' => $r['niche'] ?: 'driving_school',
-            'callerNumber' => (string)$r['caller_number'],
-            'callerName' => (string)($r['caller_name'] ?: 'Клиент'),
-            'timestamp' => $tsFormatted,
-            'durationSeconds' => $durSec,
-            'audioDuration' => "{$mins}:{$secs}",
-            'costByn' => round((float)($r['cost_byn'] ?? 0), 2),
-            'status' => (string)($r['status'] ?: 'consultation'),
-            'dealValueByn' => round((float)($r['deal_value_byn'] ?? 0), 2),
-            'summary' => (string)($r['summary'] ?? ''),
-            'sentiment' => (string)($captured['sentiment'] ?? 'neutral'),
-            'tags' => isset($captured['tags']) && is_array($captured['tags']) ? $captured['tags'] : [],
-            'followUpSent' => !empty($captured['followUpSent']),
-            'followUpChannel' => (string)($captured['followUpChannel'] ?? 'none'),
-            'followUpText' => (string)($captured['followUpText'] ?? ''),
-            'transferDetails' => isset($captured['transferDetails']) && is_array($captured['transferDetails']) ? $captured['transferDetails'] : null,
-            'amdDetails' => isset($captured['amdDetails']) && is_array($captured['amdDetails']) ? $captured['amdDetails'] : null,
-            'capturedData' => is_array($captured) ? $captured : [],
-            'transcript' => is_array($transcript) ? $transcript : [],
-        ];
+        $callLogs[] = voxi_format_call_log_row($r);
     }
 
     // Реальные агрегаты KPI из MySQL (без потолка LIMIT 50 и без браузерных тест-звонков)
@@ -403,6 +408,11 @@ if ($action === 'admin_data') {
             'name' => (string)$u['email'],
             'companyName' => (string)($u['company_name'] ?: 'Компания РБ'),
             'unp' => trim((string)($u['unp'] ?? '')),
+            'legalAddress' => trim((string)($u['legal_address'] ?? '')),
+            'bankIban' => trim((string)($u['bank_iban'] ?? '')),
+            'bankBic' => trim((string)($u['bank_bic'] ?? '')),
+            'bankName' => trim((string)($u['bank_name'] ?? '')),
+            'signatoryName' => trim((string)($u['signatory_name'] ?? '')),
             'ownerPhone' => trim((string)($u['owner_phone'] ?? '')),
             'businessSphere' => trim((string)($u['business_sphere'] ?? '')),
             'phone' => (string)($u['owner_phone'] ?: ($u['agent_phone'] ?: ($u['sip_caller_id'] ?: '+375 (29) 000-00-00'))),
@@ -1681,6 +1691,13 @@ if ($action === 'admin_update_client_profile') {
 
     $companyName = mb_substr(trim((string)($body['companyName'] ?? $targetUser['company_name'])), 0, 200);
     $unpDigits = preg_replace('/\D+/', '', (string)($body['unp'] ?? ($targetUser['unp'] ?? ''))) ?? '';
+    $legalAddress = mb_substr(trim((string)($body['legalAddress'] ?? ($targetUser['legal_address'] ?? ''))), 0, 250);
+    $bankIban = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', (string)($body['bankIban'] ?? ($targetUser['bank_iban'] ?? ''))) ?? '');
+    $bankIban = substr($bankIban, 0, 34);
+    $bankBic = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', (string)($body['bankBic'] ?? ($targetUser['bank_bic'] ?? ''))) ?? '');
+    $bankBic = substr($bankBic, 0, 16);
+    $bankName = mb_substr(trim((string)($body['bankName'] ?? ($targetUser['bank_name'] ?? ''))), 0, 190);
+    $signatoryName = mb_substr(trim((string)($body['signatoryName'] ?? ($targetUser['signatory_name'] ?? ''))), 0, 190);
     $ownerPhoneRaw = trim((string)($body['ownerPhone'] ?? ($targetUser['owner_phone'] ?? '')));
     $ownerPhoneDigits = preg_replace('/\D+/', '', $ownerPhoneRaw) ?? '';
     $email = mb_strtolower(trim((string)($body['email'] ?? $targetUser['email'])));
@@ -1739,11 +1756,16 @@ if ($action === 'admin_update_client_profile') {
     try {
         $pdo->prepare(
             'UPDATE users
-             SET company_name = ?, unp = ?, owner_phone = ?, email = ?, business_sphere = ?, billing_status = ?, rate_per_minute = ?, credit_limit_byn = ?, updated_at = NOW()
+             SET company_name = ?, unp = ?, legal_address = ?, bank_iban = ?, bank_bic = ?, bank_name = ?, signatory_name = ?, owner_phone = ?, email = ?, business_sphere = ?, billing_status = ?, rate_per_minute = ?, credit_limit_byn = ?, updated_at = NOW()
              WHERE id = ?'
         )->execute([
             $companyName,
             $unpDigits,
+            $legalAddress !== '' ? $legalAddress : null,
+            $bankIban !== '' ? $bankIban : null,
+            $bankBic !== '' ? $bankBic : null,
+            $bankName !== '' ? $bankName : null,
+            $signatoryName !== '' ? $signatoryName : null,
             $ownerPhoneE164,
             $email,
             $businessSphere,
@@ -1933,6 +1955,68 @@ if ($action === 'change_password') {
     voxi_json(['ok' => true, 'message' => 'Пароль успешно обновлён']);
 }
 
+// --- POST ?action=get_call_logs (Пагинация и фильтрация журнала звонков клиента сверх первых 50) ---
+if ($action === 'get_call_logs') {
+    $page = max(1, (int)($body['page'] ?? 1));
+    $limit = min(100, max(10, (int)($body['limit'] ?? 50)));
+    $offset = ($page - 1) * $limit;
+    $status = trim((string)($body['status'] ?? ''));
+    $dateFrom = trim((string)($body['dateFrom'] ?? ''));
+    $dateTo = trim((string)($body['dateTo'] ?? ''));
+    $search = mb_substr(trim((string)($body['search'] ?? '')), 0, 120);
+    $includeTests = !empty($body['includeTests']);
+
+    $where = ['user_id = ?'];
+    $params = [$userId];
+
+    if (!$includeTests) {
+        $where[] = "id NOT LIKE 'call-live-%'";
+        $where[] = "id NOT LIKE 'test-%'";
+    }
+    if (in_array($status, ['lead_captured', 'consultation', 'forwarded', 'spam', 'voicemail_detected'], true)) {
+        $where[] = 'status = ?';
+        $params[] = $status;
+    }
+    if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $dateFrom)) {
+        $where[] = 'call_timestamp >= ?';
+        $params[] = $dateFrom . ' 00:00:00';
+    }
+    if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $dateTo)) {
+        $where[] = 'call_timestamp <= ?';
+        $params[] = $dateTo . ' 23:59:59';
+    }
+    if ($search !== '') {
+        $like = '%' . $search . '%';
+        $where[] = '(caller_number LIKE ? OR caller_name LIKE ? OR summary LIKE ?)';
+        $params[] = $like;
+        $params[] = $like;
+        $params[] = $like;
+    }
+
+    $whereSql = implode(' AND ', $where);
+    $stmtCount = $pdo->prepare("SELECT COUNT(*) FROM call_logs WHERE {$whereSql}");
+    $stmtCount->execute($params);
+    $total = (int)$stmtCount->fetchColumn();
+
+    $stmtPage = $pdo->prepare(
+        "SELECT * FROM call_logs WHERE {$whereSql} ORDER BY call_timestamp DESC, created_at DESC LIMIT {$limit} OFFSET {$offset}"
+    );
+    $stmtPage->execute($params);
+    $items = [];
+    foreach ($stmtPage->fetchAll() as $row) {
+        $items[] = voxi_format_call_log_row($row);
+    }
+
+    voxi_json([
+        'ok' => true,
+        'callLogs' => $items,
+        'total' => $total,
+        'page' => $page,
+        'limit' => $limit,
+        'hasMore' => ($offset + count($items)) < $total,
+    ]);
+}
+
 // --- POST ?action=update_call_lead_status (Отметка обработки заявки клиентом: Новый / В работе / Обработан) ---
 if ($action === 'update_call_lead_status') {
     $callId = trim((string)($body['callId'] ?? ''));
@@ -1954,6 +2038,59 @@ if ($action === 'update_call_lead_status') {
     $pdo->prepare('UPDATE call_logs SET captured_data = ? WHERE id = ? AND user_id = ?')
         ->execute([json_encode($captured, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), $callId, $userId]);
     voxi_json(['ok' => true, 'callId' => $callId, 'handledStatus' => $handledStatus]);
+}
+
+// --- POST ?action=update_my_quick_notes (Безопасные оперативные заметки руководителя без правки systemPrompt) ---
+if ($action === 'update_my_quick_notes') {
+    voxi_enforce_rate_limit('quick_notes', 20, 60);
+
+    $cleanText = static function ($raw, int $maxLen): string {
+        $s = str_replace(["\r", "\n", "\t"], ' ', trim((string)$raw));
+        $s = preg_replace('/\s{2,}/u', ' ', $s) ?? $s;
+        return mb_substr(trim($s), 0, $maxLen);
+    };
+
+    $dailyPromo = $cleanText($body['dailyPromo'] ?? '', 240);
+    $temporaryHours = $cleanText($body['temporaryHours'] ?? '', 160);
+    $dutyRaw = trim((string)($body['dutyTransferPhone'] ?? ''));
+    $dutyDigits = preg_replace('/\D+/', '', $dutyRaw) ?? '';
+    $dutyNormalized = '';
+    if ($dutyRaw !== '') {
+        if (strlen($dutyDigits) === 12 && str_starts_with($dutyDigits, '375')) {
+            $dutyNormalized = '+' . $dutyDigits;
+        } elseif (preg_match('/^\d{2,6}$/', $dutyDigits)) {
+            $dutyNormalized = $dutyDigits;
+        } else {
+            voxi_json([
+                'ok' => false,
+                'error' => 'Укажите белорусский номер (+375...) или внутренний добавочный (2–6 цифр), либо оставьте поле пустым.',
+            ], 400);
+        }
+    }
+
+    $stmtA = $pdo->prepare('SELECT id, config_json FROM assistants WHERE user_id = ? LIMIT 1');
+    $stmtA->execute([$userId]);
+    $aRow = $stmtA->fetch();
+    if (!is_array($aRow)) {
+        voxi_json(['ok' => false, 'error' => 'Профиль ассистента ещё настраивается инженером.'], 404);
+    }
+
+    $extra = !empty($aRow['config_json']) ? json_decode((string)$aRow['config_json'], true) : [];
+    if (!is_array($extra)) {
+        $extra = [];
+    }
+    $quickNotes = [
+        'dailyPromo' => $dailyPromo,
+        'temporaryHours' => $temporaryHours,
+        'dutyTransferPhone' => $dutyNormalized,
+        'updatedAt' => date('c'),
+    ];
+    $extra['quickNotes'] = $quickNotes;
+
+    $pdo->prepare('UPDATE assistants SET config_json = ?, updated_at = NOW() WHERE user_id = ?')
+        ->execute([json_encode($extra, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), $userId]);
+
+    voxi_json(['ok' => true, 'quickNotes' => $quickNotes]);
 }
 
 // --- POST ?action=toggle_my_bot (Единственный переключатель, доступный самому клиенту: пауза / запуск линии) ---
@@ -2023,348 +2160,6 @@ if ($action === 'toggle_my_bot') {
         ]);
     }
     voxi_json(['ok' => true, 'isActive' => (bool)$nextActive]);
-}
-
-// --- POST ?action=save_agent (Доступно только мастер-администратору — защита от поломки промпта клиентом) ---
-if ($action === 'save_agent') {
-    if (!voxi_verify_admin_request($VOXI_CONFIG, $body)) {
-        voxi_json(['ok' => false, 'error' => 'Настройка промпта и сценария выполняется персональным инженером Voxi.by'], 403);
-    }
-    $agent = isset($body['agent']) && is_array($body['agent']) ? $body['agent'] : [];
-    if (empty($agent)) {
-        voxi_json(['ok' => false, 'error' => 'Не переданы настройки ассистента'], 400);
-    }
-
-    // Строгая изоляция между клиентами (Tenant Isolation):
-    // никогда не доверяем клиентскому agent['id'], привязываем запись строго к user_id текущей сессии
-    $stmtExisting = $pdo->prepare('SELECT id FROM assistants WHERE user_id = ? LIMIT 1');
-    $stmtExisting->execute([$userId]);
-    $existingRow = $stmtExisting->fetch();
-    $agentId = (is_array($existingRow) && !empty($existingRow['id']))
-        ? (string)$existingRow['id']
-        : voxi_uuid();
-
-    $name = mb_substr(trim((string)($agent['name'] ?? 'Голосовой ассистент')), 0, 200);
-    $niche = mb_substr(trim((string)($agent['niche'] ?? 'driving_school')), 0, 64);
-    $voice = mb_substr(trim((string)($agent['voice'] ?? 'anna')), 0, 32);
-    $speechRate = max(0.7, min(1.3, (float)($agent['speechRate'] ?? 1.0)));
-    $formality = in_array(($agent['formality'] ?? ''), ['formal', 'friendly'], true)
-        ? (string)$agent['formality']
-        : 'friendly';
-    $companyName = mb_substr(trim((string)($agent['companyName'] ?? $authUser['company_name'])), 0, 200);
-    $city = mb_substr(trim((string)($agent['city'] ?? 'Минск')), 0, 120);
-    $address = mb_substr(trim((string)($agent['address'] ?? '')), 0, 250);
-    $phone = mb_substr(trim((string)($agent['phone'] ?? '')), 0, 64);
-    $workingHours = mb_substr(trim((string)($agent['workingHours'] ?? '')), 0, 250);
-    $pricing = (string)($agent['pricingAndServices'] ?? '');
-    $kb = (string)($agent['knowledgeBase'] ?? '');
-    $firstMsg = (string)($agent['firstMessage'] ?? '');
-    $sysPrompt = (string)($agent['systemPrompt'] ?? '');
-    $sipRegId = !empty($agent['sipRegistrationId']) ? mb_substr((string)$agent['sipRegistrationId'], 0, 128) : null;
-    $isSuspended = ((string)($authUser['billing_status'] ?? 'active')) === 'suspended';
-    $isActive = $isSuspended ? 0 : (!isset($agent['isActive']) || (bool)$agent['isActive'] ? 1 : 0);
-    if ($isSuspended) {
-        $agent['isActive'] = false;
-    }
-    $agent['id'] = $agentId;
-    $configJson = json_encode($agent, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-
-    if (is_array($existingRow)) {
-        $stmt = $pdo->prepare(
-            'UPDATE assistants SET
-               name = ?,
-               niche = ?,
-               voice = ?,
-               speech_rate = ?,
-               formality = ?,
-               company_name = ?,
-               city = ?,
-               address = ?,
-               phone = ?,
-               working_hours = ?,
-               pricing_and_services = ?,
-               knowledge_base = ?,
-               first_message = ?,
-               system_prompt = ?,
-               config_json = ?,
-               vox_sip_registration_id = ?,
-               is_active = ?,
-               updated_at = NOW()
-             WHERE user_id = ?'
-        );
-        $stmt->execute([
-            $name, $niche, $voice, $speechRate, $formality,
-            $companyName, $city, $address, $phone, $workingHours,
-            $pricing, $kb, $firstMsg, $sysPrompt,
-            $configJson, $sipRegId, $isActive,
-            $userId,
-        ]);
-    } else {
-        $stmt = $pdo->prepare(
-            'INSERT INTO assistants (
-               id, user_id, name, niche, voice, speech_rate, formality,
-               company_name, city, address, phone, working_hours,
-               pricing_and_services, knowledge_base, first_message, system_prompt,
-               config_json, vox_sip_registration_id, is_active
-             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
-        );
-        $stmt->execute([
-            $agentId, $userId, $name, $niche, $voice, $speechRate, $formality,
-            $companyName, $city, $address, $phone, $workingHours,
-            $pricing, $kb, $firstMsg, $sysPrompt,
-            $configJson, $sipRegId, $isActive,
-        ]);
-    }
-
-    $pdo->prepare('UPDATE users SET company_name = ?, niche = ?, updated_at = NOW() WHERE id = ?')
-        ->execute([$companyName, $niche, $userId]);
-
-    voxi_json(['ok' => true, 'agentId' => $agentId]);
-}
-
-// --- POST ?action=save_integrations (Доступно только мастер-администратору) ---
-if ($action === 'save_integrations') {
-    if (!voxi_verify_admin_request($VOXI_CONFIG, $body)) {
-        voxi_json(['ok' => false, 'error' => 'Настройка телефонии и интеграций выполняется администратором платформы'], 403);
-    }
-    $stmtCur = $pdo->prepare('SELECT * FROM integrations WHERE user_id = ? LIMIT 1');
-    $stmtCur->execute([$userId]);
-    $existing = $stmtCur->fetch();
-
-    $sip = isset($body['sipSettings']) && is_array($body['sipSettings'])
-        ? $body['sipSettings']
-        : (is_array($existing) && !empty($existing['sip_json']) ? json_decode((string)$existing['sip_json'], true) : []);
-    $tg = isset($body['telegramSettings']) && is_array($body['telegramSettings'])
-        ? $body['telegramSettings']
-        : (is_array($existing) && !empty($existing['telegram_json']) ? json_decode((string)$existing['telegram_json'], true) : []);
-    $wh = isset($body['webhookSettings']) && is_array($body['webhookSettings'])
-        ? $body['webhookSettings']
-        : (is_array($existing) && !empty($existing['webhook_json']) ? json_decode((string)$existing['webhook_json'], true) : []);
-
-    $sipProvider = mb_substr((string)($sip['provider'] ?? 'mts'), 0, 64);
-    $sipServer = mb_substr((string)($sip['sipServer'] ?? 'sip.mts.by:5060'), 0, 191);
-    $sipLogin = mb_substr((string)($sip['sipLogin'] ?? ''), 0, 191);
-    $sipCaller = mb_substr((string)($sip['callerId'] ?? ''), 0, 64);
-    $sipStatus = mb_substr((string)($sip['status'] ?? 'disconnected'), 0, 32);
-
-    $tgChatId = mb_substr((string)($tg['chatId'] ?? ''), 0, 128);
-    $tgEnabled = !empty($tg['isEnabled']) ? 1 : 0;
-
-    $whUrl = trim(mb_substr((string)($wh['webhookUrl'] ?? ''), 0, 512));
-    $whEnabled = !empty($wh['isEnabled']) ? 1 : 0;
-    if ($whUrl !== '') {
-        $ssrfErr = voxi_validate_webhook_safety($whUrl);
-        if ($ssrfErr !== null) {
-            voxi_json(['ok' => false, 'error' => $ssrfErr], 400);
-        }
-    }
-
-    $stmt = $pdo->prepare(
-        'INSERT INTO integrations (
-           id, user_id, sip_provider, sip_server, sip_login, sip_caller_id, sip_status, sip_json,
-           telegram_chat_id, telegram_enabled, telegram_json,
-           webhook_url, webhook_enabled, webhook_json
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-         ON DUPLICATE KEY UPDATE
-           sip_provider = VALUES(sip_provider),
-           sip_server = VALUES(sip_server),
-           sip_login = VALUES(sip_login),
-           sip_caller_id = VALUES(sip_caller_id),
-           sip_status = VALUES(sip_status),
-           sip_json = VALUES(sip_json),
-           telegram_chat_id = VALUES(telegram_chat_id),
-           telegram_enabled = VALUES(telegram_enabled),
-           telegram_json = VALUES(telegram_json),
-           webhook_url = VALUES(webhook_url),
-           webhook_enabled = VALUES(webhook_enabled),
-           webhook_json = VALUES(webhook_json),
-           updated_at = NOW()'
-    );
-    $stmt->execute([
-        voxi_uuid(),
-        $userId,
-        $sipProvider,
-        $sipServer,
-        $sipLogin,
-        $sipCaller,
-        $sipStatus,
-        json_encode($sip, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
-        $tgChatId,
-        $tgEnabled,
-        json_encode($tg, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
-        $whUrl,
-        $whEnabled,
-        json_encode($wh, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
-    ]);
-
-    voxi_json(['ok' => true]);
-}
-
-// --- POST ?action=record_call ---
-if ($action === 'record_call') {
-    $log = isset($body['callLog']) && is_array($body['callLog']) ? $body['callLog'] : [];
-    if (empty($log)) {
-        voxi_json(['ok' => false, 'error' => 'Не переданы данные звонка'], 400);
-    }
-
-    $callId = mb_substr(trim((string)($log['id'] ?? ('call-' . time() . '-' . random_int(100, 999)))), 0, 64);
-    $niche = mb_substr((string)($log['niche'] ?? 'driving_school'), 0, 64);
-    $callerNumber = mb_substr(trim((string)($log['callerNumber'] ?? '+375 (29) 000-00-00')), 0, 64);
-    $callerName = mb_substr(trim((string)($log['callerName'] ?? 'Клиент')), 0, 191);
-    $durationSec = min(7200, max(0, (int)($log['durationSeconds'] ?? 0)));
-    $status = in_array(($log['status'] ?? ''), ['lead_captured', 'consultation', 'forwarded', 'spam', 'voicemail_detected'], true)
-        ? (string)$log['status']
-        : 'consultation';
-    $dealValueByn = max(0.0, (float)($log['dealValueByn'] ?? 0));
-    $summary = (string)($log['summary'] ?? '');
-    $captured = is_array($log['capturedData'] ?? null) ? $log['capturedData'] : [];
-    if (!empty($log['sentiment'])) {
-        $captured['sentiment'] = $log['sentiment'];
-    }
-    if (!empty($log['tags']) && is_array($log['tags'])) {
-        $captured['tags'] = $log['tags'];
-    }
-    if (isset($log['followUpSent'])) {
-        $captured['followUpSent'] = (bool)$log['followUpSent'];
-        $captured['followUpChannel'] = (string)($log['followUpChannel'] ?? 'none');
-        $captured['followUpText'] = (string)($log['followUpText'] ?? '');
-    }
-    if (!empty($log['transferDetails']) && is_array($log['transferDetails'])) {
-        $captured['transferDetails'] = $log['transferDetails'];
-    }
-    if (!empty($log['amdDetails']) && is_array($log['amdDetails'])) {
-        $captured['amdDetails'] = $log['amdDetails'];
-    }
-    if (!empty($log['isTest']) || str_starts_with($callId, 'call-live-') || str_starts_with($callId, 'test-')) {
-        $captured['isTest'] = true;
-    }
-    $capturedJson = json_encode($captured, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-    $transcriptJson = json_encode($log['transcript'] ?? [], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-
-    // Браузерный эндпоинт record_call сохраняет только тестовые/демо журналы звонков.
-    // Реальное списание боевых минут выполняется исключительно серверным voice-webhook.php.
-    $usedMinutes = 0.0;
-    $costByn = 0.0;
-
-    $pdo->beginTransaction();
-    try {
-        $chk = $pdo->prepare('SELECT id FROM call_logs WHERE id = ? LIMIT 1');
-        $chk->execute([$callId]);
-        if (!$chk->fetch()) {
-            $ins = $pdo->prepare(
-                'INSERT INTO call_logs (
-                   id, user_id, niche, caller_number, caller_name, call_timestamp,
-                   duration_seconds, cost_byn, status, deal_value_byn, summary,
-                   captured_data, transcript
-                 ) VALUES (?, ?, ?, ?, ?, NOW(), ?, ?, ?, ?, ?, ?, ?)'
-            );
-            $ins->execute([
-                $callId,
-                $userId,
-                $niche,
-                $callerNumber,
-                $callerName,
-                $durationSec,
-                $costByn,
-                $status,
-                $dealValueByn,
-                $summary,
-                $capturedJson,
-                $transcriptJson,
-            ]);
-        }
-        $pdo->commit();
-    } catch (Throwable $err) {
-        $pdo->rollBack();
-        throw $err;
-    }
-
-    $stmtFresh = $pdo->prepare('SELECT * FROM users WHERE id = ? LIMIT 1');
-    $stmtFresh->execute([$userId]);
-    $freshUser = $stmtFresh->fetch();
-    $formattedFresh = voxi_format_user_session($freshUser);
-    $formattedFresh['billing'] = voxi_build_billing_summary($pdo, $freshUser);
-
-    voxi_json([
-        'ok' => true,
-        'user' => $formattedFresh,
-    ]);
-}
-
-// --- POST ?action=update_number_rental_mode ---
-if ($action === 'update_number_rental_mode') {
-    try {
-        $rentalMode = ((string)($body['numberRentalMode'] ?? 'own_sip')) === 'own_sip' ? 'own_sip' : 'rental';
-        $subFee = VOXI_FIXED_SUBSCRIPTION_BYN;
-
-        $pdo->prepare(
-            'UPDATE users
-             SET number_rental_mode = ?,
-                 monthly_subscription_byn = ?,
-                 updated_at = NOW()
-             WHERE id = ?'
-        )->execute([$rentalMode, $subFee, $userId]);
-
-        // Пересчитаем абонплату в текущем открытом счёте месяца
-        $stmtU = $pdo->prepare('SELECT * FROM users WHERE id = ? LIMIT 1');
-        $stmtU->execute([$userId]);
-        $freshUser = $stmtU->fetch();
-        if (!is_array($freshUser)) {
-            $freshUser = $authUser;
-        }
-
-        try {
-            voxi_get_or_create_open_invoice($pdo, $freshUser);
-            $pdo->prepare(
-                "UPDATE monthly_invoices
-                 SET subscription_fee_byn = ?,
-                     total_amount_byn = COALESCE(minutes_amount_byn, 0.00) + ?,
-                     updated_at = NOW()
-                 WHERE user_id = ? AND period_ym = ? AND status = 'open'"
-            )->execute([$subFee, $subFee, $userId, date('Y-m')]);
-        } catch (Throwable $se) {
-            error_log('update_number_rental_mode invoice update non-fatal error: ' . $se->getMessage());
-        }
-
-        $formattedFresh = voxi_format_user_session($freshUser);
-        try {
-            $formattedFresh['billing'] = voxi_build_billing_summary($pdo, $freshUser);
-        } catch (Throwable $be) {
-            error_log('update_number_rental_mode billing summary non-fatal error: ' . $be->getMessage());
-        }
-
-        if ($rentalMode === 'rental' && function_exists('voxi_notify_admin_telegram')) {
-            try {
-                $stmtInt = $pdo->prepare('SELECT sip_json FROM integrations WHERE user_id = ? LIMIT 1');
-                $stmtInt->execute([$userId]);
-                $intRow = $stmtInt->fetch();
-                $sipData = is_array($intRow) && !empty($intRow['sip_json']) ? json_decode((string)$intRow['sip_json'], true) : [];
-                $assignedDid = is_array($sipData) ? trim((string)($sipData['assignedDid'] ?? '')) : '';
-                if ($assignedDid === '') {
-                    $clientEmail = (string)($freshUser['email'] ?? '');
-                    $clientCompany = (string)($freshUser['company_name'] ?? 'Компания РБ');
-                    @voxi_notify_admin_telegram(
-                        "📞 <b>Запрос на помощь с подключением облачной АТС (SIP)</b>\n"
-                        . "Компания: <b>{$clientCompany}</b>\n"
-                        . "Email: <code>{$clientEmail}</code>"
-                    );
-                }
-            } catch (Throwable $ne) {
-                error_log('update_number_rental_mode telegram notify error: ' . $ne->getMessage());
-            }
-        }
-
-        voxi_json([
-            'ok' => true,
-            'user' => $formattedFresh,
-        ]);
-    } catch (Throwable $e) {
-        error_log('update_number_rental_mode fatal error: ' . $e->getMessage());
-        voxi_json([
-            'ok' => false,
-            'error' => 'Не удалось обновить режим номера. Попробуйте позже.',
-        ], 500);
-    }
 }
 
 voxi_json(['ok' => false, 'error' => 'Unknown action'], 400);

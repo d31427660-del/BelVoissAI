@@ -21,15 +21,12 @@ import {
   DEFAULT_TELEGRAM_SETTINGS,
   DEFAULT_WEBHOOK_SETTINGS,
 } from './lib/mockData';
-import { generateSystemPrompt, syncVoiceSipLine } from './lib/voiceEngineService';
+import { generateSystemPrompt } from './lib/voiceEngineService';
 import { adaptGreetingForVoice, ensureMandatoryGreetingNotice, isMockCompanyOrTest } from './lib/botDialogueEngine';
 import {
   getIspDbStatus,
   hasSessionHint,
   ispGetMe,
-  ispRecordCall,
-  ispSaveAgent,
-  ispSaveIntegrations,
   ispSignOut,
   IspWorkspaceBundle,
 } from './lib/ispDbClient';
@@ -201,7 +198,6 @@ export function App() {
   const [isVoiceTestModalOpen, setIsVoiceTestModalOpen] = useState(false);
   const [hasTriedVoiceDemo, setHasTriedVoiceDemo] = useState(false);
   const [capturedUtm] = useState<CapturedUtmParams>(() => readAndPersistUtmParams());
-  const [pendingPackageId, setPendingPackageId] = useState<'pack_300' | 'pack_1000' | null>(null);
   const [pendingVoiceTestSelection, setPendingVoiceTestSelection] = useState<{
     niche: BusinessNiche;
     voice: VoiceId;
@@ -487,30 +483,7 @@ export function App() {
     return updatedAgent;
   };
 
-  const handleRecordCompletedCall = (newLog: CallLog) => {
-    setCallLogs((prev) => {
-      if (prev.some((c) => c.id === newLog.id)) return prev;
-      return [newLog, ...prev];
-    });
-    if (user) {
-      ispRecordCall(newLog)
-        .then((freshUser) => {
-          if (freshUser) {
-            setUser(freshUser);
-            if (freshUser.billing?.billingStatus === 'suspended') {
-              setAgent((prev) => ({ ...prev, isActive: false }));
-            }
-          }
-        })
-        .catch(() => {});
-    }
-  };
-
-  const openAuthModal = (
-    mode: 'signin' | 'signup' = 'signup',
-    pkgId: 'pack_300' | 'pack_1000' | null = null
-  ) => {
-    setPendingPackageId(pkgId);
+  const openAuthModal = (mode: 'signin' | 'signup' = 'signup') => {
     setAuthModalInitialMode(mode);
     setIsAuthModalOpen(true);
   };
@@ -526,7 +499,6 @@ export function App() {
     setTelegramSettings({ ...DEFAULT_TELEGRAM_SETTINGS });
     setWebhookSettings({ ...DEFAULT_WEBHOOK_SETTINGS });
     setPaymentToast(null);
-    setPendingPackageId(null);
     setPendingVoiceTestSelection(null);
     setCurrentView('landing');
   };
@@ -575,7 +547,7 @@ export function App() {
               }
             }}
             user={user}
-            onOpenAuth={(mode = 'signin') => openAuthModal(mode, null)}
+            onOpenAuth={(mode = 'signin') => openAuthModal(mode)}
             onLogout={handleLogout}
             onOpenVoiceTest={() => setIsVoiceTestModalOpen(true)}
           />
@@ -591,7 +563,7 @@ export function App() {
             onNavigateRoute={navigateToRoute}
             onOpenAuth={() => {
               if (user) setCurrentView('dashboard');
-              else openAuthModal('signup', null);
+              else openAuthModal('signup');
             }}
             onTestNiche={(niche) => {
               setAgent((prev) => buildAgentForNicheAndVoice(prev, niche));
@@ -604,7 +576,7 @@ export function App() {
               onOpenVoiceTest={() => setIsVoiceTestModalOpen(true)}
               onOpenAuth={() => {
                 if (user) setCurrentView('dashboard');
-                else openAuthModal('signup', null);
+                else openAuthModal('signup');
               }}
             />
 
@@ -613,7 +585,7 @@ export function App() {
             <CallJourneyScroll
               onOpenAuth={() => {
                 if (user) setCurrentView('dashboard');
-                else openAuthModal('signup', null);
+                else openAuthModal('signup');
               }}
             />
 
@@ -624,7 +596,7 @@ export function App() {
               }}
               onOpenAuth={() => {
                 if (user) setCurrentView('dashboard');
-                else openAuthModal('signup', null);
+                else openAuthModal('signup');
               }}
               onNavigateRoute={navigateToRoute}
             />
@@ -632,18 +604,17 @@ export function App() {
             <TurnkeyLaunchSection
               onOpenAuth={() => {
                 if (user) setCurrentView('dashboard');
-                else openAuthModal('signup', null);
+                else openAuthModal('signup');
               }}
             />
 
             <ValueAndPricing
               onOpenAuth={() => {
                 if (user) {
-                  setPendingPackageId(null);
-                  setCurrentView('dashboard');
+                                setCurrentView('dashboard');
                   window.scrollTo({ top: 0, behavior: 'smooth' });
                 } else {
-                  openAuthModal('signup', null);
+                  openAuthModal('signup');
                 }
               }}
             />
@@ -651,7 +622,7 @@ export function App() {
             <FaqAndPilotCta
               onOpenAuth={() => {
                 if (user) setCurrentView('dashboard');
-                else openAuthModal('signup', null);
+                else openAuthModal('signup');
               }}
               onOpenVoiceTest={() => setIsVoiceTestModalOpen(true)}
             />
@@ -706,60 +677,16 @@ export function App() {
             >
               <DashboardLayout
                 user={user}
-                onUserUpdated={setUser}
                 agent={agent}
-                onSaveAgent={async (updatedAgent) => {
-                  const wasDefaultPrompt =
-                    !agent.systemPrompt?.trim() ||
-                    agent.systemPrompt.trim() === generateSystemPrompt(agent).trim();
-                  const didCallerChangePrompt =
-                    updatedAgent.systemPrompt?.trim() !== agent.systemPrompt?.trim();
-                  const resolvedPrompt =
-                    didCallerChangePrompt && updatedAgent.systemPrompt?.trim()
-                      ? updatedAgent.systemPrompt.trim()
-                      : wasDefaultPrompt
-                      ? generateSystemPrompt(updatedAgent)
-                      : updatedAgent.systemPrompt!.trim();
-                  const agentWithPrompt: AgentConfig = {
-                    ...updatedAgent,
-                    systemPrompt: resolvedPrompt,
-                  };
-                  await ispSaveAgent(agentWithPrompt);
-                  setAgent(agentWithPrompt);
-                  if (agentWithPrompt.companyName && agentWithPrompt.companyName !== user.companyName) {
-                    setUser(prev => prev ? { ...prev, companyName: agentWithPrompt.companyName } : prev);
-                  }
-                  // Фоновая синхронизация SIP-линии в Voximplant.ru (если заданы ключи администратора)
-                  if (agentWithPrompt.companyName?.trim()) {
-                    syncVoiceSipLine(agentWithPrompt, sipSettings)
-                      .then((res) => {
-                        if (res.success && res.sipRegistrationId && res.sipRegistrationId !== agentWithPrompt.sipRegistrationId) {
-                          setAgent((prev) => ({ ...prev, sipRegistrationId: res.sipRegistrationId }));
-                        }
-                      })
-                      .catch(() => {});
-                  }
-                }}
                 sipSettings={sipSettings}
-                onSaveSip={async (nextSip) => {
-                  await ispSaveIntegrations({ sipSettings: nextSip });
-                  setSipSettings(nextSip);
-                }}
                 telegramSettings={telegramSettings}
-                onSaveTelegram={async (nextTg) => {
-                  await ispSaveIntegrations({ telegramSettings: nextTg });
-                  setTelegramSettings(nextTg);
-                }}
                 webhookSettings={webhookSettings}
-                onSaveWebhook={async (nextWh) => {
-                  await ispSaveIntegrations({ webhookSettings: nextWh });
-                  setWebhookSettings(nextWh);
-                }}
                 callLogs={callLogs}
-                onCallCompleted={handleRecordCompletedCall}
-                onOpenVoiceTest={() => setIsVoiceTestModalOpen(true)}
                 onToggleAgentState={(nextActive) => {
                   setAgent((prev) => ({ ...prev, isActive: nextActive }));
+                }}
+                onQuickNotesUpdated={(quickNotes) => {
+                  setAgent((prev) => ({ ...prev, quickNotes }));
                 }}
                 onExitToLanding={() => {
                   setCurrentView('landing');
@@ -786,7 +713,7 @@ export function App() {
           onOpenCookieSettings={() => setCookieSettingsTrigger((n) => n + 1)}
           onOpenAuth={() => {
             if (user) setCurrentView('dashboard');
-            else openAuthModal('signup', null);
+            else openAuthModal('signup');
           }}
           onNavigateSection={(sectionId) => {
             const el = document.getElementById(sectionId);
@@ -822,8 +749,7 @@ export function App() {
             onClose={(reason) => {
               setIsAuthModalOpen(false);
               if (reason !== 'authenticated') {
-                setPendingPackageId(null);
-              }
+                          }
               if (resetLinkData) {
                 setResetLinkData(null);
                 window.history.replaceState({}, '', window.location.pathname);
@@ -836,13 +762,8 @@ export function App() {
                 window.history.replaceState({}, '', window.location.pathname);
               }
 
-              // Тестовые звонки, сделанные до входа (в памяти вкладки), сохраняем в аккаунт
-              const liveTestLogs = callLogs.filter((c) => c.id.startsWith('call-live-'));
               const dbLogs = Array.isArray(workspace?.callLogs) ? workspace!.callLogs! : [];
-              const dbIds = new Set(dbLogs.map((c) => c.id));
-              const unsavedLive = liveTestLogs.filter((c) => !dbIds.has(c.id));
-              setCallLogs([...unsavedLive, ...dbLogs]);
-              unsavedLive.forEach((l) => ispRecordCall(l).catch(() => {}));
+              setCallLogs(dbLogs);
 
               if (workspace?.sipSettings) setSipSettings(workspace.sipSettings);
               if (workspace?.telegramSettings) setTelegramSettings(workspace.telegramSettings);
@@ -917,14 +838,13 @@ export function App() {
             initialVoice={agent.voice}
             userAgent={user ? agent : undefined}
             onClose={() => setIsVoiceTestModalOpen(false)}
-            onCallCompleted={handleRecordCompletedCall}
             onProceedToDashboard={(selectedNiche, selectedVoice) => {
               const updated = buildAgentForNicheAndVoice(agent, selectedNiche, selectedVoice);
               setAgent(updated);
 
               if (!user) {
                 setPendingVoiceTestSelection({ niche: selectedNiche, voice: selectedVoice });
-                openAuthModal('signup', null);
+                openAuthModal('signup');
               } else {
                 setCurrentView('dashboard');
                 window.scrollTo({ top: 0, behavior: 'smooth' });

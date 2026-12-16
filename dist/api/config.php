@@ -68,4 +68,11 @@ return [
 
     // --- 7. Google Calendar Service Account (JWT RS256, без истечения через 1 час) ---
     'google_service_account_json' => $fnEnv ? voxi_env(['GOOGLE_SERVICE_ACCOUNT_JSON'], '') : (getenv('GOOGLE_SERVICE_ACCOUNT_JSON') ?: ''),
+
+    // --- 8. SMS-шлюзы РБ (SMS.by / RocketSMS.by) и зарегистрированное альфа-имя ---
+    'sms_by_token'        => $fnEnv ? voxi_env(['SMS_BY_TOKEN'], '') : (getenv('SMS_BY_TOKEN') ?: ''),
+    'sms_by_alphaname_id' => $fnEnv ? voxi_env(['SMS_BY_ALPHANAME_ID'], '') : (getenv('SMS_BY_ALPHANAME_ID') ?: ''),
+    'rocketsms_username'  => $fnEnv ? voxi_env(['ROCKETSMS_USERNAME'], '') : (getenv('ROCKETSMS_USERNAME') ?: ''),
+    'rocketsms_password'  => $fnEnv ? voxi_env(['ROCKETSMS_PASSWORD'], '') : (getenv('ROCKETSMS_PASSWORD') ?: ''),
+    'sms_sender_name'     => $fnEnv ? voxi_env(['SMS_SENDER_NAME', 'SMS_ALPHANAME'], 'Voxi.by') : (getenv('SMS_SENDER_NAME') ?: 'Voxi.by'),
 ];

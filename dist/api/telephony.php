@@ -352,7 +352,7 @@ if ($action === 'sync_assistant') {
     }
 
     $voice = strtolower((string)($config['voice'] ?? 'anna'));
-    $ycVoiceLabel = in_array($voice, ['maxim', 'dmitry'], true) ? 'Кирилл (LiveTTS RU)' : 'Марина (LiveTTS RU)';
+    $ycVoiceLabel = $voice === 'maxim' ? 'Кирилл (LiveTTS RU)' : 'Марина (LiveTTS RU)';
 
     voxi_json([
         'ok' => true,

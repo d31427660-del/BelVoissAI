@@ -13,7 +13,6 @@ import {
 import { AgentConfig, SipSettings, UserSession } from '../../types';
 import { testSipNode, testFallbackPhone } from '../../lib/voiceEngineService';
 import { CopyButton } from '@/components/motion';
-import { ispUpdateNumberRentalMode } from '../../lib/ispDbClient';
 import { FieldLabel } from './FieldHelp';
 
 interface PhoneTabProps {

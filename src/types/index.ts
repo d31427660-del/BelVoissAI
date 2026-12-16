@@ -85,6 +85,13 @@ export interface CallerNotificationConfig {
   testPhone?: string;
 }
 
+export interface AgentQuickNotes {
+  dailyPromo?: string;
+  temporaryHours?: string;
+  dutyTransferPhone?: string;
+  updatedAt?: string;
+}
+
 export interface AgentConfig {
   id: string;
   name: string;
@@ -104,6 +111,7 @@ export interface AgentConfig {
   firstMessage: string;
   // Direct Caller Notifications (Priority 1)
   callerNotification?: CallerNotificationConfig;
+  quickNotes?: AgentQuickNotes;
   systemPrompt: string;
   sipRegistrationId?: string;
   yclientsConfig?: YclientsSlotConfig;
@@ -292,6 +300,11 @@ export interface UserSession {
   email: string;
   companyName: string;
   unp?: string;
+  legalAddress?: string;
+  bankIban?: string;
+  bankBic?: string;
+  bankName?: string;
+  signatoryName?: string;
   ownerPhone?: string;
   businessSphere?: string;
   balanceMinutes: number;

@@ -23,6 +23,8 @@ import {
 } from '../lib/botDialogueEngine';
 import { playRingingTone, playHangupSound } from '../lib/telephonyAudio';
 import { GooThinking, SiriOrb, StreamingReply } from '@/components/motion';
+import { VOXI_CONTACTS } from '../lib/contacts';
+import { trackGoal } from '../lib/analytics';
 
 interface VoiceTestModalProps {
   isOpen: boolean;
@@ -191,6 +193,7 @@ export const VoiceTestModal: React.FC<VoiceTestModalProps> = ({
   const currentTemplate = getTemplateForNiche(selectedNiche);
   const quickQuestions = NICHE_QUICK_QUESTIONS[selectedNiche] || NICHE_QUICK_QUESTIONS.auto_service;
   const voiceDisplayName = selectedVoice === 'maxim' ? 'Максим' : 'Анна';
+  const liveTtsVoiceLabel = selectedVoice === 'maxim' ? 'Кирилл' : 'Марина';
 
   const formatTime = (secs: number) => {
     const m = Math.floor(secs / 60);
@@ -675,7 +678,7 @@ export const VoiceTestModal: React.FC<VoiceTestModalProps> = ({
                 </div>
                 <div className="space-y-1">
                   <div className="font-mono text-[10.5px] uppercase tracking-[0.12em] text-white/45">
-                    ГОЛОСОВОЙ АДМИНИСТРАТОР · {voiceDisplayName.toUpperCase()}
+                    YANDEX LIVETTS · {voiceDisplayName.toUpperCase()} ({liveTtsVoiceLabel.toUpperCase()})
                   </div>
                   <h3 className="font-display text-[22px] font-bold tracking-[-0.03em] text-white">
                     {currentTemplate.companyName}
@@ -693,7 +696,7 @@ export const VoiceTestModal: React.FC<VoiceTestModalProps> = ({
                 </div>
               )}
 
-              <div className="pt-2 space-y-3 flex flex-col items-center">
+              <div className="pt-2 space-y-2.5 flex flex-col items-center">
                 <button
                   type="button"
                   autoFocus
@@ -701,10 +704,18 @@ export const VoiceTestModal: React.FC<VoiceTestModalProps> = ({
                   className="w-full min-h-[52px] px-6 rounded-full bg-[#6BFF91] hover:bg-[#52F07A] text-black font-semibold text-[14.5px] flex items-center justify-center gap-2.5 transition-all active:scale-[0.98] cursor-pointer shadow-[0_12px_32px_-8px_rgba(107,255,145,0.5)]"
                 >
                   <Phone size={18} />
-                  <span>Позвонить боту ({voiceDisplayName})</span>
+                  <span>Тест в браузере ({voiceDisplayName})</span>
                 </button>
+                <a
+                  href={VOXI_CONTACTS.demoPhoneTel}
+                  onClick={() => trackGoal('demo_phone_click', { source: 'voice_modal_ready' })}
+                  className="w-full min-h-[44px] px-5 rounded-full bg-white/[0.08] hover:bg-white/[0.15] border border-white/[0.12] text-white font-semibold text-[13px] flex items-center justify-center gap-2 transition-colors"
+                >
+                  <span className="w-2 h-2 rounded-full bg-[#6BFF91] shrink-0" aria-hidden="true" />
+                  <span>Позвонить на живой номер: {VOXI_CONTACTS.demoPhoneDisplay}</span>
+                </a>
                 <p className="text-[11.5px] text-white/45">
-                  Диалог через микрофон или быстрые вопросы · номер телефона не нужен
+                  Работает по кнопкам-вопросам (даже в Telegram без микрофона) или голосом
                 </p>
               </div>
             </div>
@@ -908,17 +919,21 @@ export const VoiceTestModal: React.FC<VoiceTestModalProps> = ({
           )}
         </div>
 
-        {/* Pinned Quick Prompts + Optional Text Input + iPhone Circular Call Dock */}
+        {/* Pinned Click-First Quick Prompts + Optional Text Input + iPhone Circular Call Dock */}
         {callState === 'connected' && (
-          <div className="bg-black/35 border-t border-white/[0.08] shrink-0">
-            <div className="px-4 pt-2.5 pb-2 space-y-2">
-              <div className="flex items-center gap-1.5 overflow-x-auto voxi-no-scrollbar pb-0.5">
+          <div className="bg-black/45 border-t border-white/[0.08] shrink-0">
+            <div className="px-4 pt-3 pb-2 space-y-2">
+              <div className="flex items-center justify-between gap-2 text-[10.5px] text-white/50">
+                <span>Нажмите на вопрос — бот ответит голосом:</span>
+                <span className="font-mono text-white/40">2 голоса · LiveTTS</span>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
                 {quickQuestions.map((q) => (
                   <button
                     key={q.label}
                     type="button"
                     onClick={() => handleUserMessage(q.query)}
-                    className="shrink-0 px-3 py-1.5 rounded-full bg-white/[0.07] hover:bg-white/[0.15] border border-white/[0.1] text-white/85 text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap"
+                    className="px-3 py-1.5 rounded-full bg-white/[0.1] hover:bg-[#6BFF91] hover:text-black border border-white/[0.14] text-white text-[11.5px] font-medium transition-colors cursor-pointer"
                   >
                     {q.label}
                   </button>
@@ -926,7 +941,7 @@ export const VoiceTestModal: React.FC<VoiceTestModalProps> = ({
                 <button
                   type="button"
                   onClick={() => handleUserMessage('Соедините с человеком, пожалуйста')}
-                  className="shrink-0 px-3 py-1.5 rounded-full bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 border border-amber-400/25 text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap"
+                  className="px-3 py-1.5 rounded-full bg-amber-500/15 hover:bg-amber-500/30 text-amber-200 border border-amber-400/30 text-[11.5px] font-medium transition-colors cursor-pointer"
                 >
                   Соедините с менеджером
                 </button>

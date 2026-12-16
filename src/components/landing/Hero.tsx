@@ -3,6 +3,8 @@ import {
   ArrowRightUpIcon,
   PhoneCallingRoundedIcon,
 } from '@solar-icons/react/bold-duotone';
+import { VOXI_CONTACTS } from '../../lib/contacts';
+import { trackGoal } from '../../lib/analytics';
 
 interface HeroProps {
   onOpenVoiceTest?: () => void;
@@ -44,6 +46,20 @@ export const Hero: React.FC<HeroProps> = ({ onOpenVoiceTest, onOpenAuth }) => {
               <ArrowRightUpIcon size={16} aria-hidden="true" />
             </button>
           </div>
+
+          {/* Live +375 Demo Phone Line */}
+          <div className="mt-4 flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 text-[13px] text-[#404040]">
+            <span>Или позвоните живому демо-боту 24/7:</span>
+            <a
+              href={VOXI_CONTACTS.demoPhoneTel}
+              onClick={() => trackGoal('demo_phone_click', { source: 'hero' })}
+              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#F5F5F5] hover:bg-black hover:text-white border border-black/[0.1] font-mono text-[12.5px] font-semibold text-black transition-colors"
+            >
+              <span className="w-1.5 h-1.5 rounded-full bg-[#16A34A]" aria-hidden="true" />
+              <span>{VOXI_CONTACTS.demoPhoneDisplay}</span>
+            </a>
+          </div>
+
           <p className="mt-3 text-[13px] text-[#6e6e73]">
             Запуск за 1–2 дня · 0 BYN/мес · 0,65 BYN/мин по факту · отмена без штрафов
           </p>

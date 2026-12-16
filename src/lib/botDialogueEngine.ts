@@ -166,7 +166,7 @@ export function generateBotReply(
   const address = context.address || template.address || 'г. Минск, ул. Сурганова, 24';
   const hours = context.workingHours || template.workingHours || 'Пн-Пт с 09:00 до 20:00';
   const pricing = context.pricingAndServices || template.pricingAndServices || '';
-  const isMale = context.voice === 'maxim' || context.voice === 'dmitry';
+  const isMale = context.voice === 'maxim';
 
   const lastAssistantMsg =
     [...history].reverse().find((h) => h.speaker === 'assistant')?.text?.toLowerCase() || '';

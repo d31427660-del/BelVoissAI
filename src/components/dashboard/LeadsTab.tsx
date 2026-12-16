@@ -16,11 +16,12 @@ import {
 import { CallLog, AgentConfig, TelegramSettings, WebhookSettings } from '../../types';
 import { sendTestTelegramCard } from '../../lib/voiceEngineService';
 import { YclientsService } from '../../lib/yclientsService';
-import { ispUpdateCallLeadStatus } from '../../lib/ispDbClient';
+import { ispFetchCallLogs, ispUpdateCallLeadStatus } from '../../lib/ispDbClient';
 import { FieldLabel } from './FieldHelp';
 
 interface LeadsTabProps {
   callLogs: CallLog[];
+  totalCallsCount?: number;
   agent: AgentConfig;
   onSaveAgent: (agent: AgentConfig) => Promise<void> | void;
   telegramSettings: TelegramSettings;
@@ -36,6 +37,7 @@ const nativeSwitchAttr = { switch: '' } as React.InputHTMLAttributes<HTMLInputEl
 
 export const LeadsTab: React.FC<LeadsTabProps> = ({
   callLogs,
+  totalCallsCount,
   agent,
   onSaveAgent,
   telegramSettings,
@@ -144,10 +146,90 @@ export const LeadsTab: React.FC<LeadsTabProps> = ({
   // Filter & Search states
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'unhandled' | 'lead_captured' | 'consultation' | 'forwarded'>('all');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
   const [showTestCalls, setShowTestCalls] = useState(false);
   const [expandedCallId, setExpandedCallId] = useState<string | null>(null);
   const [copiedPhoneId, setCopiedPhoneId] = useState<string | null>(null);
   const [handledOverrides, setHandledOverrides] = useState<Record<string, 'new' | 'in_progress' | 'done'>>({});
+  const [extraLogs, setExtraLogs] = useState<CallLog[]>([]);
+  const [serverFilteredLogs, setServerFilteredLogs] = useState<CallLog[] | null>(null);
+  const [loadedPage, setLoadedPage] = useState(1);
+  const [serverHasMore, setServerHasMore] = useState<boolean>(() =>
+    Boolean(totalCallsCount && totalCallsCount > callLogs.length)
+  );
+  const [serverTotal, setServerTotal] = useState<number | null>(totalCallsCount ?? null);
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
+
+  const isDateFiltered = Boolean(dateFrom || dateTo);
+
+  useEffect(() => {
+    if (!isDateFiltered) {
+      setServerFilteredLogs(null);
+      setLoadedPage(1);
+      setServerTotal(totalCallsCount ?? null);
+      setServerHasMore(Boolean(totalCallsCount && totalCallsCount > callLogs.length + extraLogs.length));
+      return;
+    }
+    if (allowIntegrationSettings) return;
+    let cancelled = false;
+    setIsLoadingMore(true);
+    ispFetchCallLogs({
+      page: 1,
+      limit: 50,
+      dateFrom: dateFrom || undefined,
+      dateTo: dateTo || undefined,
+      includeTests: showTestCalls,
+    })
+      .then((res) => {
+        if (cancelled) return;
+        if (res.ok) {
+          setServerFilteredLogs(res.callLogs);
+          setLoadedPage(1);
+          setServerTotal(res.total);
+          setServerHasMore(res.hasMore);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoadingMore(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [dateFrom, dateTo, showTestCalls, allowIntegrationSettings]);
+
+  const handleLoadMoreCalls = async () => {
+    if (isLoadingMore || allowIntegrationSettings) return;
+    setIsLoadingMore(true);
+    try {
+      const nextPage = loadedPage + 1;
+      const res = await ispFetchCallLogs({
+        page: nextPage,
+        limit: 50,
+        dateFrom: dateFrom || undefined,
+        dateTo: dateTo || undefined,
+        includeTests: showTestCalls,
+      });
+      if (res.ok) {
+        if (isDateFiltered) {
+          setServerFilteredLogs((prev) => {
+            const existing = new Set((prev || []).map((c) => c.id));
+            return [...(prev || []), ...res.callLogs.filter((c) => !existing.has(c.id))];
+          });
+        } else {
+          setExtraLogs((prev) => {
+            const existing = new Set([...callLogs, ...prev].map((c) => c.id));
+            return [...prev, ...res.callLogs.filter((c) => !existing.has(c.id))];
+          });
+        }
+        setLoadedPage(nextPage);
+        setServerTotal(res.total);
+        setServerHasMore(res.hasMore);
+      }
+    } finally {
+      setIsLoadingMore(false);
+    }
+  };
 
   const getHandledStatus = (log: CallLog): 'new' | 'in_progress' | 'done' =>
     handledOverrides[log.id] ?? log.handledStatus ?? 'new';
@@ -315,9 +397,16 @@ export const LeadsTab: React.FC<LeadsTabProps> = ({
   const isTestCall = (log: CallLog) =>
     Boolean(log.isTest || log.id.startsWith('call-live-') || log.id.startsWith('test-'));
 
-  const realLogs = callLogs.filter((c) => !isTestCall(c));
-  const testLogsCount = callLogs.length - realLogs.length;
-  const sourceLogs = showTestCalls ? callLogs : realLogs;
+  const mergedLogs = React.useMemo(() => {
+    if (serverFilteredLogs !== null) return serverFilteredLogs;
+    if (extraLogs.length === 0) return callLogs;
+    const seen = new Set(callLogs.map((c) => c.id));
+    return [...callLogs, ...extraLogs.filter((c) => !seen.has(c.id))];
+  }, [callLogs, extraLogs, serverFilteredLogs]);
+
+  const realLogs = mergedLogs.filter((c) => !isTestCall(c));
+  const testLogsCount = mergedLogs.length - realLogs.length;
+  const sourceLogs = showTestCalls ? mergedLogs : realLogs;
 
   const filteredLogs = sourceLogs.filter((log) => {
     const q = searchQuery.toLowerCase().trim();
@@ -340,7 +429,11 @@ export const LeadsTab: React.FC<LeadsTabProps> = ({
         ? getHandledStatus(log) !== 'done'
         : log.status === statusFilter;
 
-    return matchesQuery && matchesStatus;
+    const logDate = (log.timestamp || '').slice(0, 10);
+    const matchesDateFrom = !dateFrom || !logDate || logDate >= dateFrom;
+    const matchesDateTo = !dateTo || !logDate || logDate <= dateTo;
+
+    return matchesQuery && matchesStatus && matchesDateFrom && matchesDateTo;
   });
 
   const totalLeadsCount = realLogs.filter((c) => c.status === 'lead_captured').length;
@@ -971,20 +1064,52 @@ export const LeadsTab: React.FC<LeadsTabProps> = ({
           )}
         </div>
 
-        <div className="relative w-full lg:w-72">
-          <Search className="w-4 h-4 text-[#737373] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            type="search"
-            name="leadsSearch"
-            aria-label="Поиск по имени, номеру или услуге"
-            autoCorrect="off"
-            autoCapitalize="none"
-            spellCheck={false}
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Поиск по имени, номеру, услуге..."
-            className="w-full min-h-[40px] pl-9 pr-4 rounded-full bg-white border border-black/[0.08] focus:border-black text-base sm:text-[12.5px] text-black placeholder:text-[#8C8C8C] focus:outline-none transition-colors"
-          />
+        <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto">
+          <div className="flex items-center gap-1.5">
+            <input
+              type="date"
+              aria-label="Дата с"
+              value={dateFrom}
+              onChange={(e) => setDateFrom(e.target.value)}
+              className="min-h-[40px] px-3 rounded-full bg-white border border-black/[0.08] focus:border-black text-[12px] font-mono text-black focus:outline-none"
+            />
+            <span className="text-xs text-[#737373]">—</span>
+            <input
+              type="date"
+              aria-label="Дата по"
+              value={dateTo}
+              onChange={(e) => setDateTo(e.target.value)}
+              className="min-h-[40px] px-3 rounded-full bg-white border border-black/[0.08] focus:border-black text-[12px] font-mono text-black focus:outline-none"
+            />
+            {isDateFiltered && (
+              <button
+                type="button"
+                onClick={() => {
+                  setDateFrom('');
+                  setDateTo('');
+                }}
+                className="min-h-[34px] px-2.5 rounded-full bg-[#F5F5F5] hover:bg-black hover:text-white text-[11px] font-semibold text-[#525252] transition-colors cursor-pointer"
+              >
+                Сбросить
+              </button>
+            )}
+          </div>
+
+          <div className="relative flex-1 lg:flex-none lg:w-64">
+            <Search className="w-4 h-4 text-[#737373] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="search"
+              name="leadsSearch"
+              aria-label="Поиск по имени, номеру или услуге"
+              autoCorrect="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Поиск по имени, номеру, услуге..."
+              className="w-full min-h-[40px] pl-9 pr-4 rounded-full bg-white border border-black/[0.08] focus:border-black text-base sm:text-[12.5px] text-black placeholder:text-[#8C8C8C] focus:outline-none transition-colors"
+            />
+          </div>
         </div>
       </search>
 
@@ -1258,6 +1383,21 @@ export const LeadsTab: React.FC<LeadsTabProps> = ({
               </article>
             );
           })
+        )}
+
+        {!allowIntegrationSettings && serverHasMore && (
+          <div className="pt-2 flex justify-center">
+            <button
+              type="button"
+              disabled={isLoadingMore}
+              onClick={() => void handleLoadMoreCalls()}
+              className="min-h-[42px] px-6 rounded-full bg-white hover:bg-black hover:text-white border border-black/[0.14] text-black text-[12.5px] font-semibold transition-colors cursor-pointer disabled:opacity-50"
+            >
+              {isLoadingMore
+                ? 'Загрузка звонков…'
+                : `Загрузить ещё (показано ${mergedLogs.length}${serverTotal ? ` из ${serverTotal}` : ''})`}
+            </button>
+          </div>
         )}
       </div>
     </div>

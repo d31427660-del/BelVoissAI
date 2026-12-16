@@ -102,19 +102,18 @@ export class VoiceSimulator {
         }
 
         const spokenText = text;
-        const isMaleVoice = voiceName === 'maxim' || (voiceName as string) === 'dmitry';
+        const isMaleVoice = voiceName === 'maxim';
         const key = this.normalizeKey(voiceName, spokenText);
         const rawKey = this.normalizeKey(voiceName, text);
 
-        // Строго соблюдаем соответствие пола и имени голоса:
-        // мужской голос (maxim/dmitry) никогда не должен проигрывать женский кэш anna или файлы с "меня зовут Анна"
+        // Строго соблюдаем соответствие пола и имени голоса (2 голоса: anna / maxim):
+        // мужской голос (maxim) никогда не должен проигрывать женский кэш anna или файлы с "меня зовут Анна"
         let cachedPath: string | undefined;
         if (isMaleVoice) {
           const textMentionsAnna = /меня зовут анна/i.test(spokenText);
           if (!textMentionsAnna) {
             const maximKey = this.normalizeKey('maxim', spokenText);
-            const dmitryKey = this.normalizeKey('dmitry', spokenText);
-            const candidate = manifest[key] || manifest[maximKey] || manifest[dmitryKey] || manifest[rawKey];
+            const candidate = manifest[key] || manifest[maximKey] || manifest[rawKey];
             // Отбрасываем старые ошибочные файлы, где мужской ключ мог указывать на женскую озвучку
             if (candidate && !candidate.includes('anna_') && !candidate.includes('dmitry_545877cbb576') && !candidate.includes('dmitry_6f46a453b881')) {
               cachedPath = candidate;
@@ -122,7 +121,7 @@ export class VoiceSimulator {
           }
         } else {
           const annaKey = this.normalizeKey('anna', spokenText);
-          const textWithAnna = spokenText.replace(/меня зовут (Максим|Дмитрий)/gi, 'меня зовут Анна');
+          const textWithAnna = spokenText.replace(/меня зовут Максим/gi, 'меня зовут Анна');
           const annaVariantKey = this.normalizeKey('anna', textWithAnna);
           cachedPath = manifest[key] || manifest[annaKey] || manifest[annaVariantKey] || manifest[rawKey];
         }
