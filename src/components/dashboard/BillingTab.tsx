@@ -31,13 +31,16 @@ export const BillingTab: React.FC<BillingTabProps> = ({ user }) => {
   const defaultTargetInvoice = unpaidClosedInvoices[0] || currentOpenInvoice;
   const freeMinutesRemaining = billing?.freeMinutesRemaining ?? user.balanceMinutes ?? 0;
 
+  const effectiveRateByn = user.ratePerMinute && user.ratePerMinute > 0 ? user.ratePerMinute : 0.65;
+  const creditLimitByn = billing?.creditLimitByn && billing.creditLimitByn > 0 ? billing.creditLimitByn : 100;
+
   const billableMinsThisMonth = currentOpenInvoice?.billableMinutes ?? 0;
   const unpaidDebtByn = billing
     ? billing.unpaidDebtByn
-    : +(billableMinsThisMonth * FIXED_RATE_BYN).toFixed(2);
+    : +(billableMinsThisMonth * effectiveRateByn).toFixed(2);
   const isSuspended =
-    billing?.billingStatus === 'suspended' || unpaidDebtByn >= FIXED_LIMIT_BYN;
-  const limitPercent = Math.min(100, Math.max(0, (unpaidDebtByn / FIXED_LIMIT_BYN) * 100));
+    billing?.billingStatus === 'suspended' || unpaidDebtByn >= creditLimitByn;
+  const limitPercent = Math.min(100, Math.max(0, (unpaidDebtByn / creditLimitByn) * 100));
 
   const [paymentMethod, setPaymentMethod] = useState<'card' | 'erip' | 'bank'>('card');
   const [copiedIban, setCopiedIban] = useState(false);
@@ -172,7 +175,7 @@ export const BillingTab: React.FC<BillingTabProps> = ({ user }) => {
         <td>Услуги доступа к голосовому ИИ-администратору телефонных вызовов Voxi.by за ${esc(inv.periodYm)}</td>
         <td class="center">${inv.billableMinutes.toFixed(2)}</td>
         <td class="center">мин.</td>
-        <td class="right">${FIXED_RATE_BYN.toFixed(2)}</td>
+        <td class="right">${(inv.ratePerMinute && inv.ratePerMinute > 0 ? inv.ratePerMinute : effectiveRateByn).toFixed(2)}</td>
         <td class="right"><strong>${inv.totalAmountByn.toFixed(2)}</strong></td>
       </tr>
     </tbody>
@@ -252,7 +255,7 @@ export const BillingTab: React.FC<BillingTabProps> = ({ user }) => {
         <td>Услуги доступа к голосовому ИИ-администратору телефонных вызовов Voxi.by за ${esc(inv.periodYm)}</td>
         <td class="center">${inv.billableMinutes.toFixed(2)}</td>
         <td class="center">мин.</td>
-        <td class="right">${FIXED_RATE_BYN.toFixed(2)}</td>
+        <td class="right">${(inv.ratePerMinute && inv.ratePerMinute > 0 ? inv.ratePerMinute : effectiveRateByn).toFixed(2)}</td>
         <td class="right"><strong>${dueAmount.toFixed(2)}</strong></td>
       </tr>
     </tbody>
@@ -356,7 +359,7 @@ export const BillingTab: React.FC<BillingTabProps> = ({ user }) => {
                   isSuspended ? 'bg-[#FE432A] text-white' : 'bg-[#6BFF91] text-black'
                 }`}
               >
-                {isSuspended ? 'Пауза · лимит 100 BYN' : 'Линия активна'}
+                {isSuspended ? `Пауза · лимит ${creditLimitByn} BYN` : 'Линия активна'}
               </span>
             </div>
             <div className="font-display text-3xl font-bold text-white tracking-[-0.035em] tabular-nums">
@@ -373,7 +376,7 @@ export const BillingTab: React.FC<BillingTabProps> = ({ user }) => {
                 />
               </div>
               <p className="text-[11px] text-white/60 font-mono">
-                Порог безопасности счёта: 100.00 BYN
+                Порог безопасности счёта: {creditLimitByn.toFixed(2)} BYN
               </p>
             </div>
           </div>
@@ -401,14 +404,14 @@ export const BillingTab: React.FC<BillingTabProps> = ({ user }) => {
           <div className="p-4 sm:p-5 rounded-[18px] bg-white/[0.06] border border-white/10 space-y-2">
             <div className="flex items-center justify-between gap-2">
               <span className="font-mono text-[10px] uppercase tracking-[0.08em] text-white/60">
-                Единый тариф
+                {effectiveRateByn !== 0.65 || creditLimitByn !== 100 ? 'Индивидуальный тариф' : 'Единый тариф'}
               </span>
               <span className="font-mono text-[10px] font-bold text-black bg-[#D8E738] px-2 py-0.5 rounded-full">
                 0 BYN / мес
               </span>
             </div>
             <div className="font-display text-3xl font-bold text-white tracking-[-0.035em] tabular-nums">
-              0.65{' '}
+              {effectiveRateByn.toFixed(2)}{' '}
               <span className="font-mono text-[13px] font-normal text-white/55">BYN / мин</span>
             </div>
             <p className="text-[11.5px] text-white/65">

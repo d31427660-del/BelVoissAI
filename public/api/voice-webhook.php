@@ -313,7 +313,7 @@ if ($msgType === 'assistant-request') {
         voxi_json(['allow' => false, 'reason' => 'client_not_matched'], 200);
     }
 
-    $stmtU = $pdo->prepare('SELECT billing_status FROM users WHERE id = ? LIMIT 1');
+    $stmtU = $pdo->prepare('SELECT billing_status, credit_limit_byn FROM users WHERE id = ? LIMIT 1');
     $stmtU->execute([$userId]);
     $uRow = $stmtU->fetch();
     if (!is_array($uRow)) {
@@ -330,7 +330,7 @@ if ($msgType === 'assistant-request') {
     $isSuspended = ((string)($uRow['billing_status'] ?? 'active')) === 'suspended';
     if (!$isSuspended) {
         $liveDebt = voxi_calculate_unpaid_debt($pdo, $userId);
-        if ($liveDebt >= VOXI_FIXED_CREDIT_LIMIT_BYN) {
+        if ($liveDebt >= voxi_user_credit_limit_byn($uRow)) {
             $isSuspended = true;
             try {
                 voxi_sync_user_billing_status($pdo, $userId);
@@ -608,7 +608,7 @@ try {
     $companyPhone = (string)($agentRow['phone'] ?? '');
 
     $isFreeShortOrVoicemail = (str_contains($endedReason, 'voicemail') || $durationSec <= 5);
-    $rate = VOXI_FIXED_RATE_PER_MINUTE;
+    $rate = voxi_user_rate_per_minute($userRow);
     $exactMinutes = $isFreeShortOrVoicemail ? 0.0 : ($durationSec / 60.0);
     $usedMinutes = $isFreeShortOrVoicemail ? 0.0 : round($exactMinutes, 2);
     $costByn = $isFreeShortOrVoicemail ? 0.0 : round($exactMinutes * $rate, 2);

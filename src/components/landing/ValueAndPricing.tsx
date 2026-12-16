@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import {
   CheckCircleIcon,
   ArrowRightUpIcon,
@@ -6,6 +6,7 @@ import {
   AltArrowDownIcon,
 } from '@solar-icons/react/bold-duotone';
 import { ScrollReveal } from './ScrollReveal';
+import { trackGoal } from '../../lib/analytics';
 
 interface ValueAndPricingProps {
   onOpenAuth: () => void;
@@ -23,6 +24,14 @@ export const ValueAndPricing: React.FC<ValueAndPricingProps> = ({
   const [conversionPercent, setConversionPercent] = useState<number>(25);
   const [marginPercent, setMarginPercent] = useState<number>(100); // 100 = оборот (выручка), 40 = маржа 40%
   const [showAdvancedCalc, setShowAdvancedCalc] = useState<boolean>(false);
+  const trackedRoiRef = useRef(false);
+
+  const notifyRoiUsed = () => {
+    if (!trackedRoiRef.current) {
+      trackedRoiRef.current = true;
+      trackGoal('roi_calculator_used');
+    }
+  };
 
   // Calculator math (unified 0.65 BYN/min postpaid rate, 0 BYN/mo fixed fee)
   const callsPerMonth = callsPerDay * 30;
@@ -91,7 +100,10 @@ export const ValueAndPricing: React.FC<ValueAndPricingProps> = ({
                       value={callsPerDay}
                       aria-valuetext={`${callsPerDay} входящих звонков в день`}
                       style={sliderStyle(5, 150, callsPerDay)}
-                      onChange={(e) => setCallsPerDay(Number(e.target.value))}
+                      onChange={(e) => {
+                        setCallsPerDay(Number(e.target.value));
+                        notifyRoiUsed();
+                      }}
                       className="voxi-editorial-slider"
                     />
                     <div className="flex justify-between font-mono text-[10.5px] text-[#737373]">
@@ -124,7 +136,10 @@ export const ValueAndPricing: React.FC<ValueAndPricingProps> = ({
                       value={missedPercent}
                       aria-valuetext={`${missedPercent} процентов пропущенных вызовов`}
                       style={sliderStyle(5, 50, missedPercent)}
-                      onChange={(e) => setMissedPercent(Number(e.target.value))}
+                      onChange={(e) => {
+                        setMissedPercent(Number(e.target.value));
+                        notifyRoiUsed();
+                      }}
                       className="voxi-editorial-slider voxi-editorial-slider--vermilion"
                     />
                     <div className="flex justify-between font-mono text-[10.5px] text-[#737373]">
@@ -156,7 +171,10 @@ export const ValueAndPricing: React.FC<ValueAndPricingProps> = ({
                       value={averageCheck}
                       aria-valuetext={`${averageCheck} белорусских рублей`}
                       style={sliderStyle(20, 500, averageCheck)}
-                      onChange={(e) => setAverageCheck(Number(e.target.value))}
+                      onChange={(e) => {
+                        setAverageCheck(Number(e.target.value));
+                        notifyRoiUsed();
+                      }}
                       className="voxi-editorial-slider"
                     />
                     <div className="flex justify-between font-mono text-[10.5px] text-[#737373]">

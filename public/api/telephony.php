@@ -11,24 +11,19 @@ if (strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET')) !== 'POST') {
 
 $body = voxi_read_json_body();
 
-// Проверяем авторизацию: мастер-админ (#admin, с проверкой отзыва токена) ИЛИ авторизованная сессия клиента
 $isAdmin = voxi_verify_admin_request($VOXI_CONFIG, $body, false);
+if (!$isAdmin) {
+    voxi_json(['ok' => false, 'error' => 'Настройка и диагностика телефонии доступны только администратору платформы'], 403);
+}
 
 $pdo = null;
 $authUser = null;
 if (voxi_is_db_configured($VOXI_CONFIG)) {
     try {
         $pdo = voxi_get_pdo($VOXI_CONFIG);
-        $authUser = voxi_find_authenticated_user($pdo);
     } catch (Throwable) {
-        if (!$isAdmin) {
-            voxi_json(['ok' => false, 'error' => 'Сервис временно недоступен'], 503);
-        }
+        // non-fatal for test_sip / test_telegram without DB
     }
-}
-
-if (!$isAdmin && !$authUser) {
-    voxi_json(['ok' => false, 'error' => 'Требуется авторизация администратора или вход в кабинет'], 401);
 }
 
 $action = trim((string)($body['action'] ?? ''));

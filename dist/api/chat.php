@@ -9,8 +9,28 @@ if (strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET')) !== 'POST') {
     voxi_json(['error' => 'Method Not Allowed'], 405);
 }
 
-// Защита квоты YandexGPT Lite: не более 20 диалоговых реплик в минуту на IP
-voxi_enforce_rate_limit('chat', 20, 60);
+$body = voxi_read_json_body();
+$mode = ($body['mode'] ?? 'dialogue') === 'generate_prompt' ? 'generate_prompt' : 'dialogue';
+$isAdmin = voxi_verify_admin_request($VOXI_CONFIG, $body, false);
+
+if ($mode === 'generate_prompt' && !$isAdmin) {
+    voxi_json(['ok' => false, 'error' => 'Генерация системного промпта доступна только инженеру Voxi.by'], 403);
+}
+
+$authUser = null;
+if (!$isAdmin && voxi_extract_session_token() !== '' && voxi_is_db_configured($VOXI_CONFIG)) {
+    try {
+        $authUser = voxi_find_authenticated_user(voxi_get_pdo($VOXI_CONFIG));
+    } catch (Throwable) {
+        $authUser = null;
+    }
+}
+
+if (!$isAdmin) {
+    // Защита квоты YandexGPT Lite: не более 12 реплик/мин на IP и общий часовой предохранитель
+    voxi_enforce_rate_limit('chat', 12, 60);
+    voxi_enforce_global_rate_limit('yandex_chat_hourly', 300, 3600);
+}
 
 $yandexApiKey = trim((string)($VOXI_CONFIG['yandex_api_key'] ?? ''));
 $yandexIamToken = trim((string)($VOXI_CONFIG['yandex_iam_token'] ?? ''));
@@ -36,10 +56,9 @@ if (is_file($cbFile)) {
     }
 }
 
-$body = voxi_read_json_body();
-$mode = ($body['mode'] ?? 'dialogue') === 'generate_prompt' ? 'generate_prompt' : 'dialogue';
 $ctx = isset($body['context']) && is_array($body['context']) ? $body['context'] : [];
 
+$isAnonDemo = (!$isAdmin && !$authUser);
 $voice = strtolower((string)($ctx['voice'] ?? 'anna'));
 $voiceNameMap = [
     'maxim' => 'Максим',
@@ -53,12 +72,12 @@ $city = mb_substr((string)($ctx['city'] ?? 'Минск'), 0, 60);
 $address = mb_substr((string)($ctx['address'] ?? ''), 0, 200);
 $workingHours = mb_substr((string)($ctx['workingHours'] ?? ''), 0, 160);
 $phone = mb_substr((string)($ctx['phone'] ?? ''), 0, 60);
-$pricing = mb_substr((string)($ctx['pricingAndServices'] ?? ''), 0, 1500);
-$kb = mb_substr((string)($ctx['knowledgeBase'] ?? ''), 0, 1500);
-$customPrompt = mb_substr((string)($ctx['systemPrompt'] ?? ''), 0, 2200);
+$pricing = mb_substr((string)($ctx['pricingAndServices'] ?? ''), 0, $isAnonDemo ? 700 : 1500);
+$kb = mb_substr((string)($ctx['knowledgeBase'] ?? ''), 0, $isAnonDemo ? 700 : 1500);
+$customPrompt = $isAnonDemo ? '' : mb_substr((string)($ctx['systemPrompt'] ?? ''), 0, 2200);
 
 // Формируем текстовую сводку активных модулей (объекты / ИИ-дежурный / команда / вопросы квалификации)
-$modulesCfg = isset($ctx['modulesConfig']) && is_array($ctx['modulesConfig']) ? $ctx['modulesConfig'] : null;
+$modulesCfg = (!$isAnonDemo && isset($ctx['modulesConfig']) && is_array($ctx['modulesConfig'])) ? $ctx['modulesConfig'] : null;
 $modulesTextParts = [];
 if (is_array($modulesCfg)) {
     $objMod = isset($modulesCfg['objects']) && is_array($modulesCfg['objects']) ? $modulesCfg['objects'] : null;
@@ -150,7 +169,7 @@ if ($mode === 'generate_prompt') {
 } else {
     $maxTokens = 240;
     $temperature = 0.35;
-    $query = mb_substr(trim((string)($body['query'] ?? '')), 0, 1500);
+    $query = mb_substr(trim((string)($body['query'] ?? '')), 0, $isAnonDemo ? 250 : 1500);
     if ($query === '') {
         voxi_json(['error' => 'Missing query'], 400);
     }
@@ -180,12 +199,14 @@ if ($mode === 'generate_prompt') {
     ]);
 
     $messages = [['role' => 'system', 'text' => implode("\n", $sysParts)]];
-    $rawHistory = isset($body['history']) && is_array($body['history']) ? array_slice($body['history'], -8) : [];
+    $historySlice = $isAnonDemo ? -6 : -8;
+    $historyMaxLen = $isAnonDemo ? 250 : 500;
+    $rawHistory = isset($body['history']) && is_array($body['history']) ? array_slice($body['history'], $historySlice) : [];
     foreach ($rawHistory as $item) {
         if (!is_array($item)) {
             continue;
         }
-        $txt = mb_substr(trim((string)($item['text'] ?? '')), 0, 500);
+        $txt = mb_substr(trim((string)($item['text'] ?? '')), 0, $historyMaxLen);
         if ($txt !== '') {
             $messages[] = [
                 'role' => ($item['speaker'] ?? '') === 'assistant' ? 'assistant' : 'user',

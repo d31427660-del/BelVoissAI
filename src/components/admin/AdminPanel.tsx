@@ -127,6 +127,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onExitToLanding }) => {
   const [editCity, setEditCity] = useState<string>('Минск');
   const [editSphere, setEditSphere] = useState<string>('');
   const [editBillingStatus, setEditBillingStatus] = useState<'active' | 'grace' | 'suspended'>('active');
+  const [editRatePerMinute, setEditRatePerMinute] = useState<string>('0.65');
+  const [editCreditLimitByn, setEditCreditLimitByn] = useState<string>('100');
   const [bonusMinutesInput, setBonusMinutesInput] = useState<string>('15');
   const [profileError, setProfileError] = useState<string | null>(null);
   const [isSavingProfile, setIsSavingProfile] = useState<boolean>(false);
@@ -579,6 +581,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onExitToLanding }) => {
     setEditCity(client.city || 'Минск');
     setEditSphere(client.businessSphere || '');
     setEditBillingStatus(client.billingStatus || 'active');
+    setEditRatePerMinute(String(client.ratePerMinute ?? 0.65));
+    setEditCreditLimitByn(String(client.creditLimitByn ?? 100));
     setBonusMinutesInput('15');
     setProfileError(null);
     setResetCredsResult(null);
@@ -599,6 +603,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onExitToLanding }) => {
         city: editCity.trim() || 'Минск',
         businessSphere: editSphere.trim(),
         billingStatus: editBillingStatus,
+        ratePerMinute: Number(editRatePerMinute),
+        creditLimitByn: Number(editCreditLimitByn),
       });
       if (!res.ok) {
         setProfileError(res.error || 'Не удалось сохранить профиль клиента');
@@ -615,6 +621,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onExitToLanding }) => {
                 email: editEmail.trim(),
                 phone: editOwnerPhone.trim(),
                 billingStatus: editBillingStatus,
+                ratePerMinute: Number(editRatePerMinute) || prev.ratePerMinute,
+                creditLimitByn: Number(editCreditLimitByn) || prev.creditLimitByn,
               }
             : null
         );
@@ -2567,6 +2575,36 @@ ${rowsHtml}
                     <option value="suspended">Приостановлен (suspended)</option>
                   </select>
                 </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                <div>
+                  <label className="block text-[#404040] mb-1 font-medium">Ставка минуты (BYN, без НДС)</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0.05"
+                    max="10"
+                    value={editRatePerMinute}
+                    onChange={(e) => setEditRatePerMinute(e.target.value)}
+                    className="w-full bg-[#F5F5F5] border border-black/[0.12] rounded-xl px-3.5 py-2 text-sm font-mono text-black focus:outline-none focus:border-black"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[#404040] mb-1 font-medium">Лимит постоплаты (BYN)</label>
+                  <input
+                    type="number"
+                    step="10"
+                    min="10"
+                    max="50000"
+                    value={editCreditLimitByn}
+                    onChange={(e) => setEditCreditLimitByn(e.target.value)}
+                    className="w-full bg-[#F5F5F5] border border-black/[0.12] rounded-xl px-3.5 py-2 text-sm font-mono text-black focus:outline-none focus:border-black"
+                  />
+                </div>
+                <p className="sm:col-span-2 text-[11px] text-[#6B7280] leading-snug">
+                  По умолчанию 0.65 BYN/мин и 100 BYN (мягкое SMS-уведомление уходит на 80% лимита).
+                </p>
               </div>
 
               <div className="flex items-center gap-2 pt-1">

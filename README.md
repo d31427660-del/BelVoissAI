@@ -31,7 +31,7 @@ flowchart TB
         T_SESS[("user_sessions\n(токены сессий, TTL 30 дней)")]
         T_ORDERS[("payment_orders\n(заказы bePaid, статус, защита от подмены)")]
         T_TX[("minute_transactions\n(транзакции начислений и списаний)")]
-        T_CALLS[("call_logs\n(журнал звонков, записи, резюме)")]
+        T_CALLS[("call_logs\n(журнал звонков, стенограммы, резюме)")]
         T_CONF[("assistants & integrations\n(промты, SIP, Telegram, CRM)")]
     end
 
@@ -94,7 +94,7 @@ flowchart TB
 6. **Защита телефонного вебхука (Voximplant.ru -> hoster.by)**:
    - Обязательная криптографическая проверка секретного ключа `VOXI_VOICE_WEBHOOK_SECRET` через `hash_equals()`.
    - Запросы без корректного секрета немедленно отклоняются кодом 401.
-   - Обработка речи выполняется строго в юрисдикциях с надлежащим уровнем защиты ПДн (Приказ НЦЗПД РБ № 14: РБ `hoster.by` + РФ `Voximplant.ru` и `Yandex AI Studio Realtime API`, без серверов в США).
+   - Базовый речевой контур работает строго в юрисдикциях с надлежащим уровнем защиты ПДн (Приказ НЦЗПД РБ № 14: РБ `hoster.by` + РФ `Voximplant.ru` и `Yandex AI Studio Realtime API`, без серверов в США; Google Calendar подключается опционально по выбору Заказчика по ст. 9 Закона № 99-З).
 
 ---
 

@@ -28,7 +28,15 @@ function voxi_get_or_create_open_invoice(PDO $pdo, array $userRow, ?string $peri
         return $row;
     }
 
-    $rate = VOXI_FIXED_RATE_PER_MINUTE;
+    if (!isset($userRow['rate_per_minute'])) {
+        $stmtRate = $pdo->prepare('SELECT rate_per_minute FROM users WHERE id = ? LIMIT 1');
+        $stmtRate->execute([$userId]);
+        $rateRow = $stmtRate->fetch();
+        if (is_array($rateRow)) {
+            $userRow['rate_per_minute'] = $rateRow['rate_per_minute'];
+        }
+    }
+    $rate = voxi_user_rate_per_minute($userRow);
     $subFee = VOXI_FIXED_SUBSCRIPTION_BYN;
     $invId = voxi_uuid();
     $shortId = strtoupper(substr(str_replace('-', '', $userId), 0, 4));
@@ -175,7 +183,9 @@ function voxi_record_postpaid_usage(
     $freeUsed = round(min($freeRemaining, $usedMinutes), 2);
     $billableMinutes = round(max(0.0, $usedMinutes - $freeUsed), 2);
 
-    $rate = VOXI_FIXED_RATE_PER_MINUTE;
+    $rate = voxi_user_rate_per_minute($userRow);
+    $creditLimit = voxi_user_credit_limit_byn($userRow);
+    $softWarningLimit = voxi_user_soft_warning_limit_byn($userRow);
 
     // Сначала блокируем/создаём текущий счёт месяца и пересчитываем точную накопленную сумму,
     // чтобы итоговая строка Акта (billable_minutes * 0.65 == total_amount_byn) всегда сходилась до копейки.
@@ -231,7 +241,7 @@ function voxi_record_postpaid_usage(
              spent_total_byn = spent_total_byn + ?,
              updated_at = NOW()
          WHERE id = ?'
-    )->execute([$freeUsed, $rate, VOXI_FIXED_CREDIT_LIMIT_BYN, $usedMinutes, $billableCost, $userId]);
+    )->execute([$freeUsed, $rate, $creditLimit, $usedMinutes, $billableCost, $userId]);
 
     $desc = "Обработка звонка {$callerNumber} ({$durationSec} сек, {$billableCost} BYN в счёт месяца)";
     $pdo->prepare(
@@ -249,10 +259,8 @@ function voxi_record_postpaid_usage(
     ]);
 
     // Двухступенчатый контроль порога постоплаты:
-    // 1) Мягкое уведомление на 80.00 BYN (бот продолжает принимать вызовы без остановки)
-    // 2) Защитная пауза на 100.00 BYN до оплаты текущего счёта в 1 клик
-    $softWarningLimit = defined('VOXI_SOFT_WARNING_LIMIT_BYN') ? VOXI_SOFT_WARNING_LIMIT_BYN : 80.00;
-    $creditLimit = VOXI_FIXED_CREDIT_LIMIT_BYN;
+    // 1) Мягкое уведомление на 80% лимита (бот продолжает принимать вызовы без остановки)
+    // 2) Защитная пауза на индивидуальном credit_limit_byn до оплаты текущего счёта в 1 клик
     $unpaidDebt = voxi_calculate_unpaid_debt($pdo, $userId);
     $limitExceeded = $unpaidDebt >= $creditLimit;
     $softWarningTriggered = !$limitExceeded && $prevUnpaidDebt < $softWarningLimit && $unpaidDebt >= $softWarningLimit;
@@ -361,7 +369,7 @@ function voxi_record_postpaid_usage(
  */
 function voxi_sync_user_billing_status(PDO $pdo, string $userId): void
 {
-    $stmtU = $pdo->prepare('SELECT billing_status FROM users WHERE id = ? LIMIT 1');
+    $stmtU = $pdo->prepare('SELECT billing_status, credit_limit_byn FROM users WHERE id = ? LIMIT 1');
     $stmtU->execute([$userId]);
     $u = $stmtU->fetch();
     if (!is_array($u)) {
@@ -373,9 +381,10 @@ function voxi_sync_user_billing_status(PDO $pdo, string $userId): void
     $overdueCount = (int)$stmtOver->fetchColumn();
 
     $debt = voxi_calculate_unpaid_debt($pdo, $userId);
+    $creditLimit = voxi_user_credit_limit_byn($u);
     $wasSuspended = ((string)($u['billing_status'] ?? 'active')) === 'suspended';
 
-    if ($overdueCount === 0 && $debt < VOXI_FIXED_CREDIT_LIMIT_BYN) {
+    if ($overdueCount === 0 && $debt < $creditLimit) {
         $pdo->prepare("UPDATE users SET billing_status = 'active', updated_at = NOW() WHERE id = ?")
             ->execute([$userId]);
         if ($wasSuspended) {
@@ -430,15 +439,23 @@ function voxi_close_month_and_check_overdue(PDO $pdo, ?string $forcePeriodYm = n
             $targetYm = ((string)$inv['period_ym'] === $currentYm)
                 ? date('Y-m', strtotime($currentYm . '-01 +1 month'))
                 : $currentYm;
-            $carryMinutes = round($remainingDue / $rate, 2);
+            $invRate = round((float)($inv['rate_per_minute'] ?? 0), 2);
+            if ($invRate < 0.05) {
+                $invRate = $rate;
+            }
+            $carryMinutes = round($remainingDue / $invRate, 2);
             $oldBillableMins = round((float)$inv['billable_minutes'], 2);
             $settledMinutes = round(max(0.0, $oldBillableMins - $carryMinutes), 2);
             $settledAmount = round($paidEarly, 2);
 
             $nextInv = voxi_get_or_create_open_invoice($pdo, ['id' => $uid], $targetYm);
             if (!empty($nextInv['id'])) {
+                $nextRate = round((float)($nextInv['rate_per_minute'] ?? 0), 2);
+                if ($nextRate < 0.05) {
+                    $nextRate = $invRate;
+                }
                 $nextBillableMins = round((float)($nextInv['billable_minutes'] ?? 0) + $carryMinutes, 2);
-                $nextMinutesAmount = round($nextBillableMins * $rate, 2);
+                $nextMinutesAmount = round($nextBillableMins * $nextRate, 2);
 
                 $pdo->prepare(
                     'UPDATE monthly_invoices
@@ -576,7 +593,7 @@ function voxi_build_billing_summary(PDO $pdo, array $userRow): array
             'invoiceNumber' => (string)$r['invoice_number'],
             'billableMinutes' => round((float)$r['billable_minutes'], 2),
             'freeMinutesUsed' => round((float)$r['free_minutes_used'], 2),
-            'ratePerMinute' => VOXI_FIXED_RATE_PER_MINUTE,
+            'ratePerMinute' => (round((float)($r['rate_per_minute'] ?? 0), 2) >= 0.05) ? round((float)$r['rate_per_minute'], 2) : voxi_user_rate_per_minute($userRow),
             'minutesAmountByn' => round((float)$r['minutes_amount_byn'], 2),
             'subscriptionFeeByn' => 0.0,
             'paidEarlyByn' => $paidEarly,
@@ -599,7 +616,7 @@ function voxi_build_billing_summary(PDO $pdo, array $userRow): array
         'mode' => 'postpaid',
         'numberRentalMode' => 'own_sip',
         'monthlySubscriptionByn' => 0.0,
-        'creditLimitByn' => VOXI_FIXED_CREDIT_LIMIT_BYN,
+        'creditLimitByn' => voxi_user_credit_limit_byn($userRow),
         'billingStatus' => (string)($userRow['billing_status'] ?? 'active'),
         'freeMinutesRemaining' => round((float)($userRow['balance_minutes'] ?? 0), 2),
         'currentPeriodYm' => $currentYm,

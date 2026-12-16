@@ -1,15 +1,13 @@
-import React, { useState, useRef, useEffect, useMemo } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
   PhoneCallingRoundedIcon as PhoneCall,
   WalletMoneyIcon as Wallet,
   ClockCircleIcon as Clock,
-  PlayIcon as Play,
-  PauseIcon as Pause,
+  ChatRoundDotsIcon as MessageSquare,
   ShieldCheckIcon as ShieldCheck,
   AltArrowRightIcon as ChevronRight,
 } from '@solar-icons/react/bold-duotone';
-import { AgentConfig, CallLog, SipSettings, TelegramSettings, UserSession, VoiceId } from '../../types';
-import { VoiceSimulator } from '../../lib/speechSynth';
+import { AgentConfig, CallLog, SipSettings, TelegramSettings, UserSession } from '../../types';
 import { VOXI_CONTACTS, TelegramIcon } from '../../lib/contacts';
 import { StatCard } from '@/components/motion';
 
@@ -54,15 +52,7 @@ export const SimpleOverviewTab: React.FC<SimpleOverviewTabProps> = ({
   onNavigateTab,
   onToggleActive,
 }) => {
-  const [playingCallId, setPlayingCallId] = useState<string | null>(null);
-  const playbackRunRef = useRef(0);
-
-  useEffect(() => {
-    return () => {
-      playbackRunRef.current += 1;
-      VoiceSimulator.stop();
-    };
-  }, []);
+  const [expandedCallId, setExpandedCallId] = useState<string | null>(null);
 
   const realCalls = useMemo(
     () =>
@@ -80,7 +70,8 @@ export const SimpleOverviewTab: React.FC<SimpleOverviewTabProps> = ({
     : realCalls.reduce((sum, c) => sum + (c.dealValueByn || 0), 0);
   const recentCalls = realCalls.slice(0, 5);
   const unpaidDebtByn = user.billing?.unpaidDebtByn ?? 0;
-  const creditLimitByn = 100;
+  const creditLimitByn = user.billing?.creditLimitByn && user.billing.creditLimitByn > 0 ? user.billing.creditLimitByn : 100;
+  const effectiveRateByn = user.ratePerMinute && user.ratePerMinute > 0 ? user.ratePerMinute : 0.65;
   const isSuspended = user.billing?.billingStatus === 'suspended' || unpaidDebtByn >= creditLimitByn;
   const isBotOnline = agent.isActive && !isSuspended;
 
@@ -111,36 +102,6 @@ export const SimpleOverviewTab: React.FC<SimpleOverviewTabProps> = ({
     };
   }, [realCalls, leadsCount, savedRevenueByn, totalCalls]);
 
-  const handlePlayAudio = async (call: CallLog) => {
-    if (playingCallId === call.id) {
-      playbackRunRef.current += 1;
-      VoiceSimulator.stop();
-      setPlayingCallId(null);
-      return;
-    }
-
-    const runId = ++playbackRunRef.current;
-    VoiceSimulator.stop();
-    setPlayingCallId(call.id);
-
-    const botVoice: VoiceId = agent.voice === 'maxim' ? 'maxim' : 'anna';
-    const callerVoice: VoiceId = botVoice === 'maxim' ? 'anna' : 'maxim';
-    const turns =
-      call.transcript.length > 0
-        ? call.transcript
-        : [{ speaker: 'assistant' as const, text: call.summary, time: '0:01' }];
-
-    for (const turn of turns) {
-      if (playbackRunRef.current !== runId) return;
-      const voiceForTurn = turn.speaker === 'assistant' ? botVoice : callerVoice;
-      await VoiceSimulator.speak(turn.text, voiceForTurn);
-    }
-
-    if (playbackRunRef.current === runId) {
-      setPlayingCallId(null);
-    }
-  };
-
   return (
     <div className="space-y-5">
       {isSuspended && (
@@ -150,7 +111,7 @@ export const SimpleOverviewTab: React.FC<SimpleOverviewTabProps> = ({
         >
           <div className="space-y-1">
             <div className="font-display text-[15px] font-bold text-black">
-              Достигнут лимит постоплаты (100 BYN) — перехват звонков на паузе
+              Достигнут лимит постоплаты ({creditLimitByn} BYN) — перехват звонков на паузе
             </div>
             <p className="text-[13px] text-[#7F1D1D] leading-relaxed">
               Текущий счёт составляет <strong className="font-mono">{unpaidDebtByn.toFixed(2)} BYN</strong>. Оплатите счёт в 1 клик картой или через ЕРИП — линия включится автоматически.
@@ -188,7 +149,7 @@ export const SimpleOverviewTab: React.FC<SimpleOverviewTabProps> = ({
                 {isBotOnline
                   ? 'Перехват активен 24/7'
                   : isSuspended
-                  ? 'Пауза · порог 100 BYN'
+                  ? `Пауза · порог ${creditLimitByn} BYN`
                   : 'Поставлен на паузу'}
               </span>
 
@@ -294,10 +255,10 @@ export const SimpleOverviewTab: React.FC<SimpleOverviewTabProps> = ({
           <div>
             <div className="font-display text-3xl font-bold text-black tracking-[-0.035em] tabular-nums">
               {unpaidDebtByn.toFixed(2)}{' '}
-              <span className="text-base font-mono font-semibold text-[#737373]">/ 100 BYN</span>
+              <span className="font-mono text-base font-semibold text-[#737373]">/ {creditLimitByn} BYN</span>
             </div>
             <div className="text-[12px] text-[#737373] mt-1 flex items-center justify-between gap-2">
-              <span className="truncate">0 BYN/мес · 0.65 BYN/мин</span>
+              <span className="truncate">0 BYN/мес · {effectiveRateByn.toFixed(2)} BYN/мин</span>
               <span className="font-semibold text-black group-hover:translate-x-0.5 transition-transform shrink-0">
                 Оплата →
               </span>
@@ -341,57 +302,81 @@ export const SimpleOverviewTab: React.FC<SimpleOverviewTabProps> = ({
               </p>
             </div>
           ) : (
-            recentCalls.map((call) => (
-              <div
-                key={call.id}
-                className="p-3.5 sm:p-4 rounded-[16px] bg-[#F7F7F8] border border-black/[0.06] flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-              >
-                <div className="flex items-start sm:items-center gap-3 min-w-0">
-                  <button
-                    type="button"
-                    onClick={() => handlePlayAudio(call)}
-                    aria-label={playingCallId === call.id ? 'Остановить озвучку' : 'Озвучить расшифровку диалога'}
-                    className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
-                      playingCallId === call.id
-                        ? 'bg-black text-[#6BFF91]'
-                        : 'bg-white border border-black/[0.08] text-black hover:bg-black hover:text-white'
-                    }`}
-                    title="Озвучить расшифровку диалога (аудио по 99-З не хранится)"
-                  >
-                    {playingCallId === call.id ? (
-                      <Pause className="w-4 h-4" />
-                    ) : (
-                      <Play className="w-4 h-4 ml-0.5" />
-                    )}
-                  </button>
+            recentCalls.map((call) => {
+              const isExpanded = expandedCallId === call.id;
+              return (
+                <div
+                  key={call.id}
+                  className="p-3.5 sm:p-4 rounded-[16px] bg-[#F7F7F8] border border-black/[0.06] space-y-3"
+                >
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="flex items-start sm:items-center gap-3 min-w-0">
+                      <div className="w-10 h-10 rounded-full bg-white border border-black/[0.08] text-black flex items-center justify-center shrink-0">
+                        <PhoneCall className="w-4 h-4" />
+                      </div>
 
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-[13.5px] font-bold text-black">
-                        {call.callerName || 'Новый клиент'}
-                      </span>
-                      <span className="text-[12px] text-[#737373] font-mono">
-                        {call.callerNumber}
-                      </span>
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-[13.5px] font-bold text-black">
+                            {call.callerName || 'Новый клиент'}
+                          </span>
+                          <span className="text-[12px] text-[#737373] font-mono">
+                            {call.callerNumber}
+                          </span>
+                        </div>
+                        <p className="text-[12.5px] text-[#525252] line-clamp-1 mt-0.5">
+                          {call.summary}
+                        </p>
+                      </div>
                     </div>
-                    <p className="text-[12.5px] text-[#525252] line-clamp-1 mt-0.5">
-                      {call.summary}
-                    </p>
-                  </div>
-                </div>
 
-                <div className="flex items-center gap-2.5 sm:self-center pl-13 sm:pl-0 shrink-0">
-                  {call.dealValueByn > 0 && (
-                    <span className="font-mono text-[11px] font-bold text-black bg-white border border-black/[0.08] px-2.5 py-1 rounded-full tabular-nums">
-                      +{call.dealValueByn} BYN
-                    </span>
+                    <div className="flex items-center gap-2.5 sm:self-center pl-13 sm:pl-0 shrink-0">
+                      {call.dealValueByn > 0 && (
+                        <span className="font-mono text-[11px] font-bold text-black bg-white border border-black/[0.08] px-2.5 py-1 rounded-full tabular-nums">
+                          +{call.dealValueByn} BYN
+                        </span>
+                      )}
+                      <span className="font-mono text-[11px] text-[#737373] tabular-nums">
+                        {/^\d{4}-\d{2}-\d{2}\s+(.+)$/.exec(call.timestamp)?.[1] || call.timestamp}
+                      </span>
+                      {call.transcript && call.transcript.length > 0 && (
+                        <button
+                          type="button"
+                          aria-expanded={isExpanded}
+                          onClick={() => setExpandedCallId(isExpanded ? null : call.id)}
+                          className={`min-h-[32px] px-3 rounded-full text-[11.5px] font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer border ${
+                            isExpanded
+                              ? 'bg-black text-[#6BFF91] border-black'
+                              : 'bg-white hover:bg-black hover:text-white text-black border-black/[0.08]'
+                          }`}
+                        >
+                          <MessageSquare className="w-3.5 h-3.5" />
+                          <span>{isExpanded ? 'Скрыть' : 'Диалог'}</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {isExpanded && call.transcript && call.transcript.length > 0 && (
+                    <div className="p-3.5 rounded-[14px] bg-white border border-black/[0.06] space-y-2 text-[12px]">
+                      <div className="font-mono text-[10px] uppercase tracking-[0.06em] text-[#737373]">
+                        Текстовая стенограмма · аудио не хранится (Закон № 99‑З)
+                      </div>
+                      <div className="space-y-1.5">
+                        {call.transcript.map((t, idx) => (
+                          <div key={idx} className="leading-relaxed">
+                            <span className="font-semibold text-black">
+                              {t.speaker === 'assistant' ? 'ИИ-администратор' : 'Клиент'}:
+                            </span>{' '}
+                            <span className="text-[#404040]">{t.text}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
                   )}
-                  <span className="font-mono text-[11px] text-[#737373] tabular-nums">
-                    {/^\d{4}-\d{2}-\d{2}\s+(.+)$/.exec(call.timestamp)?.[1] || call.timestamp}
-                  </span>
                 </div>
-              </div>
-            ))
+              );
+            })
           )}
         </div>
       </section>
@@ -474,7 +459,7 @@ export const SimpleOverviewTab: React.FC<SimpleOverviewTabProps> = ({
       <div className="px-4 py-3 rounded-[14px] bg-white/70 border border-black/[0.05] text-[11.5px] text-[#737373] flex items-center gap-2.5">
         <ShieldCheck className="w-4 h-4 text-[#525252] shrink-0" />
         <span>
-          Обработка записей разговоров и персональных данных в соответствии с Законом РБ № 99‑З · ИП Беляков К.О. (УНП 193991846).
+          Обработка текстовых стенограмм вызовов и персональных данных (без хранения аудиозаписей) в соответствии с Законом РБ № 99‑З · ИП Беляков К.О. (УНП 193991846).
         </span>
       </div>
     </div>

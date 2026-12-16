@@ -186,7 +186,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
     user.callStats?.leadsCount ?? realCallLogs.filter((c) => c.status === 'lead_captured').length;
   const billing = user.billing;
   const unpaidDebtByn = billing ? billing.unpaidDebtByn : 0;
-  const creditLimitByn = 100;
+  const creditLimitByn = billing?.creditLimitByn && billing.creditLimitByn > 0 ? billing.creditLimitByn : 100;
   const isSuspended =
     billing?.billingStatus === 'suspended' ||
     (billing?.overdueInvoicesCount || 0) > 0 ||

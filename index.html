@@ -33,13 +33,10 @@
     <meta name="twitter:description" content="Голосовой ИИ-администратор 24/7 для бизнеса в Беларуси. Подключаем номер МТС, А1, Белтелеком. Посекундно 0,65 BYN/мин без НДС." />
     <meta name="twitter:image" content="https://voxi.by/og-image.png" />
 
-    <!-- Typography (Neo-grotesque Cyrillic Display + Clean UI Sans + Technical Mono) -->
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      rel="stylesheet"
-      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Manrope:wght@500;600;700;800&display=swap"
-    />
+    <!-- Self-hosted Cyrillic Display & UI Fonts (Zero external US font requests) -->
+    <link rel="preload" href="/fonts/manrope-cyrillic.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/fonts/inter-cyrillic.woff2" as="font" type="font/woff2" crossorigin />
+    <meta name="voxi-ym-id" content="" />
 
     <!-- Structured Data (JSON-LD for Yandex & Google) -->
     <script type="application/ld+json">
@@ -129,7 +126,7 @@
                 "name": "Где хранятся заявки, какие субпроцессоры обрабатывают речь и как учитывается Закон РБ № 99-З?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "База данных кабинета, карточки заявок, счета и текстовые сводки хранятся в Республике Беларусь (hoster.by) с автоудалением через 90 дней. Серверы США не используются: потоковая SIP-маршрутизация и обработка речи по TLS 1.3 идут строго в контуре белого списка НЦЗПД РБ (Приказ № 14 — ЕАЭС / РФ: ООО «Фастком» / Voximplant.ru и ООО «Яндекс.Облако» / Yandex AI Studio Realtime API, SpeechKit) без записи аудио и без дообучения моделей. Заказчик выступает Оператором ПДн, ИП Беляков К. О. — уполномоченным лицом по ст. 7 Закона № 99-З."
+                  "text": "База данных кабинета, карточки заявок, счета и текстовые сводки хранятся в Республике Беларусь (hoster.by) с автоудалением через 90 дней. Базовый речевой контур работает без серверов США: потоковая SIP-маршрутизация и обработка речи по TLS 1.3 идут строго в контуре белого списка НЦЗПД РБ (Приказ № 14 — ЕАЭС / РФ: ООО «Фастком» / Voximplant.ru и ООО «Яндекс.Облако» / Yandex AI Studio Realtime API, SpeechKit) без записи аудио и без дообучения моделей. Опциональная синхронизация с Google Calendar подключается исключительно по выбору и поручению Заказчика (ст. 9 Закона № 99-З). Заказчик выступает Оператором ПДн, ИП Беляков К. О. — уполномоченным лицом по ст. 7 Закона № 99-З."
                 }
               },
               {

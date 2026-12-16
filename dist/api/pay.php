@@ -23,7 +23,7 @@ voxi_enforce_rate_limit('one_click_pay', 12, 60);
 try {
     $pdo = voxi_get_pdo($VOXI_CONFIG);
     $stmt = $pdo->prepare(
-        'SELECT m.*, u.email, u.company_name, u.unp
+        'SELECT m.*, u.email, u.company_name, u.unp, u.rate_per_minute AS user_rate_per_minute
          FROM monthly_invoices m
          INNER JOIN users u ON u.id = m.user_id
          WHERE m.id = ?
@@ -60,7 +60,11 @@ try {
 
     $orderId = voxi_uuid();
     $orderKind = ((string)$inv['status'] === 'open') ? 'early_payment' : 'invoice_payment';
-    $minutes = round($remaining / VOXI_FIXED_RATE_PER_MINUTE, 2);
+    $effRate = round((float)($inv['rate_per_minute'] ?? 0), 2);
+    if ($effRate < 0.05) {
+        $effRate = voxi_user_rate_per_minute(['rate_per_minute' => $inv['user_rate_per_minute'] ?? 0]);
+    }
+    $minutes = round($remaining / $effRate, 2);
     $amountKopecks = (int)round($remaining * 100);
     $isTest = (bool)($VOXI_CONFIG['bepaid_test_mode'] ?? true);
 

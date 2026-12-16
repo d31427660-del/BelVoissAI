@@ -633,6 +633,8 @@ export async function ispAdminUpdateClientProfile(
     businessSphere?: string;
     city?: string;
     billingStatus?: 'active' | 'grace' | 'suspended';
+    ratePerMinute?: number;
+    creditLimitByn?: number;
   }
 ): Promise<{ ok: boolean; error?: string }> {
   try {

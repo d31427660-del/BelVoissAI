@@ -4,9 +4,54 @@ declare(strict_types=1);
 require_once __DIR__ . '/bootstrap.php';
 
 /**
- * Загрузка полного состояния личного кабинета пользователя из MySQL (ISPmanager)
+ * Загрузка полного состояния личного кабинета пользователя из MySQL (ISPmanager).
+ * При $includeSecrets = false вырезает пароли SIP, API-ключи и внутренний systemPrompt.
  */
-function voxi_load_workspace_bundle(PDO $pdo, array $userRow): array
+function voxi_sanitize_bundle_for_client(array $bundle): array
+{
+    if (isset($bundle['agent']) && is_array($bundle['agent'])) {
+        $bundle['agent']['systemPrompt'] = '';
+        if (isset($bundle['agent']['yclientsConfig']) && is_array($bundle['agent']['yclientsConfig'])) {
+            unset(
+                $bundle['agent']['yclientsConfig']['partnerToken'],
+                $bundle['agent']['yclientsConfig']['yclientsPartnerToken'],
+                $bundle['agent']['yclientsConfig']['googleOAuthToken']
+            );
+        }
+        if (isset($bundle['agent']['callerNotification']) && is_array($bundle['agent']['callerNotification'])) {
+            unset(
+                $bundle['agent']['callerNotification']['apiKey'],
+                $bundle['agent']['callerNotification']['apiLogin'],
+                $bundle['agent']['callerNotification']['webhookUrl']
+            );
+        }
+    }
+
+    if (isset($bundle['sipSettings']) && is_array($bundle['sipSettings'])) {
+        $sip = $bundle['sipSettings'];
+        unset($sip['sipPassword'], $sip['sipLogin'], $sip['sipServer']);
+        $bundle['sipSettings'] = $sip;
+    }
+
+    if (isset($bundle['telegramSettings']) && is_array($bundle['telegramSettings'])) {
+        $tg = $bundle['telegramSettings'];
+        unset($tg['botToken']);
+        if (!empty($tg['chatId'])) {
+            $tg['chatId'] = 'configured';
+        }
+        $bundle['telegramSettings'] = $tg;
+    }
+
+    if (isset($bundle['webhookSettings']) && is_array($bundle['webhookSettings'])) {
+        $wh = $bundle['webhookSettings'];
+        unset($wh['secretKey'], $wh['webhookUrl']);
+        $bundle['webhookSettings'] = $wh;
+    }
+
+    return $bundle;
+}
+
+function voxi_load_workspace_bundle(PDO $pdo, array $userRow, bool $includeSecrets = false): array
 {
     $userId = (string)$userRow['id'];
 
@@ -169,7 +214,7 @@ function voxi_load_workspace_bundle(PDO $pdo, array $userRow): array
     $formattedUser['billing'] = voxi_build_billing_summary($pdo, $userRow);
     $formattedUser['callStats'] = $callStats;
 
-    return [
+    $bundle = [
         'user' => $formattedUser,
         'agent' => $agent,
         'sipSettings' => $sipSettings,
@@ -177,6 +222,7 @@ function voxi_load_workspace_bundle(PDO $pdo, array $userRow): array
         'webhookSettings' => $webhookSettings,
         'callLogs' => $callLogs,
     ];
+    return $includeSecrets ? $bundle : voxi_sanitize_bundle_for_client($bundle);
 }
 
 function voxi_issue_session(PDO $pdo, string $userId): string
@@ -366,10 +412,10 @@ if ($action === 'admin_data') {
             'balanceMinutes' => round((float)($u['balance_minutes'] ?? 0), 2),
             'spentMinutesTotal' => round((float)($u['spent_minutes'] ?? 0), 2),
             'spentBynTotal' => round((float)($u['spent_total_byn'] ?? 0), 2),
-            'ratePerMinute' => VOXI_FIXED_RATE_PER_MINUTE,
+            'ratePerMinute' => voxi_user_rate_per_minute($u),
             'numberRentalMode' => 'own_sip',
             'monthlySubscriptionByn' => 0.00,
-            'creditLimitByn' => VOXI_FIXED_CREDIT_LIMIT_BYN,
+            'creditLimitByn' => voxi_user_credit_limit_byn($u),
             'billingStatus' => (string)($u['billing_status'] ?? 'active'),
             'unpaidDebtByn' => $debtByUser[$uid] ?? 0.0,
             'currentMonthMinutes' => is_array($curInv) ? round((float)$curInv['billable_minutes'], 2) : 0.0,
@@ -922,8 +968,24 @@ if ($action === 'admin_update_client_billing') {
         voxi_json(['ok' => false, 'error' => 'Не указан ID клиента'], 400);
     }
 
-    $creditLimit = VOXI_FIXED_CREDIT_LIMIT_BYN;
-    $ratePerMinute = VOXI_FIXED_RATE_PER_MINUTE;
+    $stmtCurU = $pdo->prepare('SELECT rate_per_minute, credit_limit_byn FROM users WHERE id = ? LIMIT 1');
+    $stmtCurU->execute([$targetClientId]);
+    $curURow = $stmtCurU->fetch() ?: [];
+
+    $creditLimit = isset($body['creditLimitByn']) && is_numeric($body['creditLimitByn'])
+        ? round((float)$body['creditLimitByn'], 2)
+        : voxi_user_credit_limit_byn($curURow);
+    if ($creditLimit < 10.00 || $creditLimit > 50000.00) {
+        voxi_json(['ok' => false, 'error' => 'Лимит постоплаты должен быть от 10 до 50 000 BYN'], 400);
+    }
+
+    $ratePerMinute = isset($body['ratePerMinute']) && is_numeric($body['ratePerMinute'])
+        ? round((float)$body['ratePerMinute'], 2)
+        : voxi_user_rate_per_minute($curURow);
+    if ($ratePerMinute < 0.05 || $ratePerMinute > 10.00) {
+        voxi_json(['ok' => false, 'error' => 'Ставка минуты должна быть от 0.05 до 10.00 BYN'], 400);
+    }
+
     $rentalMode = ((string)($body['numberRentalMode'] ?? 'own_sip')) === 'own_sip' ? 'own_sip' : 'rental';
     $subFee = VOXI_FIXED_SUBSCRIPTION_BYN;
     $billingStatus = in_array(($body['billingStatus'] ?? 'active'), ['active', 'grace', 'suspended'], true)
@@ -941,15 +1003,16 @@ if ($action === 'admin_update_client_billing') {
          WHERE id = ?'
     )->execute([$creditLimit, $ratePerMinute, $rentalMode, $subFee, $billingStatus, $targetClientId]);
 
-    // Обновим абонплату в текущем открытом счёте месяца
+    // Пересчитаем открытый счёт месяца по актуальной ставке клиента
     $pdo->prepare(
         "UPDATE monthly_invoices
          SET subscription_fee_byn = ?,
              rate_per_minute = ?,
-             total_amount_byn = minutes_amount_byn + ?,
+             minutes_amount_byn = ROUND(billable_minutes * ?, 2),
+             total_amount_byn = ROUND(billable_minutes * ?, 2) + ?,
              updated_at = NOW()
          WHERE user_id = ? AND period_ym = ? AND status = 'open'"
-    )->execute([$subFee, $ratePerMinute, $subFee, $targetClientId, date('Y-m')]);
+    )->execute([$subFee, $ratePerMinute, $ratePerMinute, $ratePerMinute, $subFee, $targetClientId, date('Y-m')]);
 
     if ($billingStatus === 'active') {
         $pdo->prepare('UPDATE assistants SET is_active = 1, updated_at = NOW() WHERE user_id = ?')
@@ -1232,6 +1295,19 @@ if ($action === 'admin_create_client') {
         'isActive' => true,
     ];
 
+    $clientRate = isset($body['ratePerMinute']) && is_numeric($body['ratePerMinute'])
+        ? round((float)$body['ratePerMinute'], 2)
+        : VOXI_FIXED_RATE_PER_MINUTE;
+    if ($clientRate < 0.05 || $clientRate > 10.00) {
+        voxi_json(['ok' => false, 'error' => 'Ставка минуты должна быть от 0.05 до 10.00 BYN'], 400);
+    }
+    $clientCreditLimit = isset($body['creditLimitByn']) && is_numeric($body['creditLimitByn'])
+        ? round((float)$body['creditLimitByn'], 2)
+        : VOXI_FIXED_CREDIT_LIMIT_BYN;
+    if ($clientCreditLimit < 10.00 || $clientCreditLimit > 50000.00) {
+        voxi_json(['ok' => false, 'error' => 'Лимит постоплаты должен быть от 10 до 50 000 BYN'], 400);
+    }
+
     $pdo->beginTransaction();
     try {
         $pdo->prepare(
@@ -1249,8 +1325,8 @@ if ($action === 'admin_create_client') {
             $ownerPhoneE164,
             $businessSphere,
             $niche,
-            VOXI_FIXED_RATE_PER_MINUTE,
-            VOXI_FIXED_CREDIT_LIMIT_BYN,
+            $clientRate,
+            $clientCreditLimit,
         ]);
 
         $pdo->prepare(
@@ -1379,7 +1455,7 @@ if ($action === 'admin_get_client_workspace') {
     if (!is_array($targetUser)) {
         voxi_json(['ok' => false, 'error' => 'Клиент не найден'], 404);
     }
-    $bundle = voxi_load_workspace_bundle($pdo, $targetUser);
+    $bundle = voxi_load_workspace_bundle($pdo, $targetUser, true);
     voxi_json(array_merge(['ok' => true], $bundle));
 }
 
@@ -1627,6 +1703,28 @@ if ($action === 'admin_update_client_profile') {
         voxi_json(['ok' => false, 'error' => 'Укажите корректный Email клиента'], 400);
     }
 
+    $ratePerMinute = voxi_user_rate_per_minute($targetUser);
+    if (array_key_exists('ratePerMinute', $body) && $body['ratePerMinute'] !== '' && $body['ratePerMinute'] !== null) {
+        if (!is_numeric($body['ratePerMinute'])) {
+            voxi_json(['ok' => false, 'error' => 'Укажите корректную ставку минуты (BYN)'], 400);
+        }
+        $ratePerMinute = round((float)$body['ratePerMinute'], 2);
+        if ($ratePerMinute < 0.05 || $ratePerMinute > 10.00) {
+            voxi_json(['ok' => false, 'error' => 'Ставка минуты должна быть от 0.05 до 10.00 BYN'], 400);
+        }
+    }
+
+    $creditLimitByn = voxi_user_credit_limit_byn($targetUser);
+    if (array_key_exists('creditLimitByn', $body) && $body['creditLimitByn'] !== '' && $body['creditLimitByn'] !== null) {
+        if (!is_numeric($body['creditLimitByn'])) {
+            voxi_json(['ok' => false, 'error' => 'Укажите корректный лимит постоплаты (BYN)'], 400);
+        }
+        $creditLimitByn = round((float)$body['creditLimitByn'], 2);
+        if ($creditLimitByn < 10.00 || $creditLimitByn > 50000.00) {
+            voxi_json(['ok' => false, 'error' => 'Лимит постоплаты должен быть от 10 до 50 000 BYN'], 400);
+        }
+    }
+
     if ($email !== mb_strtolower((string)$targetUser['email'])) {
         $chkEmail = $pdo->prepare('SELECT id FROM users WHERE email = ? AND id <> ? LIMIT 1');
         $chkEmail->execute([$email, $targetClientId]);
@@ -1641,7 +1739,7 @@ if ($action === 'admin_update_client_profile') {
     try {
         $pdo->prepare(
             'UPDATE users
-             SET company_name = ?, unp = ?, owner_phone = ?, email = ?, business_sphere = ?, billing_status = ?, updated_at = NOW()
+             SET company_name = ?, unp = ?, owner_phone = ?, email = ?, business_sphere = ?, billing_status = ?, rate_per_minute = ?, credit_limit_byn = ?, updated_at = NOW()
              WHERE id = ?'
         )->execute([
             $companyName,
@@ -1650,17 +1748,33 @@ if ($action === 'admin_update_client_profile') {
             $email,
             $businessSphere,
             $billingStatus,
+            $ratePerMinute,
+            $creditLimitByn,
             $targetClientId,
         ]);
+
+        $pdo->prepare(
+            "UPDATE monthly_invoices
+             SET rate_per_minute = ?,
+                 minutes_amount_byn = ROUND(billable_minutes * ?, 2),
+                 total_amount_byn = ROUND(billable_minutes * ?, 2) + subscription_fee_byn,
+                 updated_at = NOW()
+             WHERE user_id = ? AND period_ym = ? AND status = 'open'"
+        )->execute([$ratePerMinute, $ratePerMinute, $ratePerMinute, $targetClientId, date('Y-m')]);
 
         $pdo->prepare(
             'UPDATE assistants SET company_name = ?, city = ?, updated_at = NOW() WHERE user_id = ?'
         )->execute([$companyName, $city, $targetClientId]);
 
-        if ($billingStatus === 'suspended') {
+        $liveDebtAfter = voxi_calculate_unpaid_debt($pdo, $targetClientId);
+        if ($billingStatus === 'suspended' || $liveDebtAfter >= $creditLimitByn) {
+            if ($liveDebtAfter >= $creditLimitByn) {
+                $pdo->prepare("UPDATE users SET billing_status = 'suspended', updated_at = NOW() WHERE id = ?")
+                    ->execute([$targetClientId]);
+            }
             $pdo->prepare('UPDATE assistants SET is_active = 0, updated_at = NOW() WHERE user_id = ?')
                 ->execute([$targetClientId]);
-        } elseif ($billingStatus === 'active' && (string)($targetUser['billing_status'] ?? '') === 'suspended') {
+        } elseif ($billingStatus === 'active' && (string)($targetUser['billing_status'] ?? '') === 'suspended' && $liveDebtAfter < $creditLimitByn) {
             $pdo->prepare('UPDATE assistants SET is_active = 1, updated_at = NOW() WHERE user_id = ?')
                 ->execute([$targetClientId]);
         }
@@ -1846,7 +1960,8 @@ if ($action === 'update_call_lead_status') {
 if ($action === 'toggle_my_bot') {
     $isSuspended = ((string)($authUser['billing_status'] ?? 'active')) === 'suspended';
     if ($isSuspended) {
-        voxi_json(['ok' => false, 'error' => 'Линия приостановлена из-за достижения порога постоплаты 100 BYN. Пожалуйста, оплатите текущий счёт.'], 403);
+        $clientLimitInt = (int)round(voxi_user_credit_limit_byn($authUser));
+        voxi_json(['ok' => false, 'error' => "Линия приостановлена из-за достижения порога постоплаты {$clientLimitInt} BYN. Пожалуйста, оплатите текущий счёт."], 403);
     }
     $nextActive = !empty($body['isActive']) ? 1 : 0;
     $stmtCheck = $pdo->prepare('SELECT id FROM assistants WHERE user_id = ? LIMIT 1');

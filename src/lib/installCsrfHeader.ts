@@ -14,9 +14,17 @@ export function installCsrfHeader(): void {
       const rawUrl = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
       const url = new URL(rawUrl, window.location.origin);
       const method = (init?.method || (input instanceof Request ? input.method : 'GET')).toUpperCase();
-      if (url.origin === window.location.origin && url.pathname.startsWith('/api/') && method !== 'GET' && method !== 'HEAD') {
+      if (url.origin === window.location.origin && url.pathname.startsWith('/api/') && method !== 'HEAD') {
         const headers = new Headers(init?.headers || (input instanceof Request ? input.headers : undefined));
         headers.set('X-Requested-With', 'XMLHttpRequest');
+        try {
+          const adminToken = sessionStorage.getItem('voxi_admin_token');
+          if (adminToken && !headers.has('X-Admin-Token')) {
+            headers.set('X-Admin-Token', adminToken);
+          }
+        } catch {
+          // ignore storage errors
+        }
         return nativeFetch(input, { ...init, headers });
       }
     } catch {

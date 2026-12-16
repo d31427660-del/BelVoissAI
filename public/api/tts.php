@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/bootstrap.php';
-voxi_csrf_guard();
+voxi_csrf_guard(true);
 
 $method = strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET'));
 if ($method !== 'GET' && $method !== 'POST') {
@@ -11,10 +11,15 @@ if ($method !== 'GET' && $method !== 'POST') {
     exit('Method Not Allowed');
 }
 
-// Защита квоты Yandex SpeechKit: не более 30 запросов синтеза в минуту на IP
-voxi_enforce_rate_limit('tts', 30, 60);
-
 $body = $method === 'POST' ? voxi_read_json_body() : [];
+$isAdmin = voxi_verify_admin_request($VOXI_CONFIG, $body, false);
+
+if (!$isAdmin) {
+    // Защита квоты Yandex SpeechKit: не более 20 запросов в минуту на IP и общий часовой лимит
+    voxi_enforce_rate_limit('tts', 20, 60);
+    voxi_enforce_global_rate_limit('yandex_tts_hourly', 500, 3600);
+}
+
 $rawText = trim((string)($_GET['text'] ?? $body['text'] ?? ''));
 $voiceParam = strtolower(trim((string)($_GET['voice'] ?? $body['voice'] ?? 'anna')));
 
@@ -26,7 +31,7 @@ if ($rawText === '') {
 $cleanText = preg_replace('/\bBYN\b/iu', 'рублей', $rawText) ?? $rawText;
 $cleanText = str_replace(['"', '«', '»', '&', '<', '>'], ' ', $cleanText);
 $cleanText = trim(preg_replace('/\s+/u', ' ', $cleanText) ?? $cleanText);
-$cleanText = mb_substr($cleanText, 0, 600);
+$cleanText = mb_substr($cleanText, 0, $isAdmin ? 600 : 320);
 
 $voiceMapYandex = [
     'anna' => ['voice' => 'alena', 'emotion' => 'good'],
@@ -98,18 +103,24 @@ if (!$ycCircuitBroken && ($yandexApiKey !== '' || ($yandexIamToken !== '' && $ya
 
 // 2. Fallback: Neural TTS relay (если Yandex ключ ещё не прописан на хостинге)
 $fallbackUrl = trim((string)($VOXI_CONFIG['fallback_tts_url'] ?? ''));
-if ($fallbackUrl !== '') {
+$fallbackSafe = $fallbackUrl !== '' ? voxi_resolve_safe_webhook($fallbackUrl) : ['error' => 'empty', 'resolve' => []];
+if ($fallbackUrl !== '' && $fallbackSafe['error'] === null) {
     $target = $fallbackUrl
         . '?voice=' . rawurlencode($voiceParam)
         . '&text=' . rawurlencode($cleanText);
 
     $ch = curl_init($target);
-    curl_setopt_array($ch, [
+    $fbOpts = [
         CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_FOLLOWLOCATION => true,
+        CURLOPT_FOLLOWLOCATION => false,
+        CURLOPT_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS,
         CURLOPT_CONNECTTIMEOUT_MS => 1200,
         CURLOPT_TIMEOUT_MS => 2300,
-    ]);
+    ];
+    if (!empty($fallbackSafe['resolve'])) {
+        $fbOpts[CURLOPT_RESOLVE] = $fallbackSafe['resolve'];
+    }
+    curl_setopt_array($ch, $fbOpts);
     $audioBytes = curl_exec($ch);
     $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
     unset($ch);

@@ -136,21 +136,29 @@ function voxi_allowed_hosts(): array
  *     который мы не разрешаем.
  * Вебхуки платёжных/телефонных систем (server-to-server) эту функцию НЕ вызывают.
  */
-function voxi_csrf_guard(): void
+function voxi_csrf_guard(bool $checkGetToo = false): void
 {
     $method = strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET'));
-    if (in_array($method, ['GET', 'HEAD', 'OPTIONS'], true)) {
+    if (!$checkGetToo && in_array($method, ['GET', 'HEAD', 'OPTIONS'], true)) {
         return;
+    }
+    if ($checkGetToo && in_array($method, ['HEAD', 'OPTIONS'], true)) {
+        return;
+    }
+    $secFetchSite = strtolower(trim((string)($_SERVER['HTTP_SEC_FETCH_SITE'] ?? '')));
+    if ($secFetchSite !== '' && !in_array($secFetchSite, ['same-origin', 'none'], true)) {
+        voxi_json(['ok' => false, 'error' => 'Forbidden: cross-site request'], 403);
     }
     $source = trim((string)($_SERVER['HTTP_ORIGIN'] ?? ''));
     if ($source === '') {
         $source = trim((string)($_SERVER['HTTP_REFERER'] ?? ''));
     }
-    if ($source !== '') {
-        $host = strtolower((string)(parse_url($source, PHP_URL_HOST) ?? ''));
-        if (!in_array($host, voxi_allowed_hosts(), true)) {
-            voxi_json(['ok' => false, 'error' => 'Forbidden: cross-origin request'], 403);
-        }
+    if ($source === '') {
+        voxi_json(['ok' => false, 'error' => 'Forbidden: missing origin header'], 403);
+    }
+    $host = strtolower((string)(parse_url($source, PHP_URL_HOST) ?? ''));
+    if (!in_array($host, voxi_allowed_hosts(), true)) {
+        voxi_json(['ok' => false, 'error' => 'Forbidden: cross-origin request'], 403);
     }
     if (strtolower(trim((string)($_SERVER['HTTP_X_REQUESTED_WITH'] ?? ''))) !== 'xmlhttprequest') {
         voxi_json(['ok' => false, 'error' => 'Forbidden: missing CSRF header'], 403);
@@ -342,6 +350,44 @@ function voxi_enforce_rate_limit(string $bucket, int $maxAttempts = 10, int $win
         voxi_json([
             'ok' => false,
             'error' => "Слишком много попыток. Пожалуйста, подождите {$retryAfter} сек. перед повтором.",
+        ], 429);
+    }
+}
+
+function voxi_enforce_global_rate_limit(string $bucket, int $maxAttempts, int $windowSec = 3600): void
+{
+    $keyHash = substr(hash('sha256', $bucket), 0, 20);
+    $file = rtrim(sys_get_temp_dir(), DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . "voxi_grl_{$keyHash}.json";
+    $now = time();
+
+    $fp = @fopen($file, 'c+');
+    if (!is_resource($fp)) {
+        return;
+    }
+
+    @flock($fp, LOCK_EX);
+    $raw = @stream_get_contents($fp);
+    $state = is_string($raw) && $raw !== '' ? json_decode($raw, true) : null;
+
+    if (!is_array($state) || (int)($state['resetAt'] ?? 0) <= $now) {
+        $state = ['count' => 1, 'resetAt' => $now + $windowSec];
+    } else {
+        $state['count'] = (int)($state['count'] ?? 0) + 1;
+    }
+
+    @ftruncate($fp, 0);
+    @rewind($fp);
+    @fwrite($fp, (string)json_encode($state));
+    @fflush($fp);
+    @flock($fp, LOCK_UN);
+    @fclose($fp);
+
+    if ($state['count'] > $maxAttempts) {
+        $retryAfter = max(1, (int)$state['resetAt'] - $now);
+        header("Retry-After: {$retryAfter}");
+        voxi_json([
+            'ok' => false,
+            'error' => "Превышен общий лимит запросов сервиса. Повторите через {$retryAfter} сек.",
         ], 429);
     }
 }
@@ -740,6 +786,23 @@ function voxi_find_authenticated_user(PDO $pdo): ?array
     return is_array($row) ? $row : null;
 }
 
+function voxi_user_rate_per_minute(array $userRow): float
+{
+    $r = round((float)($userRow['rate_per_minute'] ?? 0), 2);
+    return ($r >= 0.05 && $r <= 10.00) ? $r : VOXI_FIXED_RATE_PER_MINUTE;
+}
+
+function voxi_user_credit_limit_byn(array $userRow): float
+{
+    $l = round((float)($userRow['credit_limit_byn'] ?? 0), 2);
+    return ($l >= 10.00 && $l <= 50000.00) ? $l : VOXI_FIXED_CREDIT_LIMIT_BYN;
+}
+
+function voxi_user_soft_warning_limit_byn(array $userRow): float
+{
+    return round(voxi_user_credit_limit_byn($userRow) * 0.80, 2);
+}
+
 function voxi_format_user_session(array $u): array
 {
     return [
@@ -750,7 +813,8 @@ function voxi_format_user_session(array $u): array
         'ownerPhone' => trim((string)($u['owner_phone'] ?? '')),
         'businessSphere' => trim((string)($u['business_sphere'] ?? '')),
         'balanceMinutes' => round((float)$u['balance_minutes'], 2),
-        'ratePerMinute' => VOXI_FIXED_RATE_PER_MINUTE,
+        'ratePerMinute' => voxi_user_rate_per_minute($u),
+        'creditLimitByn' => voxi_user_credit_limit_byn($u),
         'spentMinutes' => round((float)$u['spent_minutes'], 2),
         'isMock' => false,
     ];

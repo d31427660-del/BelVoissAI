@@ -93,7 +93,11 @@ if ($remaining < $minPay) {
 
 $targetInvoiceId = (string)$inv['id'];
 $orderKind = ((string)$inv['status'] === 'open') ? 'early_payment' : 'invoice_payment';
-$minutes = round($remaining / VOXI_FIXED_RATE_PER_MINUTE, 2);
+$effRate = round((float)($inv['rate_per_minute'] ?? 0), 2);
+if ($effRate < 0.05) {
+    $effRate = voxi_user_rate_per_minute($authUser);
+}
+$minutes = round($remaining / $effRate, 2);
 $amountByn = $remaining;
 $invNum = (string)$inv['invoice_number'];
 $periodYm = (string)$inv['period_ym'];

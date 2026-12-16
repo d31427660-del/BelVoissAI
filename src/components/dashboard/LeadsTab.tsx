@@ -4,8 +4,6 @@ import {
   SendSquareIcon as Send,
   CheckCircleIcon as CheckCircle2,
   CopyIcon as Copy,
-  PlayIcon as Play,
-  PauseIcon as Pause,
   MagnifierIcon as Search,
   AltArrowDownIcon as ChevronDown,
   CalendarIcon,
@@ -15,8 +13,7 @@ import {
   SoundwaveCircleIcon as Radio,
   SettingsIcon
 } from '@solar-icons/react/bold-duotone';
-import { CallLog, AgentConfig, TelegramSettings, WebhookSettings, VoiceId } from '../../types';
-import { VoiceSimulator } from '../../lib/speechSynth';
+import { CallLog, AgentConfig, TelegramSettings, WebhookSettings } from '../../types';
 import { sendTestTelegramCard } from '../../lib/voiceEngineService';
 import { YclientsService } from '../../lib/yclientsService';
 import { ispUpdateCallLeadStatus } from '../../lib/ispDbClient';
@@ -149,10 +146,6 @@ export const LeadsTab: React.FC<LeadsTabProps> = ({
   const [statusFilter, setStatusFilter] = useState<'all' | 'unhandled' | 'lead_captured' | 'consultation' | 'forwarded'>('all');
   const [showTestCalls, setShowTestCalls] = useState(false);
   const [expandedCallId, setExpandedCallId] = useState<string | null>(null);
-
-  // Audio playback states
-  const [playingCallId, setPlayingCallId] = useState<string | null>(null);
-  const playbackRunRef = useRef(0);
   const [copiedPhoneId, setCopiedPhoneId] = useState<string | null>(null);
   const [handledOverrides, setHandledOverrides] = useState<Record<string, 'new' | 'in_progress' | 'done'>>({});
 
@@ -218,13 +211,6 @@ export const LeadsTab: React.FC<LeadsTabProps> = ({
     URL.revokeObjectURL(url);
   };
 
-  useEffect(() => {
-    return () => {
-      playbackRunRef.current += 1;
-      VoiceSimulator.stop();
-    };
-  }, []);
-
   const handleCopyPhone = (id: string, phone: string, e: React.MouseEvent) => {
     e.stopPropagation();
     try {
@@ -233,37 +219,6 @@ export const LeadsTab: React.FC<LeadsTabProps> = ({
       setTimeout(() => setCopiedPhoneId(null), 2000);
     } catch {
       // ignore clipboard errors
-    }
-  };
-
-  const handlePlayAudio = async (call: CallLog, e: React.MouseEvent) => {
-    e.stopPropagation();
-    if (playingCallId === call.id) {
-      playbackRunRef.current += 1;
-      VoiceSimulator.stop();
-      setPlayingCallId(null);
-      return;
-    }
-
-    const runId = ++playbackRunRef.current;
-    VoiceSimulator.stop();
-    setPlayingCallId(call.id);
-
-    const botVoice: VoiceId = agent.voice === 'maxim' ? 'maxim' : 'anna';
-    const callerVoice: VoiceId = botVoice === 'maxim' ? 'anna' : 'maxim';
-    const turns =
-      call.transcript.length > 0
-        ? call.transcript
-        : [{ speaker: 'assistant' as const, text: call.summary, time: '0:01' }];
-
-    for (const turn of turns) {
-      if (playbackRunRef.current !== runId) return;
-      const voiceForTurn = turn.speaker === 'assistant' ? botVoice : callerVoice;
-      await VoiceSimulator.speak(turn.text, voiceForTurn);
-    }
-
-    if (playbackRunRef.current === runId) {
-      setPlayingCallId(null);
     }
   };
 
@@ -1082,7 +1037,6 @@ export const LeadsTab: React.FC<LeadsTabProps> = ({
               ? 'bg-[#FEF3DC] text-[#B26A00] border border-[#B26A00]/20'
               : 'bg-[#F5F5F5] text-[#525252] border border-black/[0.08]';
             const isExpanded = expandedCallId === log.id;
-            const isPlayingThis = playingCallId === log.id;
 
             return (
               <article
@@ -1182,19 +1136,22 @@ export const LeadsTab: React.FC<LeadsTabProps> = ({
                         </a>
                       )}
 
-                    <button
-                      type="button"
-                      onClick={(e) => handlePlayAudio(log, e)}
-                      title="Озвучить расшифровку диалога (аудио по Закону 99-З не хранится)"
-                      className={`min-h-[38px] px-4 rounded-full text-[12px] font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer border ${
-                        isPlayingThis
-                          ? 'bg-black text-[#6BFF91] border-black'
-                          : 'bg-[#F5F5F5] hover:bg-black hover:text-white text-black border border-black/[0.08]'
-                      }`}
-                    >
-                      {isPlayingThis ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-                      <span>{isPlayingThis ? 'Остановить' : 'Озвучить'}</span>
-                    </button>
+                    {log.transcript && log.transcript.length > 0 && (
+                      <button
+                        type="button"
+                        aria-expanded={isExpanded}
+                        onClick={() => setExpandedCallId(isExpanded ? null : log.id)}
+                        title="Текстовая стенограмма диалога (аудио по Закону 99-З не хранится)"
+                        className={`min-h-[38px] px-4 rounded-full text-[12px] font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer border ${
+                          isExpanded
+                            ? 'bg-black text-[#6BFF91] border-black'
+                            : 'bg-[#F5F5F5] hover:bg-black hover:text-white text-black border border-black/[0.08]'
+                        }`}
+                      >
+                        <MessageSquare className="w-3.5 h-3.5" />
+                        <span>{isExpanded ? 'Скрыть диалог' : 'Диалог'}</span>
+                      </button>
+                    )}
                   </div>
                 </div>
 

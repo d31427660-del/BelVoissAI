@@ -13,6 +13,7 @@ import { NicheLandingPage } from './components/landing/NicheLandingPage';
 import { Footer, LegalDocType } from './components/Footer';
 import { CookieConsentBanner } from './components/CookieConsentBanner';
 import { getNichePageByPath, NichePageConfig } from './lib/nichePages';
+import { initAnalyticsIfConsented, trackGoal, trackPageView } from './lib/analytics';
 import { BELARUS_BUSINESS_SPHERES } from './lib/belarusSpheres';
 import {
   DEFAULT_AGENT_CONFIG,
@@ -169,6 +170,7 @@ export function App() {
       if (typeof window !== 'undefined') {
         window.history.pushState({ view: 'niche', slug: nicheMatch.slug }, '', nicheMatch.slug);
         window.scrollTo({ top: 0, behavior: 'smooth' });
+        trackPageView(nicheMatch.slug, nicheMatch.title);
       }
       return;
     }
@@ -177,6 +179,7 @@ export function App() {
     if (typeof window !== 'undefined') {
       window.history.pushState({ view: 'landing' }, '', '/');
       window.scrollTo({ top: 0, behavior: 'smooth' });
+      trackPageView('/', 'Voxi.by — Голосовой ИИ-администратор для бизнеса в Беларуси');
     }
   };
 
@@ -232,10 +235,21 @@ export function App() {
   const [telegramSettings, setTelegramSettings] = useState<TelegramSettings>(DEFAULT_TELEGRAM_SETTINGS);
   const [webhookSettings, setWebhookSettings] = useState<WebhookSettings>(DEFAULT_WEBHOOK_SETTINGS);
 
+  // Init analytics strictly if user has already consented, and listen for consent changes
+  useEffect(() => {
+    initAnalyticsIfConsented();
+    const onConsent = () => {
+      initAnalyticsIfConsented();
+    };
+    window.addEventListener('voxi:cookie-consent', onConsent);
+    return () => window.removeEventListener('voxi:cookie-consent', onConsent);
+  }, []);
+
   // Track when user has already opened the interactive voice demo
   useEffect(() => {
     if (isVoiceTestModalOpen) {
       setHasTriedVoiceDemo(true);
+      trackGoal('voice_demo_opened');
     }
   }, [isVoiceTestModalOpen]);
 
@@ -489,35 +503,6 @@ export function App() {
           }
         })
         .catch(() => {});
-    }
-
-    // Автоматическая отправка лида в CRM / 1C / Make по внешнему Webhook (только для боевых звонков, не тестовых)
-    const isTestCall = Boolean(newLog.isTest || newLog.id.startsWith('call-live-') || newLog.id.startsWith('test-'));
-    if (!isTestCall && webhookSettings?.isEnabled && webhookSettings?.webhookUrl?.trim()) {
-      fetch('/api/dispatch-webhook', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Requested-With': 'XMLHttpRequest',
-        },
-        body: JSON.stringify({
-          webhookUrl: webhookSettings.webhookUrl.trim(),
-          secretKey: webhookSettings.secretKey?.trim(),
-          sendFormat: webhookSettings.sendFormat || 'json_standard',
-          isTest: isTestCall,
-          lead: {
-            clientName: newLog.callerName,
-            phone: newLog.callerNumber,
-            service: newLog.capturedData?.service || newLog.summary,
-            preferredDate: newLog.capturedData?.preferredDate,
-            dealValueByn: newLog.dealValueByn,
-            summary: newLog.summary,
-            timestamp: newLog.timestamp,
-            transcript: newLog.transcript,
-            urgency: newLog.capturedData?.urgency
-          }
-        })
-      }).catch(() => {});
     }
   };
 

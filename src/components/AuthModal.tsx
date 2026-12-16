@@ -26,6 +26,7 @@ import { BusinessNiche, UserSession, VoiceId } from '../types';
 import { LegalDocType } from './Footer';
 import { BusinessSpherePicker } from './BusinessSpherePicker';
 import { LoadingSuccessButton } from '@/components/motion';
+import { trackGoal } from '../lib/analytics';
 
 export type AuthModalMode = 'lead' | 'signin' | 'signup' | 'reset' | 'confirm_reset';
 
@@ -460,6 +461,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         utmTerm: leadContext?.utmTerm,
       });
       setLeadSuccessMessage(res.message);
+      trackGoal('lead_submitted', { sphere: businessSphere.trim(), channel: contactChannel });
     } catch (err: unknown) {
       setServerErrorMessage(
         err instanceof Error
@@ -520,6 +522,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       }
 
       const bundle = await ispSignIn(trimmedEmail, password);
+      trackGoal('auth_login_success');
       onLoginSuccess(bundle.user, bundle);
       onClose('authenticated');
     } catch (err: unknown) {

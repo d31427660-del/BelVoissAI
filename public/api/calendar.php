@@ -33,9 +33,28 @@ if (!$isAdmin) {
 voxi_enforce_rate_limit('calendar', 25, 60);
 
 $action = trim((string)($body['action'] ?? 'check_slots'));
-$platform = trim((string)($body['platform'] ?? 'yclients'));
-$companyId = trim((string)($body['companyId'] ?? ''));
-$partnerToken = trim((string)($body['partnerToken'] ?? ''));
+
+if ($isAdmin) {
+    $platform = trim((string)($body['platform'] ?? 'yclients'));
+    $companyId = trim((string)($body['companyId'] ?? ''));
+    $partnerToken = trim((string)($body['partnerToken'] ?? ''));
+} else {
+    if ($action === 'test_connection') {
+        voxi_json(['ok' => false, 'error' => 'Проверка подключения календаря доступна только администратору'], 403);
+    }
+    $stmtA = $pdo->prepare('SELECT config_json FROM assistants WHERE user_id = ? LIMIT 1');
+    $stmtA->execute([(string)$authUser['id']]);
+    $aRow = $stmtA->fetch();
+    $decoded = (is_array($aRow) && !empty($aRow['config_json'])) ? json_decode((string)$aRow['config_json'], true) : [];
+    $yc = (is_array($decoded) && isset($decoded['yclientsConfig']) && is_array($decoded['yclientsConfig'])) ? $decoded['yclientsConfig'] : [];
+    if (empty($yc['isEnabled'])) {
+        voxi_json(['ok' => false, 'error' => 'Интеграция с календарём не активирована для вашего кабинета'], 403);
+    }
+    $platform = trim((string)($yc['platform'] ?? ''));
+    $companyId = trim((string)($yc['companyId'] ?? ($platform === 'google_calendar' ? ($yc['googleCalendarId'] ?? '') : ($yc['yclientsCompanyId'] ?? ''))));
+    $partnerToken = trim((string)($yc['partnerToken'] ?? ($platform === 'google_calendar' ? ($yc['googleOAuthToken'] ?? '') : ($yc['yclientsPartnerToken'] ?? ''))));
+    $body['staffId'] = (int)($yc['selectedStaff'] ?? 0);
+}
 
 if ($platform !== 'yclients' && $platform !== 'google_calendar') {
     voxi_json(['ok' => false, 'error' => 'Поддерживаются только YCLIENTS и Google Calendar'], 400);

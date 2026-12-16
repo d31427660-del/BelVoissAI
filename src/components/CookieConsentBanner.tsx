@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { ShieldCheckIcon, SettingsIcon, CheckCircleIcon } from '@solar-icons/react/bold-duotone';
+import { initAnalyticsIfConsented } from '../lib/analytics';
 
 export interface CookiePreferences {
   necessary: true;
@@ -79,6 +80,10 @@ export const CookieConsentBanner: React.FC<CookieConsentBannerProps> = ({
     setAnalytics(nextAnalytics);
     setShowDetails(false);
     setIsVisible(false);
+    window.dispatchEvent(new CustomEvent('voxi:cookie-consent', { detail: payload }));
+    if (nextAnalytics) {
+      initAnalyticsIfConsented();
+    }
   };
 
   useEffect(() => {
@@ -181,7 +186,7 @@ export const CookieConsentBanner: React.FC<CookieConsentBannerProps> = ({
               <label htmlFor="cookie-analytics" className="cursor-pointer">
                 <div className="font-semibold text-black">Аналитические</div>
                 <p className="text-[11px] text-[#525252] mt-0.5">
-                  Оценка скорости работы голосового шлюза и удобства интерфейса в обезличенном виде.
+                  Обезличенная статистика посещаемости и конверсий сайта (Яндекс.Метрика, без записи ввода в формы) — включается только с вашего согласия.
                 </p>
               </label>
               <input
