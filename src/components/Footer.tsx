@@ -62,6 +62,7 @@ export const Footer: React.FC<FooterProps> = ({
   externalDocModal,
   onCloseExternalDocModal,
   onOpenCookieSettings,
+  onOpenAuth,
 }) => {
   const [internalDocModal, setInternalDocModal] = useState<LegalDocType | null>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -147,114 +148,262 @@ export const Footer: React.FC<FooterProps> = ({
     closeDocModal();
   };
 
+  const handleSectionAnchor = (e: React.MouseEvent<HTMLAnchorElement>, hash: string) => {
+    if (typeof window === 'undefined') return;
+    if (window.location.pathname !== '/') {
+      if (onNavigateRoute) {
+        e.preventDefault();
+        onNavigateRoute('/');
+        window.setTimeout(() => {
+          document.querySelector(hash)?.scrollIntoView({ behavior: 'smooth' });
+        }, 80);
+      }
+      return;
+    }
+    const target = document.querySelector(hash);
+    if (target) {
+      e.preventDefault();
+      target.scrollIntoView({ behavior: 'smooth' });
+    }
+  };
+
   return (
-    <footer className="bg-white text-[#666666] text-xs pb-10">
-      <div className="w-full max-w-[1440px] mx-auto px-5 sm:px-8 lg:px-12 space-y-6">
-        {/* Crawl-Friendly Industry Landing Links */}
-        <nav
-          aria-label="Отраслевые решения для бизнеса Беларуси"
-          className="border-t border-black/[0.08] pt-6 flex flex-wrap items-center gap-x-2 gap-y-2"
-        >
-          <span className="font-mono text-[10.5px] uppercase tracking-[0.09em] text-[#737373] mr-1">
-            По сферам:
-          </span>
-          {FOOTER_NICHE_LINKS.map((item) => (
+    <footer className="bg-[#F7F7F8] border-t border-black/[0.08] text-[#525252] text-xs pt-14 pb-10">
+      <div className="w-full max-w-[1440px] mx-auto px-5 sm:px-8 lg:px-12">
+        {/* Main 4-Column Architectural Grid */}
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-10 lg:gap-8 pb-10">
+          {/* Col 1: Brand, Positioning & Contacts */}
+          <div className="lg:col-span-4 space-y-5">
             <a
-              key={item.slug}
-              href={item.slug}
+              href="/"
               onClick={(e) => {
                 if (onNavigateRoute && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
                   e.preventDefault();
-                  onNavigateRoute(item.slug);
+                  onNavigateRoute('/');
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
                 }
               }}
-              className="inline-flex items-center px-2.5 py-1 rounded-full bg-[#F5F5F5] hover:bg-black hover:text-white text-[11.5px] text-[#404040] transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-2.5 group"
             >
-              {item.label}
+              <svg
+                viewBox="0 0 32 32"
+                aria-hidden="true"
+                className="w-7 h-7 shrink-0 transition-transform duration-200 group-hover:scale-105"
+              >
+                <rect width="32" height="32" rx="8" fill="#0A0A0A" />
+                <rect x="6.5" y="14" width="2.4" height="5.2" rx="1.2" fill="#FFFFFF" />
+                <rect x="10.5" y="10.5" width="2.4" height="9.8" rx="1.2" fill="#FFFFFF" />
+                <path
+                  d="M14.8 15.2L18.4 20.9L25.4 10.2"
+                  stroke="#6BFF91"
+                  strokeWidth="2.75"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  fill="none"
+                />
+              </svg>
+              <span className="font-display text-[20px] font-bold tracking-[-0.045em] text-black leading-none">
+                voxi<span className="text-[#737373]">.by</span>
+              </span>
             </a>
-          ))}
-        </nav>
 
-        <div className="border-t border-black/[0.08] pt-5 flex flex-col xl:flex-row xl:items-center justify-between gap-3 text-[11px] text-[#737373]">
-          <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1">
-            <span className="whitespace-nowrap">
-              © 2026 Voxi.by · ИП Беляков К. О. (УНП {VOXI_CONTACTS.unp})
-            </span>
-            <a
-              href={VOXI_CONTACTS.phoneTel}
-              className="inline-flex items-center min-h-[44px] sm:min-h-0 px-1 sm:px-0 font-mono text-black font-medium hover:underline whitespace-nowrap"
-            >
-              {VOXI_CONTACTS.phoneDisplay}
-            </a>
-            <a
-              href={VOXI_CONTACTS.emailMailto}
-              className="inline-flex items-center min-h-[44px] sm:min-h-0 px-1 sm:px-0 font-mono text-black hover:underline whitespace-nowrap"
-            >
-              {VOXI_CONTACTS.email}
-            </a>
-            <a
-              href={VOXI_CONTACTS.telegramUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 min-h-[44px] sm:min-h-0 px-1 sm:px-0 text-black hover:underline whitespace-nowrap"
-            >
-              <TelegramIcon size={12} />
-              <span>{VOXI_CONTACTS.telegramHandle}</span>
-            </a>
-            <a
-              href={VOXI_CONTACTS.whatsappUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 min-h-[44px] sm:min-h-0 px-1 sm:px-0 text-black hover:underline whitespace-nowrap"
-            >
-              <WhatsAppIcon size={12} />
-              <span>WhatsApp</span>
-            </a>
-            <a
-              href={VOXI_CONTACTS.instagramUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 min-h-[44px] sm:min-h-0 px-1 sm:px-0 text-black hover:underline whitespace-nowrap"
-            >
-              <InstagramIcon size={12} />
-              <span>{VOXI_CONTACTS.instagramHandle}</span>
-            </a>
+            <p className="text-[13px] leading-[1.6] text-[#525252] max-w-xs">
+              Голосовой ИИ-администратор для бизнеса в Беларуси. Подключение под ключ за 1–2 дня, 0 BYN/мес абонплата, 0.65 BYN/мин по факту.
+            </p>
+
+            <div className="space-y-1.5 text-[13px]">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                <a
+                  href={VOXI_CONTACTS.phoneTel}
+                  className="font-mono font-semibold text-black hover:text-[#FE432A] transition-colors whitespace-nowrap"
+                >
+                  {VOXI_CONTACTS.phoneDisplay}
+                </a>
+                <a
+                  href={VOXI_CONTACTS.emailMailto}
+                  className="font-mono text-[#404040] hover:text-black transition-colors whitespace-nowrap"
+                >
+                  {VOXI_CONTACTS.email}
+                </a>
+              </div>
+              <div className="text-[11.5px] text-[#737373]">
+                Поддержка инженера ежедневно 09:00–21:00 (Минск)
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <a
+                href={VOXI_CONTACTS.telegramUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white border border-black/[0.08] hover:bg-black hover:text-white hover:border-black text-[12px] font-medium text-black transition-colors"
+              >
+                <TelegramIcon size={13} />
+                <span>Telegram</span>
+              </a>
+              <a
+                href={VOXI_CONTACTS.whatsappUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white border border-black/[0.08] hover:bg-black hover:text-white hover:border-black text-[12px] font-medium text-black transition-colors"
+              >
+                <WhatsAppIcon size={13} />
+                <span>WhatsApp</span>
+              </a>
+              <a
+                href={VOXI_CONTACTS.instagramUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white border border-black/[0.08] hover:bg-black hover:text-white hover:border-black text-[12px] font-medium text-black transition-colors"
+              >
+                <InstagramIcon size={13} />
+                <span>Instagram</span>
+              </a>
+            </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <span className="font-mono text-[10px] text-[#595959] whitespace-nowrap">
-              Безнал (р/с) · bePaid · ЕРИП · БЕЛКАРТ · Visa · MC
-            </span>
-            <button
-              type="button"
-              onClick={() => openInternalDoc('privacy')}
-              className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 px-1.5 sm:px-0 hover:text-black transition-colors cursor-pointer whitespace-nowrap"
-            >
-              Политика ПДн (99‑З)
-            </button>
-            {onOpenCookieSettings && (
-              <button
-                type="button"
-                onClick={onOpenCookieSettings}
-                className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 px-1.5 sm:px-0 hover:text-black transition-colors cursor-pointer whitespace-nowrap"
-              >
-                Настройки файлов cookie
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => openInternalDoc('offer')}
-              className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 px-1.5 sm:px-0 hover:text-black transition-colors cursor-pointer whitespace-nowrap"
-            >
-              Оферта
-            </button>
-            <button
-              type="button"
-              onClick={() => openInternalDoc('sla')}
-              className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 px-1.5 sm:px-0 hover:text-black transition-colors cursor-pointer whitespace-nowrap"
-            >
-              Регламент доступности (SLA)
-            </button>
+          {/* Col 2: Product Navigation */}
+          <nav aria-label="Разделы сайта" className="lg:col-span-2 space-y-3.5">
+            <div className="font-mono text-[10.5px] uppercase tracking-[0.09em] text-[#737373] font-semibold">
+              Продукт
+            </div>
+            <ul className="space-y-2.5 text-[13px]">
+              <li>
+                <a
+                  href="/#how-it-works"
+                  onClick={(e) => handleSectionAnchor(e, '#how-it-works')}
+                  className="text-[#404040] hover:text-black transition-colors"
+                >
+                  Как это работает
+                </a>
+              </li>
+              <li>
+                <a
+                  href="/#niches"
+                  onClick={(e) => handleSectionAnchor(e, '#niches')}
+                  className="text-[#404040] hover:text-black transition-colors"
+                >
+                  Сценарии по нишам
+                </a>
+              </li>
+              <li>
+                <a
+                  href="/#pricing"
+                  onClick={(e) => handleSectionAnchor(e, '#pricing')}
+                  className="text-[#404040] hover:text-black transition-colors"
+                >
+                  Тарифы и оплата
+                </a>
+              </li>
+              <li>
+                <a
+                  href="/#faq"
+                  onClick={(e) => handleSectionAnchor(e, '#faq')}
+                  className="text-[#404040] hover:text-black transition-colors"
+                >
+                  Вопросы и ответы
+                </a>
+              </li>
+              {onOpenAuth && (
+                <li>
+                  <button
+                    type="button"
+                    onClick={onOpenAuth}
+                    className="text-black font-medium hover:text-[#FE432A] transition-colors cursor-pointer"
+                  >
+                    Личный кабинет →
+                  </button>
+                </li>
+              )}
+            </ul>
+          </nav>
+
+          {/* Col 3: Industry Solutions (2 clean sub-columns) */}
+          <nav aria-label="Отраслевые решения для бизнеса Беларуси" className="lg:col-span-4 space-y-3.5">
+            <div className="font-mono text-[10.5px] uppercase tracking-[0.09em] text-[#737373] font-semibold">
+              Отраслевые решения
+            </div>
+            <ul className="grid grid-cols-1 sm:grid-cols-2 gap-x-5 gap-y-2.5 text-[13px]">
+              {FOOTER_NICHE_LINKS.map((item) => (
+                <li key={item.slug}>
+                  <a
+                    href={item.slug}
+                    onClick={(e) => {
+                      if (onNavigateRoute && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+                        e.preventDefault();
+                        onNavigateRoute(item.slug);
+                      }
+                    }}
+                    className="text-[#404040] hover:text-black transition-colors"
+                  >
+                    {item.label}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </nav>
+
+          {/* Col 4: Legal Docs & Payment Methods */}
+          <div className="lg:col-span-2 space-y-3.5">
+            <div className="font-mono text-[10.5px] uppercase tracking-[0.09em] text-[#737373] font-semibold">
+              Документы
+            </div>
+            <ul className="space-y-2.5 text-[13px]">
+              <li>
+                <button
+                  type="button"
+                  onClick={() => openInternalDoc('offer')}
+                  className="text-[#404040] hover:text-black transition-colors cursor-pointer text-left"
+                >
+                  Публичная оферта
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => openInternalDoc('privacy')}
+                  className="text-[#404040] hover:text-black transition-colors cursor-pointer text-left"
+                >
+                  Политика ПДн (99‑З)
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => openInternalDoc('sla')}
+                  className="text-[#404040] hover:text-black transition-colors cursor-pointer text-left"
+                >
+                  Регламент SLA
+                </button>
+              </li>
+              {onOpenCookieSettings && (
+                <li>
+                  <button
+                    type="button"
+                    onClick={onOpenCookieSettings}
+                    className="text-[#404040] hover:text-black transition-colors cursor-pointer text-left"
+                  >
+                    Настройки cookie
+                  </button>
+                </li>
+              )}
+            </ul>
+
+            <div className="pt-2">
+              <div className="text-[10.5px] font-mono text-[#737373] leading-relaxed">
+                Оплата: безнал (р/с), bePaid, ЕРИП, БЕЛКАРТ, Visa, Mastercard
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Bottom Legal & Infrastructure Bar */}
+        <div className="border-t border-black/[0.08] pt-6 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-[11.5px] text-[#737373]">
+          <div>
+            © 2026 Voxi.by · ИП Беляков Кирилл Олегович · УНП {VOXI_CONTACTS.unp} · г. Минск
+          </div>
+          <div className="font-mono text-[11px] text-[#737373]">
+            Серверы и БД в РБ (hoster.by) · Закон РБ № 99‑З
           </div>
         </div>
       </div>
