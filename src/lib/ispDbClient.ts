@@ -257,12 +257,11 @@ export async function ispUpdateMyQuickNotes(notes: AgentQuickNotes): Promise<Age
   return (data.quickNotes as AgentQuickNotes) || notes;
 }
 
-export async function ispAdminLogout(adminToken: string): Promise<void> {
-  if (!adminToken) return;
+export async function ispAdminLogout(adminToken?: string): Promise<void> {
   try {
     await callIspDb('admin_logout', {
       method: 'POST',
-      body: { adminToken },
+      body: adminToken ? { adminToken } : {},
     });
   } catch {
     // ignore network errors on admin logout
@@ -313,13 +312,19 @@ export interface IspAdminDataResult {
   monthlyInvoices: any[];
   leadRequests?: any[];
   systemHealth?: PlatformSystemHealth;
+  platformStats?: {
+    totalRevenueByn: number;
+    totalRealCalls: number;
+    amdFilteredCalls: number;
+    leadsCapturedCalls: number;
+  };
 }
 
-export async function ispFetchAdminData(adminToken: string): Promise<IspAdminDataResult | null> {
+export async function ispFetchAdminData(adminToken: string = ''): Promise<IspAdminDataResult | null> {
   try {
     const { status, isJson, data } = await callIspDb('admin_data', {
       method: 'POST',
-      body: { adminToken },
+      body: adminToken ? { adminToken } : {},
     });
     if (!isJson || !data || typeof data !== 'object') {
       return null;
@@ -360,6 +365,14 @@ export async function ispFetchAdminData(adminToken: string): Promise<IspAdminDat
       leadRequests: Array.isArray(data.leadRequests) ? data.leadRequests : [],
       systemHealth: data.systemHealth && typeof data.systemHealth === 'object'
         ? (data.systemHealth as PlatformSystemHealth)
+        : undefined,
+      platformStats: data.platformStats && typeof data.platformStats === 'object'
+        ? {
+            totalRevenueByn: Number(data.platformStats.totalRevenueByn || 0),
+            totalRealCalls: Number(data.platformStats.totalRealCalls || 0),
+            amdFilteredCalls: Number(data.platformStats.amdFilteredCalls || 0),
+            leadsCapturedCalls: Number(data.platformStats.leadsCapturedCalls || 0),
+          }
         : undefined,
     };
   } catch {
@@ -622,12 +635,20 @@ export async function ispAdminCloseMonth(
 
 export async function ispAdminMarkInvoicePaid(
   adminToken: string,
-  invoiceId: string
+  invoiceId: string,
+  options?: { paymentRef?: string; paidAmountByn?: number }
 ): Promise<boolean> {
   try {
     const { isJson, data } = await callIspDb('admin_mark_invoice_paid', {
       method: 'POST',
-      body: { adminToken, invoiceId },
+      body: {
+        ...(adminToken ? { adminToken } : {}),
+        invoiceId,
+        ...(options?.paymentRef ? { paymentRef: options.paymentRef } : {}),
+        ...(typeof options?.paidAmountByn === 'number' && options.paidAmountByn > 0
+          ? { paidAmountByn: options.paidAmountByn }
+          : {}),
+      },
     });
     return Boolean(isJson && data?.ok);
   } catch {
@@ -635,40 +656,136 @@ export async function ispAdminMarkInvoicePaid(
   }
 }
 
-export async function ispAdminUpdateClientBilling(
+export async function ispAdminAdjustInvoice(
   adminToken: string,
-  payload: {
-    clientId: string;
-    creditLimitByn: number;
-    ratePerMinute: number;
-    numberRentalMode: 'rental' | 'own_sip';
-    billingStatus: 'active' | 'grace' | 'suspended';
-  }
-): Promise<boolean> {
+  invoiceId: string,
+  billableMinutes: number,
+  reason: string
+): Promise<{ ok: boolean; error?: string; totalAmountByn?: number }> {
   try {
-    const { isJson, data } = await callIspDb('admin_update_client_billing', {
+    const { isJson, data } = await callIspDb('admin_adjust_invoice', {
       method: 'POST',
-      body: { adminToken, ...payload },
+      body: {
+        ...(adminToken ? { adminToken } : {}),
+        invoiceId,
+        billableMinutes,
+        reason,
+      },
     });
-    return Boolean(isJson && data?.ok);
+    if (isJson && data?.ok) {
+      return { ok: true, totalAmountByn: Number(data.totalAmountByn || 0) };
+    }
+    return { ok: false, error: data?.error ? String(data.error) : 'Не удалось скорректировать счёт' };
   } catch {
-    return false;
+    return { ok: false, error: 'Сетевая ошибка при корректировке счёта' };
   }
 }
 
 export async function ispAdminUpdateLeadStatus(
   adminToken: string,
   leadId: string,
-  status: 'new' | 'in_progress' | 'converted' | 'archived'
+  status?: 'new' | 'in_progress' | 'converted' | 'archived',
+  adminNote?: string
 ): Promise<boolean> {
   try {
+    const body: Record<string, unknown> = { leadId };
+    if (adminToken) body.adminToken = adminToken;
+    if (status) body.status = status;
+    if (adminNote !== undefined) body.adminNote = adminNote;
     const { isJson, data } = await callIspDb('admin_update_lead_status', {
       method: 'POST',
-      body: { adminToken, leadId, status },
+      body,
     });
     return Boolean(isJson && data?.ok);
   } catch {
     return false;
+  }
+}
+
+export async function ispAdminDeleteLead(
+  adminToken: string,
+  leadId: string
+): Promise<boolean> {
+  try {
+    const { isJson, data } = await callIspDb('admin_delete_lead', {
+      method: 'POST',
+      body: { ...(adminToken ? { adminToken } : {}), leadId },
+    });
+    return Boolean(isJson && data?.ok);
+  } catch {
+    return false;
+  }
+}
+
+export async function ispAdminImpersonateClient(
+  adminToken: string,
+  clientId: string
+): Promise<{ ok: boolean; redirectUrl?: string; companyName?: string; error?: string }> {
+  try {
+    const { isJson, data } = await callIspDb('admin_impersonate_client', {
+      method: 'POST',
+      body: { ...(adminToken ? { adminToken } : {}), clientId },
+    });
+    if (isJson && data?.ok) {
+      return {
+        ok: true,
+        redirectUrl: String(data.redirectUrl || '/dashboard'),
+        companyName: String(data.companyName || ''),
+      };
+    }
+    return { ok: false, error: data?.error ? String(data.error) : 'Не удалось войти в ЛК клиента' };
+  } catch {
+    return { ok: false, error: 'Сетевая ошибка при входе в ЛК клиента' };
+  }
+}
+
+export async function ispAdminDeleteClient(
+  adminToken: string,
+  clientId: string
+): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const { isJson, data } = await callIspDb('admin_delete_client', {
+      method: 'POST',
+      body: { ...(adminToken ? { adminToken } : {}), clientId },
+    });
+    if (isJson && data?.ok) {
+      return { ok: true };
+    }
+    return { ok: false, error: data?.error ? String(data.error) : 'Не удалось удалить аккаунт клиента' };
+  } catch {
+    return { ok: false, error: 'Сетевая ошибка при удалении аккаунта' };
+  }
+}
+
+export async function ispAdminDeleteCall(
+  adminToken: string,
+  callId: string
+): Promise<boolean> {
+  try {
+    const { isJson, data } = await callIspDb('admin_delete_call', {
+      method: 'POST',
+      body: { ...(adminToken ? { adminToken } : {}), callId },
+    });
+    return Boolean(isJson && data?.ok);
+  } catch {
+    return false;
+  }
+}
+
+export async function ispAdminClearTestCalls(
+  adminToken: string
+): Promise<{ ok: boolean; deletedCount?: number }> {
+  try {
+    const { isJson, data } = await callIspDb('admin_clear_test_calls', {
+      method: 'POST',
+      body: adminToken ? { adminToken } : {},
+    });
+    if (isJson && data?.ok) {
+      return { ok: true, deletedCount: Number(data.deletedCount || 0) };
+    }
+    return { ok: false };
+  } catch {
+    return { ok: false };
   }
 }
 

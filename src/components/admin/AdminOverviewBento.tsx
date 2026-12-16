@@ -8,6 +8,7 @@ import {
 } from '@solar-icons/react/bold-duotone';
 import {
   LeadRequestItem,
+  PlatformAdminStats,
   PlatformClient,
   PlatformMonthlyInvoice,
   PlatformTelephonyLog,
@@ -20,6 +21,7 @@ interface AdminOverviewBentoProps {
   telephonyLogs: PlatformTelephonyLog[];
   leadRequests: LeadRequestItem[];
   systemHealth?: PlatformSystemHealth | null;
+  platformStats?: PlatformAdminStats | null;
   totalRevenueByn: number;
   totalMinutesSpent: number;
   totalActiveClients: number;
@@ -54,13 +56,14 @@ export const AdminOverviewBento: React.FC<AdminOverviewBentoProps> = ({
   telephonyLogs,
   leadRequests,
   systemHealth,
+  platformStats,
   totalRevenueByn,
   totalMinutesSpent,
   totalActiveClients,
   isDbConnected,
   isLoadingAdminData,
   onRefresh,
-  onCreateClient,
+  onCreateClient: _onCreateClient,
   onOpenFirstSip,
   onOpenClientConfig,
   onNavigateTab,
@@ -68,7 +71,10 @@ export const AdminOverviewBento: React.FC<AdminOverviewBentoProps> = ({
 }) => {
   const realTelephonyLogs = telephonyLogs.filter((l) => !l.isTest);
   const recentCalls = realTelephonyLogs.length > 0 ? realTelephonyLogs : telephonyLogs;
-  const amdFilteredCount = realTelephonyLogs.filter((l) => l.status === 'amd_filtered').length;
+  const totalRealCallsCount = platformStats ? platformStats.totalRealCalls : realTelephonyLogs.length;
+  const amdFilteredCount = platformStats
+    ? platformStats.amdFilteredCalls
+    : realTelephonyLogs.filter((l) => l.status === 'amd_filtered').length;
   const pendingLeads = leadRequests.filter((l) => l.status !== 'converted' && l.status !== 'archived');
   const paidInvoices = monthlyInvoices.filter((i) => i.status === 'paid');
   const overdueInvoices = monthlyInvoices.filter((i) => i.status === 'overdue');
@@ -77,7 +83,9 @@ export const AdminOverviewBento: React.FC<AdminOverviewBentoProps> = ({
   const totalInvoicesCount = monthlyInvoices.length;
   const clientsWithoutDid = clients.filter((c) => !c.assignedDid);
   const pausedClients = clients.filter((c) => !c.isActive);
-  const nearLimitClients = clients.filter((c) => (c.unpaidDebtByn ?? 0) >= 80);
+  const nearLimitClients = clients.filter(
+    (c) => (c.unpaidDebtByn ?? 0) >= (c.creditLimitByn || 100) * 0.8
+  );
   const onlineSipClients = clients.filter(
     (c) => c.isActive && (Boolean(c.assignedDid?.trim()) || c.sipStatus === 'connected')
   ).length;
@@ -90,7 +98,7 @@ export const AdminOverviewBento: React.FC<AdminOverviewBentoProps> = ({
     .sort((a, b) => (b.spentMinutesTotal || 0) - (a.spentMinutesTotal || 0) || (b.unpaidDebtByn || 0) - (a.unpaidDebtByn || 0))
     .slice(0, 3);
 
-  const chartBars = React.useMemo(() => {
+  const { chartBars, isTimeSeriesChart } = React.useMemo(() => {
     const byPeriod = new Map<string, { label: string; amount: number; count: number }>();
     for (const inv of monthlyInvoices) {
       const key = inv.periodYm || 'Текущий';
@@ -101,21 +109,25 @@ export const AdminOverviewBento: React.FC<AdminOverviewBentoProps> = ({
     }
     const entries = Array.from(byPeriod.values()).sort((a, b) => a.label.localeCompare(b.label));
     if (entries.length >= 2) {
-      return entries.slice(-6);
+      return { chartBars: entries.slice(-6), isTimeSeriesChart: true };
     }
     const clientBars = clients.slice(0, 5).map((c) => ({
       label: c.companyName.slice(0, 11),
       amount: Math.max(c.unpaidDebtByn || 0, +(c.spentMinutesTotal * (c.ratePerMinute || 0.65)).toFixed(2)),
       count: Math.max(1, Math.round(c.spentMinutesTotal)),
     }));
-    return clientBars.length > 0
-      ? clientBars
-      : [
-          { label: 'Нед 1', amount: 0, count: 0 },
-          { label: 'Нед 2', amount: 0, count: 0 },
-          { label: 'Нед 3', amount: 0, count: 0 },
-          { label: 'Нед 4', amount: 0, count: 0 },
-        ];
+    return {
+      chartBars:
+        clientBars.length > 0
+          ? clientBars
+          : [
+              { label: 'Нед 1', amount: 0, count: 0 },
+              { label: 'Нед 2', amount: 0, count: 0 },
+              { label: 'Нед 3', amount: 0, count: 0 },
+              { label: 'Нед 4', amount: 0, count: 0 },
+            ],
+      isTimeSeriesChart: false,
+    };
   }, [monthlyInvoices, clients]);
 
   const maxBarAmount = Math.max(15, ...chartBars.map((b) => b.amount));
@@ -204,60 +216,6 @@ export const AdminOverviewBento: React.FC<AdminOverviewBentoProps> = ({
         </div>
       )}
 
-      {/* Incoming Lead Requests Banner (only when pending leads exist) */}
-      {pendingLeads.length > 0 && (
-        <div className="rounded-[22px] bg-white border border-[#2F44FF]/25 p-5 shadow-[0_10px_28px_-18px_rgba(47,68,255,0.28)] space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <span className="w-2 h-2 rounded-full bg-[#2F44FF] animate-pulse" />
-              <h2 className="text-[11.5px] font-bold uppercase tracking-[0.06em] text-[#14141A]">
-                Новые заявки с сайта на подключение под ключ ({pendingLeads.length})
-              </h2>
-            </div>
-            <button
-              type="button"
-              onClick={() => onNavigateTab('clients')}
-              className="text-xs font-semibold text-[#2F44FF] hover:underline cursor-pointer"
-            >
-              Все заявки →
-            </button>
-          </div>
-          <div className="divide-y divide-[#ECEEF5]">
-            {pendingLeads.slice(0, 4).map((lr) => (
-              <div key={lr.id} className="py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-                <div>
-                  <div className="font-semibold text-[#14141A]">
-                    {lr.contactName}
-                    {lr.companyName && lr.companyName !== lr.contactName ? (
-                      <span className="font-normal text-[#525866]"> ({lr.companyName})</span>
-                    ) : null}{' '}
-                    <span className="text-[#2F44FF] font-mono ml-1">{lr.ownerPhone}</span>
-                  </div>
-                  <div className="text-[11px] text-[#6B7280]">
-                    {lr.businessSphere}
-                    {lr.contactChannel ? ` • ${lr.contactChannel === 'call' ? 'Звонок' : lr.contactChannel === 'viber' ? 'Viber' : 'Telegram'}` : ''}
-                    {lr.telegramUsername ? ` (${lr.telegramUsername})` : ''}
-                    {lr.unp ? ` • УНП ${lr.unp}` : ''} • {lr.createdAt}
-                  </div>
-                  {lr.commentOrLink ? (
-                    <div className="text-[11px] text-[#525866] mt-0.5 break-all">
-                      {lr.commentOrLink}
-                    </div>
-                  ) : null}
-                </div>
-                <button
-                  type="button"
-                  onClick={() => onCreateClient(lr)}
-                  className="px-3.5 py-1.5 rounded-full bg-[#14141A] hover:bg-[#2F44FF] text-white text-[11px] font-semibold transition-colors cursor-pointer shrink-0 self-start sm:self-auto"
-                >
-                  Создать аккаунт →
-                </button>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
       {/* Single Unified 4-KPI Row (Zero Duplication) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <button
@@ -329,7 +287,7 @@ export const AdminOverviewBento: React.FC<AdminOverviewBentoProps> = ({
             <ShieldCheckIcon size={20} className="text-[#2F44FF]/30 shrink-0" />
           </div>
           <div className="text-[28px] font-bold tracking-[-0.03em] text-[#14141A] tabular-nums mt-2 leading-none">
-            {realTelephonyLogs.length}
+            {totalRealCallsCount}
           </div>
           <div className="mt-3 text-[11px] text-[#6B7280]">
             {totalMinutesSpent.toFixed(1)} мин · {amdFilteredCount} AMD отсечено
@@ -349,6 +307,15 @@ export const AdminOverviewBento: React.FC<AdminOverviewBentoProps> = ({
             <div className="space-y-1.5">
               {[
                 {
+                  count: pendingLeads.length,
+                  title: 'Новые заявки с сайта',
+                  sub: pendingLeads.length > 0
+                    ? `${pendingLeads[0].contactName} · ${pendingLeads[0].businessSphere}`
+                    : 'Все заявки разобраны в разделе «Клиенты»',
+                  chip: pendingLeads.length > 0 ? 'bg-[#EEF0FF] text-[#2F44FF]' : 'bg-[#F4F5FA] text-[#525866]',
+                  onClick: () => onNavigateTab('clients'),
+                },
+                {
                   count: issuedInvoices.length,
                   title: 'Ожидают оплаты',
                   sub: overdueInvoices.length > 0
@@ -359,10 +326,10 @@ export const AdminOverviewBento: React.FC<AdminOverviewBentoProps> = ({
                 },
                 {
                   count: nearLimitClients.length,
-                  title: 'Приближаются к лимиту 100 BYN',
+                  title: 'Приближаются к порогу (≥80%)',
                   sub: nearLimitClients.length > 0
-                    ? `${nearLimitClients[0].companyName} (${(nearLimitClients[0].unpaidDebtByn ?? 0).toFixed(0)} BYN)`
-                    : 'Нет клиентов с долгом ≥ 80 BYN',
+                    ? `${nearLimitClients[0].companyName} (${(nearLimitClients[0].unpaidDebtByn ?? 0).toFixed(0)} / ${nearLimitClients[0].creditLimitByn || 100} BYN)`
+                    : 'Нет клиентов с долгом ≥ 80% лимита',
                   chip: nearLimitClients.length > 0 ? 'bg-rose-50 text-rose-700' : 'bg-[#F4F5FA] text-[#525866]',
                   onClick: () => onNavigateTab('clients'),
                 },
@@ -614,7 +581,7 @@ export const AdminOverviewBento: React.FC<AdminOverviewBentoProps> = ({
                   </g>
                 );
               })}
-              {chartBars.length >= 2 && (
+              {isTimeSeriesChart && chartBars.length >= 2 && (
                 <>
                   <polyline
                     fill="none"

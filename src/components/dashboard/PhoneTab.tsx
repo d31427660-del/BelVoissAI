@@ -1,27 +1,23 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
 import {
   CallChatIcon as CallTransfer,
   CheckCircleIcon as CheckCircle2,
   DisketteIcon as Save,
-  ShieldCheckIcon as ShieldCheck,
   RefreshIcon as RefreshCw,
   EyeIcon,
   EyeClosedIcon,
-  AltArrowDownIcon as ChevronDown
 } from '@solar-icons/react/bold-duotone';
-import { AgentConfig, SipSettings, UserSession } from '../../types';
+import { AgentConfig, SipSettings } from '../../types';
 import { testSipNode, testFallbackPhone } from '../../lib/voiceEngineService';
-import { CopyButton } from '@/components/motion';
 import { FieldLabel } from './FieldHelp';
 
 interface PhoneTabProps {
   agent: AgentConfig;
   onSaveAgent: (agent: AgentConfig) => Promise<void> | void;
   sipSettings: SipSettings;
+  initialDraft?: SipSettings | null;
+  onDraftChange?: (draft: SipSettings, isDirty: boolean) => void;
   onSaveSip: (settings: SipSettings) => Promise<void> | void;
-  numberRentalMode?: 'own_sip' | 'rental';
-  onUserUpdated?: (user: UserSession) => void;
 }
 
 const INPUT_CLASS =
@@ -30,11 +26,13 @@ const INPUT_CLASS =
 const WHITE_INPUT_CLASS =
   'w-full px-4 py-2.5 min-h-[44px] rounded-[12px] bg-white border border-black/[0.1] focus:border-black text-base sm:text-[13.5px] text-black placeholder:text-[#8C8C8C] focus:outline-none transition-colors';
 
-const nativeSwitchAttr = { switch: '' } as React.InputHTMLAttributes<HTMLInputElement>;
-
 function buildBaselineSip(sipSettings: SipSettings, agent: AgentConfig): SipSettings {
+  const didOrCaller = (sipSettings.assignedDid || sipSettings.callerId || '').trim();
   return {
     ...sipSettings,
+    provider: sipSettings.provider || 'a1',
+    callerId: didOrCaller,
+    assignedDid: didOrCaller,
     byoSipMode: true,
     fallbackEnabled: sipSettings.fallbackEnabled ?? true,
     fallbackPhone: sipSettings.fallbackPhone || agent.phone || '',
@@ -42,10 +40,6 @@ function buildBaselineSip(sipSettings: SipSettings, agent: AgentConfig): SipSett
     whisperMessage:
       sipSettings.whisperMessage ||
       'Секунду, перевожу звонок на дежурного менеджера, пожалуйста, оставайтесь на линии...',
-    recordingDisclaimerEnabled: sipSettings.recordingDisclaimerEnabled ?? true,
-    disclaimerText:
-      sipSettings.disclaimerText ||
-      'Для контроля качества обслуживания наш разговор записывается.'
   };
 }
 
@@ -53,6 +47,8 @@ export const PhoneTab: React.FC<PhoneTabProps> = ({
   agent,
   onSaveAgent,
   sipSettings,
+  initialDraft,
+  onDraftChange,
   onSaveSip,
 }) => {
   const baselineSip = useMemo(
@@ -60,11 +56,18 @@ export const PhoneTab: React.FC<PhoneTabProps> = ({
     [agent, sipSettings]
   );
 
-  const [localSip, setLocalSip] = useState<SipSettings>(() => baselineSip);
+  const [localSip, setLocalSip] = useState<SipSettings>(() =>
+    initialDraft ? buildBaselineSip(initialDraft, agent) : baselineSip
+  );
   const transferPhoneRef = useRef<HTMLInputElement>(null);
 
+  const prevBaselineStampRef = useRef(JSON.stringify(baselineSip));
   useEffect(() => {
-    setLocalSip(baselineSip);
+    const nextStamp = JSON.stringify(baselineSip);
+    if (prevBaselineStampRef.current !== nextStamp) {
+      prevBaselineStampRef.current = nextStamp;
+      setLocalSip(baselineSip);
+    }
   }, [baselineSip]);
 
   const [validationError, setValidationError] = useState<string | null>(null);
@@ -79,16 +82,21 @@ export const PhoneTab: React.FC<PhoneTabProps> = ({
 
   const isDirty = useMemo(() => {
     return (
+      (localSip.provider || 'a1') !== (baselineSip.provider || 'a1') ||
       (localSip.callerId || '').trim() !== (baselineSip.callerId || '').trim() ||
+      (localSip.assignedDid || '').trim() !== (baselineSip.assignedDid || '').trim() ||
       (localSip.sipServer || '').trim() !== (baselineSip.sipServer || '').trim() ||
       (localSip.sipLogin || '').trim() !== (baselineSip.sipLogin || '').trim() ||
       (localSip.sipPassword || '') !== (baselineSip.sipPassword || '') ||
       (localSip.transferPhone || '').trim() !== (baselineSip.transferPhone || '').trim() ||
-      (localSip.whisperMessage || '').trim() !== (baselineSip.whisperMessage || '').trim() ||
-      Boolean(localSip.recordingDisclaimerEnabled) !== Boolean(baselineSip.recordingDisclaimerEnabled) ||
-      (localSip.disclaimerText || '').trim() !== (baselineSip.disclaimerText || '').trim()
+      (localSip.whisperMessage || '').trim() !== (baselineSip.whisperMessage || '').trim()
     );
   }, [baselineSip, localSip]);
+
+  useEffect(() => {
+    if (!onDraftChange) return;
+    onDraftChange(localSip, isDirty);
+  }, [isDirty, localSip, onDraftChange]);
 
   const handleTestSip = async () => {
     setIsTestingSip(true);
@@ -132,7 +140,13 @@ export const PhoneTab: React.FC<PhoneTabProps> = ({
 
     setIsSaving(true);
     try {
-      await onSaveSip({ ...localSip, byoSipMode: true });
+      const normalizedDid = (localSip.assignedDid || localSip.callerId || '').trim();
+      await onSaveSip({
+        ...localSip,
+        callerId: normalizedDid,
+        assignedDid: normalizedDid,
+        byoSipMode: true,
+      });
       if (localSip.transferPhone && !agent.phone?.trim()) {
         await onSaveAgent({
           ...agent,
@@ -215,6 +229,53 @@ export const PhoneTab: React.FC<PhoneTabProps> = ({
         </div>
 
         <div className="p-4 sm:p-5 rounded-[18px] bg-[#F5F5F5] border border-black/[0.06] space-y-4">
+            <div>
+              <span className="block text-[12px] font-semibold text-black mb-1.5">Оператор / облачная ВАТС</span>
+              <div className="grid grid-cols-5 gap-1.5">
+                {(
+                  [
+                    { id: 'a1', label: 'А1', srv: 'sip.a1.by:5060' },
+                    { id: 'mts', label: 'МТС', srv: 'sip.mts.by:5060' },
+                    { id: 'beltelecom', label: 'БТК', srv: 'sip.beltelecom.by:5060' },
+                    { id: 'life', label: 'life:)', srv: 'sip.life.com.by:5060' },
+                    { id: 'other', label: 'Другая', srv: '' },
+                  ] as const
+                ).map((p) => {
+                  const isActiveProvider =
+                    localSip.provider === p.id ||
+                    (p.id === 'other' && !['a1', 'mts', 'beltelecom', 'life'].includes(localSip.provider));
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => {
+                        const defaultHosts = [
+                          '',
+                          'sip.a1.by:5060',
+                          'sip.mts.by:5060',
+                          'sip.beltelecom.by:5060',
+                          'sip.life.com.by:5060',
+                        ];
+                        const curSrv = (localSip.sipServer || '').trim();
+                        setLocalSip({
+                          ...localSip,
+                          provider: p.id,
+                          sipServer: p.srv && defaultHosts.includes(curSrv) ? p.srv : localSip.sipServer,
+                        });
+                      }}
+                      className={`py-2 rounded-[10px] text-[12px] font-semibold transition-colors cursor-pointer border ${
+                        isActiveProvider
+                          ? 'bg-[#0A0A0A] text-white border-[#0A0A0A]'
+                          : 'bg-white text-[#404040] border-black/[0.08] hover:border-black'
+                      }`}
+                    >
+                      {p.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <FieldLabel
@@ -296,9 +357,9 @@ export const PhoneTab: React.FC<PhoneTabProps> = ({
               <div>
                 <FieldLabel
                   htmlFor="sip-caller-id"
-                  label="АОН (Caller ID)"
+                  label="Номер линии клиента (АОН / SIP DID)"
                   helpTitle="Номер вашей линии"
-                  helpText="Номер в формате +375, закреплённый за SIP-линией."
+                  helpText="Номер в формате +375, закреплённый за SIP-линией ВАТС (отображается в таблице клиентов и используется как Caller ID)."
                   helpExample="+375 (29) 600-10-20"
                 />
                 <input
@@ -306,8 +367,8 @@ export const PhoneTab: React.FC<PhoneTabProps> = ({
                   name="sipCallerId"
                   type="tel"
                   inputMode="tel"
-                  value={localSip.callerId || ''}
-                  onChange={(e) => setLocalSip({ ...localSip, callerId: e.target.value })}
+                  value={localSip.assignedDid || localSip.callerId || ''}
+                  onChange={(e) => setLocalSip({ ...localSip, callerId: e.target.value, assignedDid: e.target.value })}
                   placeholder="+375 (29) ..."
                   className={`${WHITE_INPUT_CLASS} font-mono`}
                 />
@@ -428,61 +489,6 @@ export const PhoneTab: React.FC<PhoneTabProps> = ({
           )}
         </div>
       </section>
-
-      {/* CARD 03: Запись и безопасность (Disclosure) */}
-      <details className="group rounded-[22px] bg-white border border-black/[0.08] overflow-hidden">
-        <summary className="p-5 flex items-center justify-between text-[13.5px] font-semibold text-black hover:bg-[#F5F5F5] cursor-pointer list-none transition-colors">
-          <div className="flex items-center gap-3">
-            <span className="w-8 h-8 rounded-[10px] bg-[#F5F5F5] border border-black/[0.06] flex items-center justify-center shrink-0">
-              <ShieldCheck className="w-4 h-4 text-black" />
-            </span>
-            <span>Запись разговоров и Закон РБ № 99-З</span>
-          </div>
-          <ChevronDown className="w-4 h-4 text-[#737373] transition-transform group-open:rotate-180" />
-        </summary>
-
-        <div className="p-5 pt-4 border-t border-black/[0.08] space-y-4 bg-[#F5F5F5]">
-          <div className="flex items-center justify-between gap-4">
-            <label htmlFor="recording-disclaimer-toggle" className="cursor-pointer">
-              <div className="text-[13.5px] font-semibold text-black">
-                Предупреждать клиента о записи разговора
-              </div>
-              <div className="text-[12px] text-[#737373]">
-                Обязательное уведомление в начале звонка
-              </div>
-            </label>
-            <input
-              id="recording-disclaimer-toggle"
-              name="recordingDisclaimerEnabled"
-              type="checkbox"
-              {...nativeSwitchAttr}
-              checked={localSip.recordingDisclaimerEnabled}
-              onChange={(e) => setLocalSip({ ...localSip, recordingDisclaimerEnabled: e.target.checked })}
-              className="w-4 h-4 accent-black cursor-pointer shrink-0"
-            />
-          </div>
-
-          {localSip.recordingDisclaimerEnabled && (
-            <div>
-              <label htmlFor="recording-disclaimer-text" className="text-[12px] font-semibold text-black block mb-1.5">
-                Текст предупреждения
-              </label>
-              <input
-                id="recording-disclaimer-text"
-                name="disclaimerText"
-                type="text"
-                value={localSip.disclaimerText}
-                onChange={(e) => setLocalSip({ ...localSip, disclaimerText: e.target.value })}
-                className={WHITE_INPUT_CLASS}
-              />
-            </div>
-          )}
-
-          <div className="p-4 rounded-[14px] bg-white border border-black/[0.08] text-[12px] text-[#525252] leading-relaxed">
-            Учётные записи и журналы звонков Voxi хранятся в Республике Беларусь с шифрованием TLS 1.3 и изоляцией аккаунтов согласно Закону РБ № 99‑З «О защите персональных данных».
-          </div>
-        </div>
-      </details>
 
       {/* Bottom Save / Sticky Unsaved Changes Bar */}
       {isDirty ? (

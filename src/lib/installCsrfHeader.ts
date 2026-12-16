@@ -17,14 +17,6 @@ export function installCsrfHeader(): void {
       if (url.origin === window.location.origin && url.pathname.startsWith('/api/') && method !== 'HEAD') {
         const headers = new Headers(init?.headers || (input instanceof Request ? input.headers : undefined));
         headers.set('X-Requested-With', 'XMLHttpRequest');
-        try {
-          const adminToken = sessionStorage.getItem('voxi_admin_token');
-          if (adminToken && !headers.has('X-Admin-Token')) {
-            headers.set('X-Admin-Token', adminToken);
-          }
-        } catch {
-          // ignore storage errors
-        }
         return nativeFetch(input, { ...init, headers });
       }
     } catch {

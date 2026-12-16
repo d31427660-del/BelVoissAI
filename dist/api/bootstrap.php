@@ -434,7 +434,7 @@ function voxi_ensure_schema(PDO $pdo, string $dbName): void
 {
     $markerFile = rtrim(sys_get_temp_dir(), DIRECTORY_SEPARATOR)
         . DIRECTORY_SEPARATOR
-        . 'voxi_schema_v11_' . substr(hash('sha256', $dbName), 0, 16) . '.ok';
+        . 'voxi_schema_v12_' . substr(hash('sha256', $dbName), 0, 16) . '.ok';
 
     if (is_file($markerFile) && (time() - (int)@filemtime($markerFile)) < 3600) {
         return;
@@ -619,6 +619,7 @@ function voxi_ensure_schema(PDO $pdo, string $dbName): void
           `telegram_username` VARCHAR(64) DEFAULT NULL,
           `comment_or_link` TEXT DEFAULT NULL,
           `lead_context_json` TEXT DEFAULT NULL,
+          `admin_note` TEXT DEFAULT NULL,
           `status` VARCHAR(24) NOT NULL DEFAULT 'new',
           `ip_address` VARCHAR(64) DEFAULT NULL,
           `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -677,6 +678,7 @@ function voxi_ensure_schema(PDO $pdo, string $dbName): void
     $allMigrated = voxi_ensure_column($pdo, 'lead_requests', 'telegram_username', 'VARCHAR(64) DEFAULT NULL') && $allMigrated;
     $allMigrated = voxi_ensure_column($pdo, 'lead_requests', 'comment_or_link', 'TEXT DEFAULT NULL') && $allMigrated;
     $allMigrated = voxi_ensure_column($pdo, 'lead_requests', 'lead_context_json', 'TEXT DEFAULT NULL') && $allMigrated;
+    $allMigrated = voxi_ensure_column($pdo, 'lead_requests', 'admin_note', 'TEXT DEFAULT NULL') && $allMigrated;
 
     if ($allMigrated) {
         @file_put_contents($markerFile, (string)time());
@@ -1085,6 +1087,78 @@ function voxi_send_sms(string $phoneRaw, string $messageText, ?string $senderNam
 }
 
 /**
+ * Отправка клиентской SMS-визитки звонящему абоненту СТРОГО через собственные ключи клиента
+ * (SMS.by или RocketSMS.by). Никогда не использует глобальный баланс/токен платформы из .env.
+ */
+function voxi_send_client_sms(string $phoneRaw, string $messageText, array $clientConfig): bool
+{
+    $digits = preg_replace('/\D+/', '', $phoneRaw) ?? '';
+    if (strlen($digits) < 9 || trim($messageText) === '') {
+        return false;
+    }
+
+    $provider = strtolower(trim((string)($clientConfig['provider'] ?? 'sms_by')));
+    $apiKey = trim((string)($clientConfig['apiKey'] ?? ''));
+    $apiLogin = trim((string)($clientConfig['apiLogin'] ?? ''));
+    $senderName = trim((string)($clientConfig['senderName'] ?? 'Voxi'));
+    if ($senderName === '') {
+        $senderName = 'Voxi';
+    }
+
+    if ($provider === 'sms_by') {
+        if ($apiKey === '') {
+            error_log("[voxi][client-sms] Skipped SMS.by caller follow-up for +{$digits}: client apiKey is empty");
+            return false;
+        }
+        $qs = http_build_query([
+            'token' => $apiKey,
+            'message' => $messageText,
+            'phone' => $digits,
+        ]);
+        $ch = curl_init("https://app.sms.by/api/v1/sendQuickSMS?{$qs}");
+        curl_setopt_array($ch, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT => 6,
+            CURLOPT_CONNECTTIMEOUT => 3,
+        ]);
+        $resp = @curl_exec($ch);
+        $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        unset($ch);
+        $decoded = is_string($resp) ? json_decode($resp, true) : null;
+        return $code >= 200 && $code < 300 && empty($decoded['error']);
+    }
+
+    if ($provider === 'rocketsms') {
+        if ($apiLogin === '' || $apiKey === '') {
+            error_log("[voxi][client-sms] Skipped RocketSMS caller follow-up for +{$digits}: client credentials are empty");
+            return false;
+        }
+        $ch = curl_init('https://api.rocketsms.by/simple/send');
+        curl_setopt_array($ch, [
+            CURLOPT_POST => true,
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT => 6,
+            CURLOPT_CONNECTTIMEOUT => 3,
+            CURLOPT_POSTFIELDS => http_build_query([
+                'username' => $apiLogin,
+                'password' => $apiKey,
+                'phone' => $digits,
+                'text' => $messageText,
+                'sender' => $senderName,
+            ]),
+        ]);
+        $resp = @curl_exec($ch);
+        $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        unset($ch);
+        $decoded = is_string($resp) ? json_decode($resp, true) : null;
+        return $code >= 200 && $code < 300 && empty($decoded['error']);
+    }
+
+    error_log("[voxi][client-sms] Unsupported caller SMS provider '{$provider}'");
+    return false;
+}
+
+/**
  * Генерация и проверка криптографического токена оплаты счёта в 1 клик из SMS.
  */
 function voxi_generate_invoice_pay_token(string $invoiceId, string $userId): string
@@ -1338,13 +1412,58 @@ function voxi_revoke_admin_token(string $token): void
     @fclose($fp);
 }
 
+function voxi_set_admin_cookie(string $token, int $ttlSeconds = 43200): void
+{
+    $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+        || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https');
+
+    setcookie('voxi_admin_session', $token, [
+        'expires' => time() + $ttlSeconds,
+        'path' => '/',
+        'secure' => $isHttps,
+        'httponly' => true,
+        'samesite' => 'Lax',
+    ]);
+}
+
+function voxi_clear_admin_cookie(): void
+{
+    $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+        || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https');
+
+    setcookie('voxi_admin_session', '', [
+        'expires' => time() - 3600,
+        'path' => '/',
+        'secure' => $isHttps,
+        'httponly' => true,
+        'samesite' => 'Lax',
+    ]);
+}
+
+function voxi_extract_admin_token(array $body = []): string
+{
+    $cookieTok = trim((string)($_COOKIE['voxi_admin_session'] ?? ''));
+    if ($cookieTok !== '' && str_contains($cookieTok, '.')) {
+        return $cookieTok;
+    }
+    $headerTok = trim((string)($_SERVER['HTTP_X_ADMIN_TOKEN'] ?? ''));
+    if ($headerTok !== '' && str_contains($headerTok, '.')) {
+        return $headerTok;
+    }
+    $bodyTok = trim((string)($body['adminToken'] ?? ''));
+    if ($bodyTok !== '' && str_contains($bodyTok, '.')) {
+        return $bodyTok;
+    }
+    return '';
+}
+
 function voxi_verify_admin_request(array $cfg, array $body = [], bool $allowPin = true): bool
 {
     $masterPin = trim((string)($cfg['admin_master_pin'] ?? ''));
     if ($masterPin === '') {
         return false;
     }
-    $provided = trim((string)($_SERVER['HTTP_X_ADMIN_TOKEN'] ?? ($body['adminToken'] ?? '')));
+    $provided = voxi_extract_admin_token($body);
     if ($provided !== '' && str_contains($provided, '.')) {
         if (voxi_is_admin_token_revoked($provided)) {
             return false;

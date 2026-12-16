@@ -138,9 +138,10 @@ export async function syncVoiceSipLine(
   options?: { adminToken?: string; userId?: string }
 ): Promise<{ success: boolean; sipRegistrationId?: string; webhookUrl?: string; message: string }> {
   try {
-    const adminToken = options?.adminToken || (typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('voxi_admin_token') || '' : '');
+    const adminToken = options?.adminToken || '';
     const res = await fetch('/api/telephony', {
       method: 'POST',
+      credentials: 'same-origin',
       headers: {
         'Content-Type': 'application/json',
         'X-Requested-With': 'XMLHttpRequest',
@@ -181,18 +182,16 @@ export async function testSipNode(params: {
   callerId: string;
 }): Promise<{ ok: boolean; message: string; latencyMs?: number }> {
   try {
-    const adminToken = typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('voxi_admin_token') || '' : '';
     const res = await fetch('/api/telephony', {
       method: 'POST',
+      credentials: 'same-origin',
       headers: {
         'Content-Type': 'application/json',
         'X-Requested-With': 'XMLHttpRequest',
-        ...(adminToken ? { 'X-Admin-Token': adminToken } : {}),
       },
       body: JSON.stringify({
         action: 'test_sip',
         ...params,
-        ...(adminToken ? { adminToken } : {}),
       }),
     });
     const data = await res.json().catch(() => null);
@@ -209,18 +208,16 @@ export async function testFallbackPhone(params: {
   fallbackPhone: string;
 }): Promise<{ ok: boolean; message: string }> {
   try {
-    const adminToken = typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('voxi_admin_token') || '' : '';
     const res = await fetch('/api/telephony', {
       method: 'POST',
+      credentials: 'same-origin',
       headers: {
         'Content-Type': 'application/json',
         'X-Requested-With': 'XMLHttpRequest',
-        ...(adminToken ? { 'X-Admin-Token': adminToken } : {}),
       },
       body: JSON.stringify({
         action: 'test_fallback',
         ...params,
-        ...(adminToken ? { adminToken } : {}),
       }),
     });
     const data = await res.json().catch(() => null);
@@ -239,18 +236,16 @@ export async function sendTestTelegramCard(params: {
   companyName?: string;
 }): Promise<{ ok: boolean; message: string }> {
   try {
-    const adminToken = typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('voxi_admin_token') || '' : '';
     const res = await fetch('/api/telephony', {
       method: 'POST',
+      credentials: 'same-origin',
       headers: {
         'Content-Type': 'application/json',
         'X-Requested-With': 'XMLHttpRequest',
-        ...(adminToken ? { 'X-Admin-Token': adminToken } : {}),
       },
       body: JSON.stringify({
         action: 'test_telegram',
         ...params,
-        ...(adminToken ? { adminToken } : {}),
       }),
     });
     const data = await res.json().catch(() => null);
@@ -260,5 +255,50 @@ export async function sendTestTelegramCard(params: {
     return { ok: false, message: data?.error || `Ошибка отправки в Telegram (HTTP ${res.status})` };
   } catch (err: any) {
     return { ok: false, message: err?.message || 'Сетевая ошибка при отправке в Telegram' };
+  }
+}
+
+export async function checkVoximplantSipRegistrations(): Promise<{
+  ok: boolean;
+  message: string;
+  checkedCount?: number;
+  onlineCount?: number;
+  errorCount?: number;
+  disconnectedCount?: number;
+  statusesByUserId?: Record<string, {
+    sipStatus: string;
+    registrationId: string;
+    statusCode: number;
+    errorMessage: string;
+    lastUpdated: string;
+  }>;
+}> {
+  try {
+    const res = await fetch('/api/telephony', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+      },
+      body: JSON.stringify({
+        action: 'check_sip_registrations',
+      }),
+    });
+    const data = await res.json().catch(() => null);
+    if (res.ok && data?.ok) {
+      return {
+        ok: true,
+        message: String(data.message || 'SIP-линии проверены'),
+        checkedCount: Number(data.checkedCount || 0),
+        onlineCount: Number(data.onlineCount || 0),
+        errorCount: Number(data.errorCount || 0),
+        disconnectedCount: Number(data.disconnectedCount || 0),
+        statusesByUserId: data.statusesByUserId || {},
+      };
+    }
+    return { ok: false, message: data?.error || `Ошибка проверки SIP в Voximplant (HTTP ${res.status})` };
+  } catch (err: any) {
+    return { ok: false, message: err?.message || 'Сетевая ошибка при опросе Voximplant' };
   }
 }

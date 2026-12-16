@@ -78,19 +78,16 @@ export const LeadsTab: React.FC<LeadsTabProps> = ({
   const [webhookUrl, setWebhookUrl] = useState(webhookSettings?.webhookUrl || '');
   const [webhookEnabled, setWebhookEnabled] = useState(webhookSettings?.isEnabled ?? false);
 
-  // SMS follow-up states
+  // SMS follow-up states (строго по собственным ключам SMS.by / RocketSMS клиента)
   const [smsFollowUpEnabled, setSmsFollowUpEnabled] = useState<boolean>(
     agent.callerNotification?.isEnabled ?? false
   );
-  const [smsProvider, setSmsProvider] = useState<'sms_by' | 'rocketsms' | 'viber_business'>(
-    agent.callerNotification?.provider === 'rocketsms' || agent.callerNotification?.provider === 'viber_business'
-      ? agent.callerNotification.provider
-      : 'sms_by'
+  const [smsProvider, setSmsProvider] = useState<'sms_by' | 'rocketsms'>(
+    agent.callerNotification?.provider === 'rocketsms' ? 'rocketsms' : 'sms_by'
   );
   const [smsApiKey, setSmsApiKey] = useState(agent.callerNotification?.apiKey || '');
   const [smsApiLogin, setSmsApiLogin] = useState(agent.callerNotification?.apiLogin || '');
   const [smsSenderName, setSmsSenderName] = useState(agent.callerNotification?.senderName || 'Voxi');
-  const [smsWebhookUrl, setSmsWebhookUrl] = useState(agent.callerNotification?.webhookUrl || '');
   const [smsTemplate, setSmsTemplate] = useState(
     agent.callerNotification?.template ||
       'Здравствуйте, {ИМЯ}! Вы записаны в {КОМПАНИЯ} на {ВРЕМЯ}. Наш адрес: {АДРЕС}. Ждём вас!'
@@ -108,17 +105,10 @@ export const LeadsTab: React.FC<LeadsTabProps> = ({
   useEffect(() => {
     setSmsFollowUpEnabled(agent.callerNotification?.isEnabled ?? false);
     if (agent.callerNotification) {
-      if (
-        agent.callerNotification.provider === 'sms_by' ||
-        agent.callerNotification.provider === 'rocketsms' ||
-        agent.callerNotification.provider === 'viber_business'
-      ) {
-        setSmsProvider(agent.callerNotification.provider);
-      }
+      setSmsProvider(agent.callerNotification.provider === 'rocketsms' ? 'rocketsms' : 'sms_by');
       setSmsApiKey(agent.callerNotification.apiKey || '');
       setSmsApiLogin(agent.callerNotification.apiLogin || '');
       setSmsSenderName(agent.callerNotification.senderName || 'Voxi');
-      setSmsWebhookUrl(agent.callerNotification.webhookUrl || '');
       if (agent.callerNotification.template) {
         setSmsTemplate(agent.callerNotification.template);
       }
@@ -330,12 +320,12 @@ export const LeadsTab: React.FC<LeadsTabProps> = ({
             notifyOnlyOnLead: true,
           }),
           isEnabled: smsFollowUpEnabled,
-          channel: smsProvider === 'viber_business' ? 'viber' : 'sms',
+          channel: 'sms',
           provider: smsProvider,
           apiKey: smsApiKey.trim(),
           apiLogin: smsApiLogin.trim(),
           senderName: smsSenderName.trim() || 'Voxi',
-          webhookUrl: smsWebhookUrl.trim(),
+          webhookUrl: '',
           template:
             smsTemplate.trim() ||
             'Здравствуйте, {ИМЯ}! Вы записаны в {КОМПАНИЯ} на {ВРЕМЯ}. Наш адрес: {АДРЕС}. Ждём вас!',
@@ -639,11 +629,11 @@ export const LeadsTab: React.FC<LeadsTabProps> = ({
             )}
           </div>
 
-          {/* SMS / Viber Follow-up Disclosure */}
+          {/* SMS Follow-up Disclosure */}
           <details className="group rounded-[18px] bg-white border border-black/[0.08] overflow-hidden">
             <summary className="p-4 flex items-center justify-between gap-3 text-[13px] font-semibold text-black hover:bg-[#F5F5F5]/60 cursor-pointer list-none">
               <div className="flex items-center gap-2.5">
-                <span>SMS / Viber визитка клиенту после звонка</span>
+                <span>SMS-визитка клиенту после звонка (ключи клиента)</span>
                 {smsFollowUpEnabled && (
                   <span className="font-mono text-[10px] px-2 py-0.5 rounded-full bg-[#6BFF91] text-black">
                     Вкл
@@ -665,14 +655,14 @@ export const LeadsTab: React.FC<LeadsTabProps> = ({
                   className="w-4 h-4 accent-black cursor-pointer shrink-0"
                 />
                 <span className="text-[12.5px] font-medium text-black">
-                  Отправлять клиенту SMS/Viber с адресом и временем записи
+                  Отправлять звонящему SMS с адресом и временем записи (строго через аккаунт SMS.by / RocketSMS клиента)
                 </span>
               </label>
 
               {smsFollowUpEnabled && (
                 <fieldset className="p-3.5 rounded-[14px] bg-[#F5F5F5] border border-black/[0.06] space-y-3">
                   <legend className="text-[11.5px] font-semibold text-black px-1">
-                    Шлюз SMS / Viber
+                    SMS-шлюз клиента (без списания с баланса Voxi.by)
                   </legend>
 
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -685,13 +675,12 @@ export const LeadsTab: React.FC<LeadsTabProps> = ({
                         name="smsProvider"
                         value={smsProvider}
                         onChange={(e) =>
-                          setSmsProvider(e.target.value as 'sms_by' | 'rocketsms' | 'viber_business')
+                          setSmsProvider(e.target.value as 'sms_by' | 'rocketsms')
                         }
                         className="w-full px-3 py-2 min-h-[40px] rounded-[10px] bg-white border border-black/[0.1] focus:border-black text-[12.5px] text-black focus:outline-none"
                       >
                         <option value="sms_by">SMS.by (Беларусь)</option>
                         <option value="rocketsms">RocketSMS.by (Беларусь)</option>
-                        <option value="viber_business">Viber Business / Webhook</option>
                       </select>
                     </div>
 
@@ -735,7 +724,7 @@ export const LeadsTab: React.FC<LeadsTabProps> = ({
                     ) : (
                       <div className="space-y-1">
                         <label htmlFor="sms-api-key" className="block text-[11.5px] font-semibold text-black">
-                          {smsProvider === 'sms_by' ? 'API-токен SMS.by' : 'Bearer-токен (опц.)'}
+                          API-токен SMS.by клиента
                         </label>
                         <input
                           id="sms-api-key"
@@ -743,7 +732,7 @@ export const LeadsTab: React.FC<LeadsTabProps> = ({
                           type="password"
                           value={smsApiKey}
                           onChange={(e) => setSmsApiKey(e.target.value)}
-                          placeholder="Секретный ключ"
+                          placeholder="Секретный ключ клиента"
                           autoComplete="off"
                           autoCorrect="off"
                           autoCapitalize="none"
@@ -767,26 +756,6 @@ export const LeadsTab: React.FC<LeadsTabProps> = ({
                         onChange={(e) => setSmsApiKey(e.target.value)}
                         placeholder="Пароль или API-ключ RocketSMS"
                         autoComplete="off"
-                        autoCorrect="off"
-                        autoCapitalize="none"
-                        spellCheck={false}
-                        className="w-full px-3 py-2 min-h-[40px] rounded-[10px] bg-white border border-black/[0.1] focus:border-black text-[12.5px] font-mono text-black focus:outline-none"
-                      />
-                    </div>
-                  )}
-
-                  {smsProvider === 'viber_business' && (
-                    <div className="space-y-1">
-                      <label htmlFor="sms-viber-url" className="block text-[11.5px] font-semibold text-black">
-                        Webhook URL Viber Business
-                      </label>
-                      <input
-                        id="sms-viber-url"
-                        name="smsWebhookUrl"
-                        type="url"
-                        value={smsWebhookUrl}
-                        onChange={(e) => setSmsWebhookUrl(e.target.value)}
-                        placeholder="https://gateway.company.by/viber/send"
                         autoCorrect="off"
                         autoCapitalize="none"
                         spellCheck={false}

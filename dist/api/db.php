@@ -268,9 +268,10 @@ if ($action === 'admin_login') {
     if (!voxi_verify_admin_request($VOXI_CONFIG, $loginBody)) {
         voxi_json(['ok' => false, 'error' => 'Неверный мастер PIN-код администратора'], 401);
     }
+    $adminToken = voxi_get_admin_hmac_token($VOXI_CONFIG);
+    voxi_set_admin_cookie($adminToken);
     voxi_json([
         'ok' => true,
-        'adminToken' => voxi_get_admin_hmac_token($VOXI_CONFIG),
         'dbConfigured' => voxi_is_db_configured($VOXI_CONFIG),
     ]);
 }
@@ -281,10 +282,11 @@ if ($action === 'admin_logout') {
         voxi_json(['ok' => false, 'error' => 'Method Not Allowed'], 405);
     }
     $logoutBody = voxi_read_json_body();
-    $provided = trim((string)($_SERVER['HTTP_X_ADMIN_TOKEN'] ?? ($logoutBody['adminToken'] ?? '')));
+    $provided = voxi_extract_admin_token($logoutBody);
     if ($provided !== '') {
         voxi_revoke_admin_token($provided);
     }
+    voxi_clear_admin_cookie();
     voxi_json(['ok' => true]);
 }
 
@@ -357,8 +359,16 @@ if ($action === 'admin_data') {
         voxi_json(['ok' => false, 'error' => 'Требуется авторизация администратора'], 401);
     }
 
-    // 1. Все зарегистрированные клиенты (включая сводку по постоплате)
-    voxi_close_month_and_check_overdue($pdo);
+    // 1. Все зарегистрированные клиенты (ленивая проверка закрытия месяца — не чаще раза в 10 мин, чтобы не тормозить загрузку #admin)
+    $billingMarker = rtrim(sys_get_temp_dir(), DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . 'voxi_lazy_billing.ok';
+    if (!is_file($billingMarker) || (time() - (int)@filemtime($billingMarker)) > 600) {
+        @file_put_contents($billingMarker, (string)time());
+        try {
+            voxi_close_month_and_check_overdue($pdo);
+        } catch (Throwable) {
+            // non-fatal during admin dashboard read
+        }
+    }
 
     $stmtUsers = $pdo->query(
         'SELECT u.*, a.city AS agent_city, a.phone AS agent_phone, a.voice AS agent_voice, a.is_active AS agent_active,
@@ -487,7 +497,7 @@ if ($action === 'admin_data') {
         ];
     }
 
-    // 3. Последние звонки по всем клиентам
+    // 3. Последние звонки по всем клиентам (полная стенограмма и статусы доставки для мониторинга)
     $stmtCalls = $pdo->query(
         'SELECT c.*, u.company_name, a.voice AS agent_voice, i.sip_server
          FROM call_logs c
@@ -495,44 +505,61 @@ if ($action === 'admin_data') {
          LEFT JOIN assistants a ON a.user_id = c.user_id
          LEFT JOIN integrations i ON i.user_id = c.user_id
          ORDER BY c.call_timestamp DESC
-         LIMIT 50'
+         LIMIT 150'
     );
     $callRows = $stmtCalls ? $stmtCalls->fetchAll() : [];
     $telephonyLogs = [];
     foreach ($callRows as $c) {
-        $rawStatus = (string)($c['status'] ?? 'lead_captured');
-        $mappedStatus = 'lead_captured';
-        if ($rawStatus === 'forwarded') {
+        $rawStatus = (string)($c['status'] ?? 'consultation');
+        if ($rawStatus === 'lead_captured') {
+            $mappedStatus = 'lead_captured';
+        } elseif ($rawStatus === 'forwarded') {
             $mappedStatus = 'transferred';
         } elseif ($rawStatus === 'voicemail_detected') {
             $mappedStatus = 'amd_filtered';
+        } elseif ($rawStatus === 'spam') {
+            $mappedStatus = 'spam';
+        } else {
+            $mappedStatus = 'consultation';
         }
         $isTestCall = str_starts_with((string)$c['id'], 'call-live-') || str_starts_with((string)$c['id'], 'test-');
         $capturedCall = !empty($c['captured_data']) ? json_decode((string)$c['captured_data'], true) : [];
-        if (is_array($capturedCall) && !empty($capturedCall['isTest'])) {
+        if (!is_array($capturedCall)) {
+            $capturedCall = [];
+        }
+        if (!empty($capturedCall['isTest'])) {
             $isTestCall = true;
         }
-        $callSentiment = is_array($capturedCall) && in_array(($capturedCall['sentiment'] ?? ''), ['positive', 'neutral', 'negative'], true)
+        $transcriptArr = !empty($c['transcript']) ? json_decode((string)$c['transcript'], true) : [];
+        if (!is_array($transcriptArr)) {
+            $transcriptArr = [];
+        }
+        $callSentiment = in_array(($capturedCall['sentiment'] ?? ''), ['positive', 'neutral', 'negative'], true)
             ? (string)$capturedCall['sentiment']
             : 'neutral';
         $telephonyLogs[] = [
             'id' => (string)$c['id'],
             'clientId' => (string)$c['user_id'],
             'companyName' => (string)($c['company_name'] ?: 'Клиент Voxi.by'),
+            'callerName' => (string)($c['caller_name'] ?: ($capturedCall['clientName'] ?? 'Клиент')),
             'callerPhone' => (string)($c['caller_number'] ?: '+375 (29) 000-00-00'),
             'sipTrunk' => (string)($c['sip_server'] ?: 'sip.mts.by'),
             'durationSeconds' => (int)($c['duration_seconds'] ?? 0),
             'costByn' => round((float)($c['cost_byn'] ?? 0), 2),
+            'dealValueByn' => round((float)($c['deal_value_byn'] ?? 0), 2),
             'status' => $mappedStatus,
             'sentiment' => $callSentiment,
             'isTest' => $isTestCall,
             'assistantVoice' => (($c['agent_voice'] ?? 'anna') === 'maxim') ? 'maxim' : 'anna',
             'timestamp' => !empty($c['call_timestamp']) ? date('d.m H:i', strtotime((string)$c['call_timestamp'])) : date('d.m H:i'),
             'transcriptSnippet' => mb_substr((string)($c['summary'] ?: 'Голосовой диалог успешно обработан ИИ-ассистентом'), 0, 220),
+            'transcript' => $transcriptArr,
+            'capturedData' => $capturedCall,
         ];
     }
 
-    // 4. Ежемесячные счета (постоплата)
+    // 4. Ежемесячные счета (постоплата) + криптографическая 1-click ссылка оплаты bePaid/ЕРИП
+    $minPayByn = defined('VOXI_MIN_PAYMENT_BYN') ? VOXI_MIN_PAYMENT_BYN : 0.50;
     $stmtInv = $pdo->query(
         'SELECT m.*, u.company_name, u.email
          FROM monthly_invoices m
@@ -545,9 +572,13 @@ if ($action === 'admin_data') {
     foreach ($invRows as $ir) {
         $total = round((float)$ir['total_amount_byn'], 2);
         $paidEarly = round((float)$ir['paid_early_byn'], 2);
+        $remainingDue = round(max(0.0, $total - $paidEarly), 2);
+        $invStatus = (string)$ir['status'];
+        $invIdStr = (string)$ir['id'];
+        $invUidStr = (string)$ir['user_id'];
         $monthlyInvoices[] = [
-            'id' => (string)$ir['id'],
-            'userId' => (string)$ir['user_id'],
+            'id' => $invIdStr,
+            'userId' => $invUidStr,
             'companyName' => (string)($ir['company_name'] ?: $ir['email']),
             'email' => (string)$ir['email'],
             'periodYm' => (string)$ir['period_ym'],
@@ -559,12 +590,53 @@ if ($action === 'admin_data') {
             'subscriptionFeeByn' => round((float)$ir['subscription_fee_byn'], 2),
             'paidEarlyByn' => $paidEarly,
             'totalAmountByn' => $total,
-            'remainingDueByn' => round(max(0.0, $total - $paidEarly), 2),
-            'status' => (string)$ir['status'],
+            'remainingDueByn' => $remainingDue,
+            'status' => $invStatus,
+            'payUrl' => ($invStatus !== 'paid' && $remainingDue >= $minPayByn)
+                ? voxi_build_one_click_pay_url($invIdStr, $invUidStr)
+                : null,
             'issuedAt' => $ir['issued_at'] ? date('d.m.Y', strtotime((string)$ir['issued_at'])) : null,
             'dueDate' => $ir['due_date'] ? date('d.m.Y', strtotime((string)$ir['due_date'])) : null,
             'paidAt' => $ir['paid_at'] ? date('d.m.Y H:i', strtotime((string)$ir['paid_at'])) : null,
         ];
+    }
+
+    // 4.5. Точные SQL-агрегаты KPI платформы (без потолка LIMIT 50 / LIMIT 100)
+    $platformStats = [
+        'totalRevenueByn' => 0.0,
+        'totalRealCalls' => 0,
+        'amdFilteredCalls' => 0,
+        'leadsCapturedCalls' => 0,
+    ];
+    try {
+        $stmtRev = $pdo->query(
+            "SELECT COALESCE(SUM(amount_byn), 0) AS total_rev
+             FROM minute_transactions
+             WHERE type IN ('topup', 'invoice_payment', 'early_payment', 'admin_refill')
+               AND amount_byn > 0"
+        );
+        if ($stmtRev) {
+            $revRow = $stmtRev->fetch();
+            $platformStats['totalRevenueByn'] = round((float)($revRow['total_rev'] ?? 0), 2);
+        }
+        $stmtCallAgg = $pdo->query(
+            "SELECT COUNT(*) AS total_real_calls,
+                    SUM(CASE WHEN status = 'voicemail_detected' THEN 1 ELSE 0 END) AS amd_filtered_calls,
+                    SUM(CASE WHEN status = 'lead_captured' THEN 1 ELSE 0 END) AS leads_captured_calls
+             FROM call_logs
+             WHERE id NOT LIKE 'call-live-%'
+               AND id NOT LIKE 'test-%'"
+        );
+        if ($stmtCallAgg) {
+            $caRow = $stmtCallAgg->fetch();
+            if (is_array($caRow)) {
+                $platformStats['totalRealCalls'] = (int)($caRow['total_real_calls'] ?? 0);
+                $platformStats['amdFilteredCalls'] = (int)($caRow['amd_filtered_calls'] ?? 0);
+                $platformStats['leadsCapturedCalls'] = (int)($caRow['leads_captured_calls'] ?? 0);
+            }
+        }
+    } catch (Throwable) {
+        // non-fatal
     }
 
     // 5. Заявки на подключение под ключ с лендинга
@@ -591,6 +663,7 @@ if ($action === 'admin_data') {
                 'telegramUsername' => (string)($lr['telegram_username'] ?? ''),
                 'commentOrLink' => (string)($lr['comment_or_link'] ?? ''),
                 'leadContext' => $leadContext,
+                'adminNote' => (string)($lr['admin_note'] ?? ''),
                 'status' => (string)($lr['status'] ?? 'new'),
                 'createdAt' => !empty($lr['created_at']) ? date('d.m.Y H:i', strtotime((string)$lr['created_at'])) : date('d.m.Y H:i'),
             ];
@@ -633,6 +706,7 @@ if ($action === 'admin_data') {
         'monthlyInvoices' => $monthlyInvoices,
         'leadRequests' => $leadRequests,
         'systemHealth' => $systemHealth,
+        'platformStats' => $platformStats,
     ]);
 }
 
@@ -903,6 +977,10 @@ if ($action === 'admin_mark_invoice_paid') {
     if ($invoiceId === '') {
         voxi_json(['ok' => false, 'error' => 'Не указан ID счёта'], 400);
     }
+    $paymentRef = mb_substr(trim((string)($body['paymentRef'] ?? '')), 0, 120);
+    $paidAmountRaw = (isset($body['paidAmountByn']) && $body['paidAmountByn'] !== '' && $body['paidAmountByn'] !== null)
+        ? (float)$body['paidAmountByn']
+        : null;
 
     $pdo->beginTransaction();
     try {
@@ -914,17 +992,25 @@ if ($action === 'admin_mark_invoice_paid') {
             voxi_json(['ok' => false, 'error' => 'Счёт не найден'], 404);
         }
 
-        $remaining = round(max(0.0, (float)$inv['total_amount_byn'] - (float)$inv['paid_early_byn']), 2);
+        $totalAmt = round((float)$inv['total_amount_byn'], 2);
+        $paidEarlyBefore = round((float)$inv['paid_early_byn'], 2);
+        $remaining = round(max(0.0, $totalAmt - $paidEarlyBefore), 2);
+        $applyAmount = $remaining;
+        if ($paidAmountRaw !== null && $paidAmountRaw > 0) {
+            $applyAmount = round(min($remaining, $paidAmountRaw), 2);
+        }
+        $newPaidEarly = round(min($totalAmt, $paidEarlyBefore + $applyAmount), 2);
+        $isFullySettled = ($newPaidEarly + 0.005) >= $totalAmt;
         $isOpenCurrentMonth = ((string)$inv['status'] === 'open' && (string)$inv['period_ym'] === date('Y-m'));
 
-        if ($isOpenCurrentMonth) {
-            // Текущий открытый месяц остаётся open, чтобы новые звонки до конца месяца продолжали учитываться в долге и лимите 100 BYN
+        if ($isOpenCurrentMonth || !$isFullySettled) {
+            // Текущий открытый месяц либо частичная оплата: фиксируем оплаченную часть, остаток сохраняется
             $pdo->prepare(
                 'UPDATE monthly_invoices
-                 SET paid_early_byn = total_amount_byn,
+                 SET paid_early_byn = ?,
                      updated_at = NOW()
                  WHERE id = ?'
-            )->execute([$invoiceId]);
+            )->execute([$newPaidEarly, $invoiceId]);
         } else {
             $pdo->prepare(
                 "UPDATE monthly_invoices
@@ -937,9 +1023,19 @@ if ($action === 'admin_mark_invoice_paid') {
             )->execute([$invoiceId]);
         }
 
-        if ($remaining > 0) {
-            $paidMinutes = round($remaining / VOXI_FIXED_RATE_PER_MINUTE, 2);
-            $txType = $isOpenCurrentMonth ? 'early_payment' : 'invoice_payment';
+        if ($applyAmount > 0) {
+            $invRate = round((float)($inv['rate_per_minute'] ?? 0), 2);
+            if ($invRate < 0.05) {
+                $invRate = VOXI_FIXED_RATE_PER_MINUTE;
+            }
+            $paidMinutes = round($applyAmount / $invRate, 2);
+            $txType = ($isOpenCurrentMonth || !$isFullySettled) ? 'early_payment' : 'invoice_payment';
+            $refSuffix = $paymentRef !== '' ? " [{$paymentRef}]" : '';
+            $desc = $isOpenCurrentMonth
+                ? "Досрочная оплата по счёту {$inv['invoice_number']} отмечена администратором ({$applyAmount} BYN){$refSuffix}"
+                : ($isFullySettled
+                    ? "Оплата счёта {$inv['invoice_number']} отмечена администратором ({$applyAmount} BYN){$refSuffix}"
+                    : "Частичная оплата счёта {$inv['invoice_number']} отмечена администратором ({$applyAmount} BYN){$refSuffix}");
             $pdo->prepare(
                 'INSERT INTO minute_transactions (id, user_id, type, minutes, amount_byn, payment_method, description)
                  VALUES (?, ?, ?, ?, ?, ?, ?)'
@@ -948,11 +1044,9 @@ if ($action === 'admin_mark_invoice_paid') {
                 (string)$inv['user_id'],
                 $txType,
                 $paidMinutes,
-                $remaining,
+                $applyAmount,
                 'bank_transfer_act',
-                $isOpenCurrentMonth
-                    ? "Досрочная оплата по счёту {$inv['invoice_number']} отмечена администратором ({$remaining} BYN)"
-                    : "Оплата счёта {$inv['invoice_number']} отмечена администратором ({$remaining} BYN)",
+                $desc,
             ]);
         }
         voxi_sync_user_billing_status($pdo, (string)$inv['user_id']);
@@ -968,71 +1062,84 @@ if ($action === 'admin_mark_invoice_paid') {
     voxi_json(['ok' => true]);
 }
 
-// --- POST ?action=admin_update_client_billing ---
-if ($action === 'admin_update_client_billing') {
+// --- POST ?action=admin_adjust_invoice (Корректировка минут в счёте администратором) ---
+if ($action === 'admin_adjust_invoice') {
     if (!voxi_verify_admin_request($VOXI_CONFIG, $body)) {
         voxi_json(['ok' => false, 'error' => 'Требуется авторизация администратора'], 401);
     }
-    $targetClientId = trim((string)($body['clientId'] ?? ''));
-    if ($targetClientId === '') {
-        voxi_json(['ok' => false, 'error' => 'Не указан ID клиента'], 400);
+    $invoiceId = trim((string)($body['invoiceId'] ?? ''));
+    $newBillableMinutes = isset($body['billableMinutes']) ? round((float)$body['billableMinutes'], 2) : -1.0;
+    $reason = mb_substr(trim((string)($body['reason'] ?? '')), 0, 200);
+
+    if ($invoiceId === '' || $newBillableMinutes < 0 || $newBillableMinutes > 100000) {
+        voxi_json(['ok' => false, 'error' => 'Укажите корректное количество платных минут (≥ 0)'], 400);
     }
 
-    $stmtCurU = $pdo->prepare('SELECT rate_per_minute, credit_limit_byn FROM users WHERE id = ? LIMIT 1');
-    $stmtCurU->execute([$targetClientId]);
-    $curURow = $stmtCurU->fetch() ?: [];
+    $pdo->beginTransaction();
+    try {
+        $stmtInv = $pdo->prepare('SELECT * FROM monthly_invoices WHERE id = ? LIMIT 1 FOR UPDATE');
+        $stmtInv->execute([$invoiceId]);
+        $inv = $stmtInv->fetch();
+        if (!is_array($inv)) {
+            $pdo->rollBack();
+            voxi_json(['ok' => false, 'error' => 'Счёт не найден'], 404);
+        }
+        if ((string)$inv['status'] === 'paid') {
+            $pdo->rollBack();
+            voxi_json(['ok' => false, 'error' => 'Нельзя корректировать уже оплаченный счёт'], 400);
+        }
 
-    $creditLimit = isset($body['creditLimitByn']) && is_numeric($body['creditLimitByn'])
-        ? round((float)$body['creditLimitByn'], 2)
-        : voxi_user_credit_limit_byn($curURow);
-    if ($creditLimit < 10.00 || $creditLimit > 50000.00) {
-        voxi_json(['ok' => false, 'error' => 'Лимит постоплаты должен быть от 10 до 50 000 BYN'], 400);
+        $oldMinutes = round((float)$inv['billable_minutes'], 2);
+        $oldTotal = round((float)$inv['total_amount_byn'], 2);
+        $rate = round((float)($inv['rate_per_minute'] ?? VOXI_FIXED_RATE_PER_MINUTE), 2);
+        if ($rate < 0.05) {
+            $rate = VOXI_FIXED_RATE_PER_MINUTE;
+        }
+        $subFee = round((float)($inv['subscription_fee_byn'] ?? 0), 2);
+        $newMinutesAmount = round($newBillableMinutes * $rate, 2);
+        $newTotal = round($newMinutesAmount + $subFee, 2);
+
+        $pdo->prepare(
+            'UPDATE monthly_invoices
+             SET billable_minutes = ?,
+                 minutes_amount_byn = ?,
+                 total_amount_byn = ?,
+                 updated_at = NOW()
+             WHERE id = ?'
+        )->execute([$newBillableMinutes, $newMinutesAmount, $newTotal, $invoiceId]);
+
+        $deltaMinutes = round($newBillableMinutes - $oldMinutes, 2);
+        $reasonSuffix = $reason !== '' ? " — {$reason}" : '';
+        $pdo->prepare(
+            'INSERT INTO minute_transactions (id, user_id, type, minutes, amount_byn, payment_method, description)
+             VALUES (?, ?, ?, ?, ?, ?, ?)'
+        )->execute([
+            voxi_uuid(),
+            (string)$inv['user_id'],
+            'admin_adjustment',
+            $deltaMinutes,
+            0.0,
+            'admin_manual',
+            "Корректировка счёта {$inv['invoice_number']}: {$oldMinutes} → {$newBillableMinutes} мин ({$oldTotal} → {$newTotal} BYN){$reasonSuffix}",
+        ]);
+
+        voxi_sync_user_billing_status($pdo, (string)$inv['user_id']);
+        $pdo->commit();
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        error_log('admin_adjust_invoice error: ' . $e->getMessage());
+        voxi_json(['ok' => false, 'error' => 'Ошибка корректировки счёта'], 500);
     }
 
-    $ratePerMinute = isset($body['ratePerMinute']) && is_numeric($body['ratePerMinute'])
-        ? round((float)$body['ratePerMinute'], 2)
-        : voxi_user_rate_per_minute($curURow);
-    if ($ratePerMinute < 0.05 || $ratePerMinute > 10.00) {
-        voxi_json(['ok' => false, 'error' => 'Ставка минуты должна быть от 0.05 до 10.00 BYN'], 400);
-    }
-
-    $rentalMode = ((string)($body['numberRentalMode'] ?? 'own_sip')) === 'own_sip' ? 'own_sip' : 'rental';
-    $subFee = VOXI_FIXED_SUBSCRIPTION_BYN;
-    $billingStatus = in_array(($body['billingStatus'] ?? 'active'), ['active', 'grace', 'suspended'], true)
-        ? (string)$body['billingStatus']
-        : 'active';
-
-    $pdo->prepare(
-        'UPDATE users
-         SET credit_limit_byn = ?,
-             rate_per_minute = ?,
-             number_rental_mode = ?,
-             monthly_subscription_byn = ?,
-             billing_status = ?,
-             updated_at = NOW()
-         WHERE id = ?'
-    )->execute([$creditLimit, $ratePerMinute, $rentalMode, $subFee, $billingStatus, $targetClientId]);
-
-    // Пересчитаем открытый счёт месяца по актуальной ставке клиента
-    $pdo->prepare(
-        "UPDATE monthly_invoices
-         SET subscription_fee_byn = ?,
-             rate_per_minute = ?,
-             minutes_amount_byn = ROUND(billable_minutes * ?, 2),
-             total_amount_byn = ROUND(billable_minutes * ?, 2) + ?,
-             updated_at = NOW()
-         WHERE user_id = ? AND period_ym = ? AND status = 'open'"
-    )->execute([$subFee, $ratePerMinute, $ratePerMinute, $ratePerMinute, $subFee, $targetClientId, date('Y-m')]);
-
-    if ($billingStatus === 'active') {
-        $pdo->prepare('UPDATE assistants SET is_active = 1, updated_at = NOW() WHERE user_id = ?')
-            ->execute([$targetClientId]);
-    } elseif ($billingStatus === 'suspended') {
-        $pdo->prepare('UPDATE assistants SET is_active = 0, updated_at = NOW() WHERE user_id = ?')
-            ->execute([$targetClientId]);
-    }
-
-    voxi_json(['ok' => true]);
+    voxi_json([
+        'ok' => true,
+        'invoiceId' => $invoiceId,
+        'billableMinutes' => $newBillableMinutes,
+        'minutesAmountByn' => $newMinutesAmount,
+        'totalAmountByn' => $newTotal,
+    ]);
 }
 
 // --- POST ?action=submit_lead (Публичная заявка на подключение под ключ с лендинга) ---
@@ -1436,18 +1543,148 @@ if ($action === 'admin_create_client') {
     ]);
 }
 
-// --- POST ?action=admin_update_lead_status (Управление статусом заявки с лендинга в #admin) ---
+// --- POST ?action=admin_update_lead_status (Управление статусом и заметкой заявки с лендинга в #admin) ---
 if ($action === 'admin_update_lead_status') {
     if (!voxi_verify_admin_request($VOXI_CONFIG, $body)) {
         voxi_json(['ok' => false, 'error' => 'Требуется авторизация администратора'], 401);
     }
     $leadId = trim((string)($body['leadId'] ?? ''));
-    $nextStatus = trim((string)($body['status'] ?? ''));
-    if ($leadId === '' || !in_array($nextStatus, ['new', 'in_progress', 'converted', 'archived'], true)) {
-        voxi_json(['ok' => false, 'error' => 'Некорректные параметры статуса заявки'], 400);
+    if ($leadId === '') {
+        voxi_json(['ok' => false, 'error' => 'Не указан ID заявки'], 400);
     }
-    $pdo->prepare('UPDATE lead_requests SET status = ? WHERE id = ?')->execute([$nextStatus, $leadId]);
-    voxi_json(['ok' => true, 'leadId' => $leadId, 'status' => $nextStatus]);
+    $hasStatus = array_key_exists('status', $body) && $body['status'] !== null && trim((string)$body['status']) !== '';
+    $hasNote = array_key_exists('adminNote', $body);
+    if (!$hasStatus && !$hasNote) {
+        voxi_json(['ok' => false, 'error' => 'Не переданы поля для обновления заявки'], 400);
+    }
+
+    $fields = [];
+    $params = [];
+    $nextStatus = null;
+    $nextNote = null;
+    if ($hasStatus) {
+        $nextStatus = trim((string)$body['status']);
+        if (!in_array($nextStatus, ['new', 'in_progress', 'converted', 'archived'], true)) {
+            voxi_json(['ok' => false, 'error' => 'Некорректный статус заявки'], 400);
+        }
+        $fields[] = 'status = ?';
+        $params[] = $nextStatus;
+    }
+    if ($hasNote) {
+        $nextNote = mb_substr(trim((string)($body['adminNote'] ?? '')), 0, 1000);
+        $fields[] = 'admin_note = ?';
+        $params[] = $nextNote !== '' ? $nextNote : null;
+    }
+    $params[] = $leadId;
+    $pdo->prepare('UPDATE lead_requests SET ' . implode(', ', $fields) . ' WHERE id = ?')->execute($params);
+    voxi_json([
+        'ok' => true,
+        'leadId' => $leadId,
+        'status' => $nextStatus,
+        'adminNote' => $nextNote,
+    ]);
+}
+
+// --- POST ?action=admin_delete_lead (Удаление спам/тестовой заявки) ---
+if ($action === 'admin_delete_lead') {
+    if (!voxi_verify_admin_request($VOXI_CONFIG, $body)) {
+        voxi_json(['ok' => false, 'error' => 'Требуется авторизация администратора'], 401);
+    }
+    $leadId = trim((string)($body['leadId'] ?? ''));
+    if ($leadId === '') {
+        voxi_json(['ok' => false, 'error' => 'Не указан ID заявки'], 400);
+    }
+    $pdo->prepare('DELETE FROM lead_requests WHERE id = ?')->execute([$leadId]);
+    voxi_json(['ok' => true, 'leadId' => $leadId]);
+}
+
+// --- POST ?action=admin_impersonate_client (Вход «глазами клиента» без сброса его пароля и сессий) ---
+if ($action === 'admin_impersonate_client') {
+    if (!voxi_verify_admin_request($VOXI_CONFIG, $body)) {
+        voxi_json(['ok' => false, 'error' => 'Требуется авторизация администратора'], 401);
+    }
+    $targetClientId = trim((string)($body['clientId'] ?? ''));
+    if ($targetClientId === '') {
+        voxi_json(['ok' => false, 'error' => 'Не указан ID клиента'], 400);
+    }
+    $stmtU = $pdo->prepare('SELECT id, company_name, email FROM users WHERE id = ? LIMIT 1');
+    $stmtU->execute([$targetClientId]);
+    $targetUser = $stmtU->fetch();
+    if (!is_array($targetUser)) {
+        voxi_json(['ok' => false, 'error' => 'Клиент не найден'], 404);
+    }
+    // Создаём отдельную клиентскую сессию (HttpOnly cookie voxi_session), не удаляя активные сессии клиента
+    voxi_issue_session($pdo, $targetClientId);
+    voxi_json([
+        'ok' => true,
+        'redirectUrl' => '/dashboard',
+        'companyName' => (string)($targetUser['company_name'] ?: $targetUser['email']),
+    ]);
+}
+
+// --- POST ?action=admin_delete_client (Удаление тестового аккаунта клиента и всех связанных данных) ---
+if ($action === 'admin_delete_client') {
+    if (!voxi_verify_admin_request($VOXI_CONFIG, $body)) {
+        voxi_json(['ok' => false, 'error' => 'Требуется авторизация администратора'], 401);
+    }
+    $targetClientId = trim((string)($body['clientId'] ?? ''));
+    if ($targetClientId === '') {
+        voxi_json(['ok' => false, 'error' => 'Не указан ID клиента'], 400);
+    }
+    $stmtU = $pdo->prepare('SELECT id, company_name, email FROM users WHERE id = ? LIMIT 1');
+    $stmtU->execute([$targetClientId]);
+    $targetUser = $stmtU->fetch();
+    if (!is_array($targetUser)) {
+        voxi_json(['ok' => false, 'error' => 'Клиент не найден'], 404);
+    }
+
+    $pdo->beginTransaction();
+    try {
+        $pdo->prepare('DELETE FROM user_sessions WHERE user_id = ?')->execute([$targetClientId]);
+        $pdo->prepare('DELETE FROM assistants WHERE user_id = ?')->execute([$targetClientId]);
+        $pdo->prepare('DELETE FROM integrations WHERE user_id = ?')->execute([$targetClientId]);
+        $pdo->prepare('DELETE FROM call_logs WHERE user_id = ?')->execute([$targetClientId]);
+        $pdo->prepare('DELETE FROM minute_transactions WHERE user_id = ?')->execute([$targetClientId]);
+        $pdo->prepare('DELETE FROM payment_orders WHERE user_id = ?')->execute([$targetClientId]);
+        $pdo->prepare('DELETE FROM monthly_invoices WHERE user_id = ?')->execute([$targetClientId]);
+        $pdo->prepare('DELETE FROM users WHERE id = ?')->execute([$targetClientId]);
+        $pdo->commit();
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        error_log('admin_delete_client error: ' . $e->getMessage());
+        voxi_json(['ok' => false, 'error' => 'Ошибка удаления клиента из базы данных'], 500);
+    }
+
+    voxi_json([
+        'ok' => true,
+        'clientId' => $targetClientId,
+        'companyName' => (string)($targetUser['company_name'] ?: $targetUser['email']),
+    ]);
+}
+
+// --- POST ?action=admin_delete_call (Удаление ошибочного/тестового звонка из call_logs) ---
+if ($action === 'admin_delete_call') {
+    if (!voxi_verify_admin_request($VOXI_CONFIG, $body)) {
+        voxi_json(['ok' => false, 'error' => 'Требуется авторизация администратора'], 401);
+    }
+    $callId = trim((string)($body['callId'] ?? ''));
+    if ($callId === '') {
+        voxi_json(['ok' => false, 'error' => 'Не указан ID звонка'], 400);
+    }
+    $pdo->prepare('DELETE FROM call_logs WHERE id = ?')->execute([$callId]);
+    voxi_json(['ok' => true, 'callId' => $callId]);
+}
+
+// --- POST ?action=admin_clear_test_calls (Очистка всех тестовых звонков call-live-* / test-*) ---
+if ($action === 'admin_clear_test_calls') {
+    if (!voxi_verify_admin_request($VOXI_CONFIG, $body)) {
+        voxi_json(['ok' => false, 'error' => 'Требуется авторизация администратора'], 401);
+    }
+    $stmtDel = $pdo->prepare("DELETE FROM call_logs WHERE id LIKE 'call-live-%' OR id LIKE 'test-%' OR captured_data LIKE '%\"isTest\":true%'");
+    $stmtDel->execute();
+    voxi_json(['ok' => true, 'deletedCount' => $stmtDel->rowCount()]);
 }
 
 // --- POST ?action=admin_get_client_workspace (Загрузка настроек бота клиента для #admin) ---
@@ -1559,9 +1796,32 @@ if ($action === 'admin_save_client_workspace') {
         $stmtCur->execute([$targetClientId]);
         $existing = $stmtCur->fetch();
 
+        $existingSipDecoded = (is_array($existing) && !empty($existing['sip_json']))
+            ? (json_decode((string)$existing['sip_json'], true) ?: [])
+            : [];
         $sip = isset($body['sipSettings']) && is_array($body['sipSettings'])
             ? $body['sipSettings']
-            : (is_array($existing) && !empty($existing['sip_json']) ? json_decode((string)$existing['sip_json'], true) : []);
+            : $existingSipDecoded;
+        if (!is_array($sip)) {
+            $sip = [];
+        }
+        if (isset($body['sipSettings']) && is_array($body['sipSettings'])) {
+            // Не затираем ранее сохранённый SIP-пароль, если поле не менялось
+            if (trim((string)($sip['sipPassword'] ?? '')) === '' && !empty($existingSipDecoded['sipPassword'])) {
+                $sip['sipPassword'] = (string)$existingSipDecoded['sipPassword'];
+            }
+            $didVal = trim((string)($sip['assignedDid'] ?? ''));
+            $callerVal = trim((string)($sip['callerId'] ?? ''));
+            $resolvedDid = $didVal !== '' ? $didVal : $callerVal;
+            $sip['assignedDid'] = $resolvedDid;
+            $sip['callerId'] = $resolvedDid;
+            // Реальный статус connected подтверждается только после регистрации SIP в Voximplant
+            $stmtReg = $pdo->prepare('SELECT vox_sip_registration_id FROM assistants WHERE user_id = ? LIMIT 1');
+            $stmtReg->execute([$targetClientId]);
+            $regRow = $stmtReg->fetch();
+            $hasVoxReg = is_array($regRow) && trim((string)($regRow['vox_sip_registration_id'] ?? '')) !== '';
+            $sip['status'] = $hasVoxReg ? 'connected' : 'disconnected';
+        }
         $tg = isset($body['telegramSettings']) && is_array($body['telegramSettings'])
             ? $body['telegramSettings']
             : (is_array($existing) && !empty($existing['telegram_json']) ? json_decode((string)$existing['telegram_json'], true) : []);

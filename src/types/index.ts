@@ -126,7 +126,7 @@ export interface AgentConfig {
 }
 
 export interface SipSettings {
-  provider: 'mts' | 'a1' | 'beltelecom' | 'axatel' | 'unitalk' | 'zadarma' | 'custom';
+  provider: 'mts' | 'a1' | 'beltelecom' | 'life' | 'other' | 'axatel' | 'unitalk' | 'zadarma' | 'custom';
   sipServer: string;
   sipLogin: string;
   sipPassword?: string;

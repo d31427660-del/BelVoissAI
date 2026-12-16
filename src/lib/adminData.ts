@@ -26,7 +26,7 @@ export interface PlatformClient {
   currentMonthMinutes?: number;
   currentMonthAmountByn?: number;
   sipProvider: 'mts' | 'a1' | 'life' | 'beltelecom' | 'other';
-  sipStatus: 'connected' | 'warning' | 'disconnected';
+  sipStatus: 'connected' | 'warning' | 'error' | 'pending' | 'disconnected';
   assignedDid?: string;
   sipServer?: string;
   sipLogin?: string;
@@ -54,16 +54,27 @@ export interface PlatformTelephonyLog {
   id: string;
   clientId: string;
   companyName: string;
+  callerName?: string;
   callerPhone: string;
   assistantVoice: 'anna' | 'maxim';
   durationSeconds: number;
   costByn: number;
+  dealValueByn?: number;
   sipTrunk: string;
-  status: 'completed' | 'lead_captured' | 'transferred' | 'amd_filtered';
+  status: 'completed' | 'lead_captured' | 'consultation' | 'transferred' | 'amd_filtered' | 'spam';
   sentiment: 'positive' | 'neutral' | 'negative';
   isTest?: boolean;
   timestamp: string;
   transcriptSnippet: string;
+  transcript?: Array<{ speaker: 'caller' | 'assistant'; text: string; time?: string }>;
+  capturedData?: Record<string, any>;
+}
+
+export interface PlatformAdminStats {
+  totalRevenueByn: number;
+  totalRealCalls: number;
+  amdFilteredCalls: number;
+  leadsCapturedCalls: number;
 }
 
 export interface PlatformMonthlyInvoice {
@@ -82,6 +93,7 @@ export interface PlatformMonthlyInvoice {
   totalAmountByn: number;
   remainingDueByn: number;
   status: 'open' | 'issued' | 'paid' | 'overdue';
+  payUrl?: string | null;
   issuedAt: string | null;
   dueDate: string | null;
   paidAt: string | null;
@@ -98,6 +110,7 @@ export interface LeadRequestItem {
   telegramUsername?: string;
   commentOrLink?: string;
   leadContext?: Record<string, string> | null;
+  adminNote?: string;
   status: string;
   createdAt: string;
 }

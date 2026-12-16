@@ -363,4 +363,114 @@ if ($action === 'sync_assistant') {
     ]);
 }
 
+// --- 5. Живая проверка SIP-регистраций клиентов в Voximplant.ru (GetSipRegistrations) ---
+if ($action === 'check_sip_registrations') {
+    voxi_enforce_rate_limit('check_sip_registrations', 10, 60);
+
+    if (!voxi_voximplant_is_configured($VOXI_CONFIG)) {
+        voxi_json([
+            'ok' => false,
+            'error' => 'Voximplant.ru не настроен в .env (VOXIMPLANT_ACCOUNT_ID + API-ключ / сервисный ключ).',
+        ], 400);
+    }
+    if (!($pdo instanceof PDO)) {
+        voxi_json(['ok' => false, 'error' => 'База данных недоступна для обновления статусов SIP'], 503);
+    }
+
+    $voxRes = voxi_voximplant_api_request($VOXI_CONFIG, 'GetSipRegistrations', ['count' => 200]);
+    if (!$voxRes['ok']) {
+        voxi_json([
+            'ok' => false,
+            'error' => 'Не удалось опросить GetSipRegistrations в Voximplant.ru: ' . ($voxRes['error'] ?? 'неизвестная ошибка'),
+        ], 502);
+    }
+
+    $regList = is_array($voxRes['data']['result'] ?? null) ? $voxRes['data']['result'] : [];
+    $regById = [];
+    foreach ($regList as $reg) {
+        if (!is_array($reg)) {
+            continue;
+        }
+        $rid = trim((string)($reg['sip_registration_id'] ?? ''));
+        if ($rid !== '') {
+            $regById[$rid] = $reg;
+        }
+    }
+
+    $stmtA = $pdo->query(
+        "SELECT user_id, vox_sip_registration_id
+         FROM assistants
+         WHERE vox_sip_registration_id IS NOT NULL AND vox_sip_registration_id <> ''"
+    );
+    $rows = $stmtA ? $stmtA->fetchAll() : [];
+
+    $checkedCount = 0;
+    $onlineCount = 0;
+    $errorCount = 0;
+    $disconnectedCount = 0;
+    $statusesByUserId = [];
+
+    $stmtUpd = $pdo->prepare('UPDATE integrations SET sip_status = ?, updated_at = NOW() WHERE user_id = ?');
+
+    foreach ($rows as $row) {
+        $uid = (string)$row['user_id'];
+        $regId = trim((string)$row['vox_sip_registration_id']);
+        if ($uid === '' || $regId === '') {
+            continue;
+        }
+        $checkedCount++;
+        $reg = $regById[$regId] ?? null;
+
+        if (is_array($reg)) {
+            $statusCode = (int)($reg['status_code'] ?? 0);
+            $errorMsg = trim((string)($reg['error_message'] ?? ''));
+            $isOk = !empty($reg['is_successful']) || ($statusCode === 200 && $errorMsg === '');
+            $nextSipStatus = $isOk ? 'connected' : 'error';
+            if ($isOk) {
+                $onlineCount++;
+            } else {
+                $errorCount++;
+            }
+            $statusesByUserId[$uid] = [
+                'sipStatus' => $nextSipStatus,
+                'registrationId' => $regId,
+                'statusCode' => $statusCode,
+                'errorMessage' => $errorMsg,
+                'lastUpdated' => (string)($reg['last_updated'] ?? ''),
+            ];
+        } else {
+            $nextSipStatus = 'disconnected';
+            $disconnectedCount++;
+            $statusesByUserId[$uid] = [
+                'sipStatus' => $nextSipStatus,
+                'registrationId' => $regId,
+                'statusCode' => 0,
+                'errorMessage' => 'Регистрация не найдена в Voximplant',
+                'lastUpdated' => '',
+            ];
+        }
+
+        try {
+            $stmtUpd->execute([$nextSipStatus, $uid]);
+        } catch (Throwable) {
+            // ignore per-user update error
+        }
+    }
+
+    $summaryMsg = $checkedCount === 0
+        ? 'В базе пока нет клиентов с привязанным Voximplant SIP Registration ID.'
+        : "Проверено линий: {$checkedCount} (онлайн: {$onlineCount}, с ошибкой: {$errorCount}, отключено: {$disconnectedCount}).";
+
+    voxi_json([
+        'ok' => true,
+        'checkedCount' => $checkedCount,
+        'onlineCount' => $onlineCount,
+        'errorCount' => $errorCount,
+        'disconnectedCount' => $disconnectedCount,
+        'totalVoxRegistrations' => count($regById),
+        'statusesByUserId' => $statusesByUserId,
+        'message' => $summaryMsg,
+    ]);
+}
+
 voxi_json(['ok' => false, 'error' => 'Unknown telephony action'], 400);

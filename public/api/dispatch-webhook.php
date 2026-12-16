@@ -38,11 +38,11 @@ if ($action === 'caller_notification') {
         voxi_json(['ok' => false, 'deliveryStatus' => 'failed', 'error' => 'Укажите корректный номер получателя (+375...) и текст сообщения'], 400);
     }
 
-    // 1. SMS.by API v1
+    // 1. SMS.by API v1 (строго по собственному API-токену клиента, без расхода токена платформы)
     if ($provider === 'sms_by') {
-        $token = $apiKey !== '' ? $apiKey : (function_exists('voxi_env') ? voxi_env(['SMS_BY_TOKEN'], '') : (string)(getenv('SMS_BY_TOKEN') ?: ''));
+        $token = $apiKey;
         if ($token === '') {
-            voxi_json(['ok' => false, 'deliveryStatus' => 'failed', 'error' => 'Не указан API-токен SMS.by'], 400);
+            voxi_json(['ok' => false, 'deliveryStatus' => 'failed', 'error' => 'Укажите собственный API-токен SMS.by клиента (токен платформы для визиток не используется)'], 400);
         }
         $qs = http_build_query([
             'token' => $token,
@@ -56,17 +56,17 @@ if ($action === 'caller_notification') {
         unset($ch);
         $decoded = is_string($resp) ? json_decode($resp, true) : null;
         if ($code >= 200 && $code < 300 && empty($decoded['error'])) {
-            voxi_json(['ok' => true, 'deliveryStatus' => 'sent', 'provider' => 'sms_by', 'channel' => $channel, 'recipient' => $recipientRaw, 'providerResponse' => $decoded], 200);
+            voxi_json(['ok' => true, 'deliveryStatus' => 'sent', 'provider' => 'sms_by', 'channel' => 'sms', 'recipient' => $recipientRaw, 'providerResponse' => $decoded], 200);
         }
         voxi_json(['ok' => false, 'deliveryStatus' => 'failed', 'error' => (string)($decoded['error'] ?? "Ошибка SMS.by (HTTP {$code})")], 502);
     }
 
-    // 2. RocketSMS.by API
+    // 2. RocketSMS.by API (строго по собственным учётным данным клиента)
     if ($provider === 'rocketsms') {
-        $user = $apiLogin !== '' ? $apiLogin : (function_exists('voxi_env') ? voxi_env(['ROCKETSMS_USERNAME'], '') : (string)(getenv('ROCKETSMS_USERNAME') ?: ''));
-        $pass = $apiKey !== '' ? $apiKey : (function_exists('voxi_env') ? voxi_env(['ROCKETSMS_PASSWORD'], '') : (string)(getenv('ROCKETSMS_PASSWORD') ?: ''));
+        $user = $apiLogin;
+        $pass = $apiKey;
         if ($user === '' || $pass === '') {
-            voxi_json(['ok' => false, 'deliveryStatus' => 'failed', 'error' => 'Укажите логин и пароль/ключ RocketSMS.by'], 400);
+            voxi_json(['ok' => false, 'deliveryStatus' => 'failed', 'error' => 'Укажите собственный логин и пароль/ключ RocketSMS.by клиента'], 400);
         }
         $postFields = http_build_query([
             'username' => $user,
@@ -87,52 +87,12 @@ if ($action === 'caller_notification') {
         unset($ch);
         $decoded = is_string($resp) ? json_decode($resp, true) : null;
         if ($code >= 200 && $code < 300 && empty($decoded['error'])) {
-            voxi_json(['ok' => true, 'deliveryStatus' => 'sent', 'provider' => 'rocketsms', 'channel' => $channel, 'recipient' => $recipientRaw, 'providerResponse' => $decoded], 200);
+            voxi_json(['ok' => true, 'deliveryStatus' => 'sent', 'provider' => 'rocketsms', 'channel' => 'sms', 'recipient' => $recipientRaw, 'providerResponse' => $decoded], 200);
         }
         voxi_json(['ok' => false, 'deliveryStatus' => 'failed', 'error' => (string)($decoded['error'] ?? "Ошибка RocketSMS (HTTP {$code})")], 502);
     }
 
-    // 3. Viber Business / Custom Webhook URL
-    $viberUrl = $webhookUrl !== '' ? $webhookUrl : (function_exists('voxi_env') ? voxi_env(['VIBER_WEBHOOK_URL'], '') : (string)(getenv('VIBER_WEBHOOK_URL') ?: ''));
-    if ($viberUrl === '' || !preg_match('/^https?:\/\//i', $viberUrl)) {
-        voxi_json(['ok' => false, 'deliveryStatus' => 'failed', 'error' => 'Укажите Webhook URL для Viber Business / шлюза уведомлений'], 400);
-    }
-    $viberSafe = voxi_resolve_safe_webhook($viberUrl);
-    if ($viberSafe['error'] !== null) {
-        voxi_json(['ok' => false, 'deliveryStatus' => 'failed', 'error' => $viberSafe['error']], 400);
-    }
-    $headers = ['Content-Type: application/json'];
-    if ($apiKey !== '') {
-        $headers[] = "Authorization: Bearer {$apiKey}";
-    }
-    $ch = curl_init($viberUrl);
-    $viberOpts = [
-        CURLOPT_POST => true,
-        CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_FOLLOWLOCATION => false,
-        CURLOPT_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS,
-        CURLOPT_TIMEOUT_MS => 6500,
-        CURLOPT_HTTPHEADER => $headers,
-        CURLOPT_POSTFIELDS => json_encode([
-            'channel' => $channel,
-            'recipient' => $recipientRaw,
-            'phone' => $recipientDigits,
-            'senderName' => $senderName,
-            'message' => $messageText,
-            'source' => 'Voxi.by',
-        ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
-    ];
-    if (!empty($viberSafe['resolve'])) {
-        $viberOpts[CURLOPT_RESOLVE] = $viberSafe['resolve'];
-    }
-    curl_setopt_array($ch, $viberOpts);
-    $resp = curl_exec($ch);
-    $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
-    unset($ch);
-    if ($resp !== false && $code >= 200 && $code < 300) {
-        voxi_json(['ok' => true, 'deliveryStatus' => 'sent', 'provider' => $provider, 'channel' => $channel, 'recipient' => $recipientRaw], 200);
-    }
-    voxi_json(['ok' => false, 'deliveryStatus' => 'failed', 'error' => "Ошибка шлюза Viber/Webhook (HTTP {$code})"], 502);
+    voxi_json(['ok' => false, 'deliveryStatus' => 'failed', 'error' => 'Поддерживаются только SMS.by и RocketSMS.by по собственным ключам клиента'], 400);
 }
 
 if ($webhookUrl === '' || !preg_match('/^https?:\/\//i', $webhookUrl)) {

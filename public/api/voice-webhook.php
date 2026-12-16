@@ -801,6 +801,7 @@ try {
             ? "👨‍💼 Ответственный: <b>" . htmlspecialchars($assignedAgentName, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . "</b>\n"
             : '';
 
+        $deliveryMetaChanged = false;
         if (!empty($tgConfig['isEnabled']) && $tgAllowedByKind && $tgBotToken !== '' && $tgChatId !== '') {
             $tgText = "📞 <b>Перехвачен звонок — " . htmlspecialchars($companyName, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . "</b>\n"
                     . "👤 Клиент: <b>" . htmlspecialchars($callerName, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . "</b>\n"
@@ -812,7 +813,8 @@ try {
                     . "⏱ Длительность: {$durationSec} сек ({$costByn} BYN)\n\n"
                     . "📝 <b>Резюме диалога:</b>\n" . htmlspecialchars($summary, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 
-            voxi_send_telegram_html($tgBotToken, $tgChatId, $tgText);
+            $capturedData['telegramSent'] = voxi_send_telegram_html($tgBotToken, $tgChatId, $tgText);
+            $deliveryMetaChanged = true;
         }
 
         // Личное уведомление ответственному сотруднику/риелтору (если указан его Telegram Chat ID)
@@ -828,12 +830,7 @@ try {
 
             if (voxi_send_telegram_html($tgBotToken, $assignedAgentChatId, $agentTgText)) {
                 $capturedData['assignedAgentNotified'] = true;
-                try {
-                    $pdo->prepare('UPDATE call_logs SET captured_data = ? WHERE id = ?')
-                        ->execute([json_encode($capturedData, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), $callId]);
-                } catch (Throwable) {
-                    // non-critical
-                }
+                $deliveryMetaChanged = true;
             }
         }
 
@@ -896,12 +893,15 @@ try {
                 $whCurlOpts[CURLOPT_RESOLVE] = $whSafe['resolve'];
             }
             curl_setopt_array($ch, $whCurlOpts);
-            @curl_exec($ch);
+            $whResp = @curl_exec($ch);
+            $whCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
             unset($ch);
+            $capturedData['crmWebhookSent'] = ($whResp !== false && $whCode >= 200 && $whCode < 300);
+            $deliveryMetaChanged = true;
         }
 
         // 3. SMS-визитка звонящему абоненту (выключена по умолчанию; если включена вручную в #admin —
-        // отправляется строго по реальному лиду/записи, чтобы не слать ложных «Вы записаны» на обычную справку)
+        // отправляется СТРОГО через собственные ключи SMS.by / RocketSMS клиента, без списания с баланса платформы)
         $callerNotif = isset($agentConfigExtra['callerNotification']) && is_array($agentConfigExtra['callerNotification'])
             ? $agentConfigExtra['callerNotification']
             : [];
@@ -925,7 +925,17 @@ try {
                 ],
                 $tmpl
             );
-            @voxi_send_sms($callerNumber, $smsText, (string)($callerNotif['senderName'] ?? 'Voxi'));
+            $capturedData['callerSmsSent'] = @voxi_send_client_sms($callerNumber, $smsText, $callerNotif);
+            $deliveryMetaChanged = true;
+        }
+
+        if ($deliveryMetaChanged) {
+            try {
+                $pdo->prepare('UPDATE call_logs SET captured_data = ? WHERE id = ?')
+                    ->execute([json_encode($capturedData, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), $callId]);
+            } catch (Throwable) {
+                // non-critical
+            }
         }
     }
     exit;

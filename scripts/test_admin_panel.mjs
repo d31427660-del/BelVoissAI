@@ -45,14 +45,49 @@ function findChromePath() {
   return null;
 }
 
+function hasValidAdminCookie(req) {
+  const cookieHeader = String(req.headers.cookie || '');
+  return cookieHeader.includes('voxi_admin_session=test_admin_cookie_7788');
+}
+
 function startStaticServer(baseDir) {
   return new Promise((resolve, reject) => {
     const server = http.createServer((req, res) => {
       try {
         const parsedUrl = new URL(req.url || '/', 'http://localhost');
-        let pathname = decodeURIComponent(parsedUrl.pathname);
+        const pathname = decodeURIComponent(parsedUrl.pathname);
 
-        // Имитация серверного API для автономного UI-тестирования админки
+        // Имитация /api/telephony (GetSipRegistrations)
+        if (pathname === '/api/telephony') {
+          let bodyStr = '';
+          req.on('data', chunk => { bodyStr += chunk; });
+          req.on('end', () => {
+            let body = {};
+            try { body = JSON.parse(bodyStr); } catch {}
+            if (!hasValidAdminCookie(req)) {
+              res.writeHead(403, { 'Content-Type': 'application/json' });
+              res.end(JSON.stringify({ ok: false, error: 'Требуется авторизация администратора' }));
+              return;
+            }
+            if (body.action === 'check_sip_registrations') {
+              res.writeHead(200, { 'Content-Type': 'application/json' });
+              res.end(JSON.stringify({
+                ok: true,
+                checkedCount: 1,
+                onlineCount: 1,
+                errorCount: 0,
+                disconnectedCount: 0,
+                message: 'Проверено линий: 1 (онлайн: 1, с ошибкой: 0, отключено: 0).',
+              }));
+              return;
+            }
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ ok: true, message: 'OK' }));
+          });
+          return;
+        }
+
+        // Имитация серверного API /api/db для автономного UI-тестирования админки
         if (pathname === '/api/db') {
           const action = parsedUrl.searchParams.get('action');
           let bodyStr = '';
@@ -60,28 +95,59 @@ function startStaticServer(baseDir) {
           req.on('end', () => {
             let body = {};
             try { body = JSON.parse(bodyStr); } catch {}
-            console.log(`[TEST-API] Action: ${action}, body: ${JSON.stringify(body)}`);
+            console.log(`[TEST-API] Action: ${action}`);
+
             if (action === 'admin_login') {
               if (body.pin === '7788') {
-                res.writeHead(200, { 'Content-Type': 'application/json' });
-                res.end(JSON.stringify({ ok: true, adminToken: 'test_admin_token_7788' }));
+                res.writeHead(200, {
+                  'Content-Type': 'application/json',
+                  'Set-Cookie': 'voxi_admin_session=test_admin_cookie_7788; Path=/; HttpOnly; SameSite=Lax',
+                });
+                res.end(JSON.stringify({ ok: true, dbConfigured: true }));
               } else {
                 res.writeHead(401, { 'Content-Type': 'application/json' });
-                res.end(JSON.stringify({ ok: false, error: 'Неверный PIN-код' }));
+                res.end(JSON.stringify({ ok: false, error: 'Неверный мастер PIN-код администратора' }));
               }
               return;
             }
+
+            if (action === 'admin_logout') {
+              res.writeHead(200, {
+                'Content-Type': 'application/json',
+                'Set-Cookie': 'voxi_admin_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax',
+              });
+              res.end(JSON.stringify({ ok: true }));
+              return;
+            }
+
+            if (action?.startsWith('admin_') && !hasValidAdminCookie(req)) {
+              res.writeHead(401, { 'Content-Type': 'application/json' });
+              res.end(JSON.stringify({ ok: false, error: 'Требуется авторизация администратора' }));
+              return;
+            }
+
             if (action === 'admin_data') {
               res.writeHead(200, { 'Content-Type': 'application/json' });
               res.end(JSON.stringify({
                 ok: true,
                 dbConnected: true,
+                platformStats: {
+                  totalRevenueByn: 435.0,
+                  totalRealCalls: 12,
+                  amdFilteredCalls: 3,
+                  leadsCapturedCalls: 7,
+                },
                 clients: [
                   {
                     id: 'client-1',
                     name: 'ООО Салют Авто',
                     companyName: 'Автошкола «Салют»',
                     unp: '193542109',
+                    legalAddress: '220005, г. Минск, пр-т Независимости, 58',
+                    bankIban: 'BY11ALFA30122000000000000000',
+                    bankBic: 'ALFABY2X',
+                    bankName: 'ЗАО «Альфа-Банк»',
+                    signatoryName: 'Директор Иванов И.И.',
                     phone: '+375 (29) 112-44-55',
                     ownerPhone: '+375291124455',
                     businessSphere: 'Автошкола / мотошкола',
@@ -93,27 +159,37 @@ function startStaticServer(baseDir) {
                     spentBynTotal: 29.25,
                     ratePerMinute: 0.65,
                     creditLimitByn: 100,
-                    currentMonthByn: 19.5,
+                    unpaidDebtByn: 33.0,
                     currentMonthMinutes: 30,
+                    currentMonthAmountByn: 19.5,
                     billingStatus: 'active',
                     sipProvider: 'mts',
                     sipStatus: 'connected',
+                    assignedDid: '+375291124455',
                     isActive: true,
                     createdAt: '12.11.2026',
-                    contractNumber: 'ДГ-2026/001'
-                  }
+                    contractNumber: 'ДГ-2026/001',
+                  },
                 ],
                 leadRequests: [
                   {
                     id: 'lead-1',
                     contactName: 'Дмитрий · СТО АвтоМастер',
+                    companyName: 'ООО АвтоМастер',
                     ownerPhone: '+375296001122',
                     businessSphere: 'СТО и автосервис',
-                    isCustomSphere: false,
                     unp: '193888777',
+                    contactChannel: 'telegram',
+                    telegramUsername: '@automaster_by',
+                    leadContext: {
+                      sourcePage: '/sto',
+                      sourceNiche: 'auto_service',
+                      utmSource: 'yandex',
+                    },
+                    adminNote: 'Перезвонить в 15:00',
                     status: 'new',
-                    createdAt: '28.11.2026 18:10'
-                  }
+                    createdAt: '28.11.2026 18:10',
+                  },
                 ],
                 transactions: [
                   {
@@ -122,27 +198,54 @@ function startStaticServer(baseDir) {
                     clientName: 'Автошкола «Салют»',
                     unp: '193542109',
                     amountByn: 120,
-                    minutesAdded: 300,
+                    minutesAdded: 184.6,
                     paymentMethod: 'bepaid_card',
                     status: 'successful',
                     invoiceNumber: 'СЧ-2026/201',
                     createdAt: '12.11.2026 14:00',
-                    actGenerated: true
-                  }
+                    actGenerated: true,
+                  },
                 ],
                 telephonyLogs: [
                   {
                     id: 'call-1',
+                    clientId: 'client-1',
                     companyName: 'Автошкола «Салют»',
+                    callerName: 'Сергей',
                     callerPhone: '+375 (29) 700-11-22',
                     sipTrunk: 'sip.mts.by',
                     durationSeconds: 75,
-                    costByn: 0.56,
-                    status: 'amd_filtered',
+                    costByn: 0.81,
+                    dealValueByn: 120,
+                    status: 'lead_captured',
+                    sentiment: 'positive',
                     assistantVoice: 'anna',
                     timestamp: '14:22:10',
-                    transcriptSnippet: 'Запись на категорию B подтверждена'
-                  }
+                    transcriptSnippet: 'Запись на категорию B подтверждена',
+                    transcript: [
+                      { speaker: 'assistant', text: 'Здравствуйте! Автошкола Салют, чем помочь?', time: '14:22' },
+                      { speaker: 'caller', text: 'Хочу записаться на категорию B на вечер', time: '14:22' },
+                    ],
+                    capturedData: {
+                      service: 'Обучение категория B',
+                      telegramSent: true,
+                      crmWebhookSent: true,
+                    },
+                  },
+                  {
+                    id: 'call-2',
+                    clientId: 'client-1',
+                    companyName: 'Автошкола «Салют»',
+                    callerPhone: '+375 (29) 700-99-88',
+                    sipTrunk: 'sip.mts.by',
+                    durationSeconds: 8,
+                    costByn: 0,
+                    status: 'amd_filtered',
+                    sentiment: 'neutral',
+                    assistantVoice: 'anna',
+                    timestamp: '14:25:00',
+                    transcriptSnippet: 'Автоответчик отсечен AMD',
+                  },
                 ],
                 monthlyInvoices: [
                   {
@@ -153,41 +256,145 @@ function startStaticServer(baseDir) {
                     periodYm: '2026-11',
                     invoiceNumber: 'СЧ-202611-CLIE',
                     billableMinutes: 40,
-                    freeMinutesUsed: 15,
-                    ratePerMinute: 0.45,
-                    minutesAmountByn: 18,
-                    subscriptionFeeByn: 15,
+                    freeMinutesUsed: 0,
+                    ratePerMinute: 0.65,
+                    minutesAmountByn: 26,
+                    subscriptionFeeByn: 0,
                     paidEarlyByn: 0,
-                    totalAmountByn: 33,
-                    remainingDueByn: 33,
+                    totalAmountByn: 26,
+                    remainingDueByn: 26,
                     status: 'issued',
+                    payUrl: 'https://voxi.by/pay?inv=inv-1&sig=test',
                     issuedAt: '01.12.2026',
                     dueDate: '08.12.2026',
-                    paidAt: null
-                  }
-                ]
+                    paidAt: null,
+                  },
+                ],
+                systemHealth: {
+                  dbConnected: true,
+                  yandexAiConfigured: true,
+                  bepaidConfigured: true,
+                  bepaidTestMode: false,
+                  bepaidEripLive: true,
+                  voximplantConfigured: true,
+                  voiceWebhookSecretConfigured: true,
+                  telegramBotConfigured: true,
+                  telegramAdminChatConfigured: true,
+                  smtpConfigured: true,
+                  smsGatewayConfigured: true,
+                  googleServiceAccountConfigured: false,
+                  cronSecretConfigured: true,
+                },
               }));
               return;
             }
+
             if (action === 'admin_create_client') {
               res.writeHead(200, { 'Content-Type': 'application/json' });
               res.end(JSON.stringify({
                 ok: true,
-                userId: 'client-new-1',
+                clientId: 'client-new-1',
                 email: body.email || 'new@voxi.by',
                 password: body.password || 'Voxi12345',
                 companyName: body.companyName || 'СТО АвтоМастер',
                 unp: body.unp || '193888777',
-                ratePerMinute: 0.65,
-                creditLimitByn: 100
+                ownerPhone: body.ownerPhone || '+375296001122',
               }));
               return;
             }
-            if (action === 'admin_toggle_client' || action === 'admin_update_client_sip' || action === 'admin_mark_invoice_paid' || action === 'admin_close_month' || action === 'admin_save_client_workspace') {
+
+            if (action === 'admin_get_client_workspace') {
               res.writeHead(200, { 'Content-Type': 'application/json' });
-              res.end(JSON.stringify({ ok: true, closedCount: 1, overdueSuspendedCount: 0 }));
+              res.end(JSON.stringify({
+                ok: true,
+                user: {
+                  id: 'client-1',
+                  email: 'salut@voxi.by',
+                  companyName: 'Автошкола «Салют»',
+                  businessSphere: 'Автошкола / мотошкола',
+                },
+                agent: {
+                  id: 'agent-1',
+                  name: 'Анна',
+                  niche: 'driving_school',
+                  voice: 'anna',
+                  speechRate: 1,
+                  formality: 'friendly',
+                  companyName: 'Автошкола «Салют»',
+                  city: 'Минск',
+                  address: 'пр-т Независимости, 58',
+                  phone: '+375291124455',
+                  workingHours: 'Пн-Пт 9:00-20:00',
+                  pricingAndServices: 'Категория B — 1200 BYN',
+                  knowledgeBase: '',
+                  firstMessage: 'Здравствуйте!',
+                  systemPrompt: 'Ты Анна.',
+                  isActive: true,
+                  updatedAt: '2026-12-16',
+                },
+                sipSettings: {
+                  provider: 'mts',
+                  sipServer: 'sip.mts.by:5060',
+                  sipLogin: '375291124455',
+                  callerId: '+375291124455',
+                  assignedDid: '+375291124455',
+                  status: 'connected',
+                  byoSipMode: true,
+                  fallbackEnabled: true,
+                  fallbackPhone: '+375291124455',
+                  fallbackTrigger: 'human_request',
+                  warmTransferEnabled: true,
+                  transferPhone: '+375291124455',
+                  transferTriggers: ['human_request'],
+                  whisperMessage: 'Перевожу на менеджера',
+                  sendTelegramSummaryOnTransfer: true,
+                  piiMaskingEnabled: true,
+                  recordingDisclaimerEnabled: true,
+                  disclaimerText: '',
+                },
+                telegramSettings: {
+                  botToken: '',
+                  chatId: '-100123456',
+                  isEnabled: true,
+                  notifyOnLead: true,
+                  notifyOnMissed: true,
+                },
+                webhookSettings: {
+                  webhookUrl: '',
+                  secretKey: '',
+                  isEnabled: false,
+                  sendFormat: 'bitrix24',
+                },
+                callLogs: [],
+              }));
               return;
             }
+
+            if (
+              action === 'admin_toggle_client' ||
+              action === 'admin_mark_invoice_paid' ||
+              action === 'admin_adjust_invoice' ||
+              action === 'admin_close_month' ||
+              action === 'admin_save_client_workspace' ||
+              action === 'admin_update_lead_status' ||
+              action === 'admin_delete_lead' ||
+              action === 'admin_impersonate_client' ||
+              action === 'admin_delete_client' ||
+              action === 'admin_delete_call' ||
+              action === 'admin_clear_test_calls'
+            ) {
+              res.writeHead(200, { 'Content-Type': 'application/json' });
+              res.end(JSON.stringify({
+                ok: true,
+                closedCount: 1,
+                overdueSuspendedCount: 0,
+                totalAmountByn: 19.5,
+                redirectUrl: '/dashboard',
+                deletedCount: 1,
+              }));
+              return;
+            }
+
             res.writeHead(400, { 'Content-Type': 'application/json' });
             res.end(JSON.stringify({ ok: false, error: 'Unknown action' }));
           });
@@ -233,7 +440,6 @@ function startStaticServer(baseDir) {
         res.writeHead(200, {
           'Content-Type': contentType,
           'Content-Length': content.length,
-          'Access-Control-Allow-Origin': '*',
         });
         res.end(content);
       } catch (err) {
@@ -253,7 +459,7 @@ function startStaticServer(baseDir) {
 }
 
 async function runAdminPanelTest() {
-  console.log('🚀 Тестирование мастер-панели администратора Voxi.by...');
+  console.log('🚀 Тестирование мастер-панели администратора Voxi.by (P0–P2)...');
 
   const chromePath = findChromePath();
   if (!chromePath) {
@@ -277,25 +483,17 @@ async function runAdminPanelTest() {
     await page.setViewport({ width: 1280, height: 800 });
 
     // 1. Navigate to #admin
-    console.log('\n--- ШАГ 1: Переход в #admin ---');
+    console.log('\n--- ШАГ 1: Вход по PIN и HttpOnly-cookie voxi_admin_session ---');
     await page.goto(`${baseUrl}#admin`, { waitUntil: 'domcontentloaded', timeout: 15000 });
-
-    // Verify PIN input screen
     await page.waitForSelector('input[type="password"]', { timeout: 5000 });
-    console.log('✅ Экран авторизации администратора отображается');
 
-    // Test invalid PIN
-    console.log('Проверяем ввод неверного PIN-кода...');
+    // Invalid PIN
     await page.type('input[type="password"]', '0000');
     await page.keyboard.press('Enter');
+    await page.waitForFunction(() => document.body.innerText.includes('PIN-код'), { timeout: 3000 });
+    console.log('✅ Неверный PIN-код отклонён');
 
-    await page.waitForFunction(() => {
-      return document.body.innerText.includes('PIN-код');
-    }, { timeout: 3000 });
-    console.log('✅ Защита активна: неверный PIN-код отклонён');
-
-    // Test valid PIN 7788
-    console.log('Вводим правильный PIN-код (7788)...');
+    // Valid PIN 7788
     await page.evaluate(() => {
       const el = document.querySelector('input[type="password"]');
       if (el) {
@@ -307,146 +505,154 @@ async function runAdminPanelTest() {
     await page.type('input[type="password"]', '7788');
     await page.click('button[type="submit"]');
 
-    // Verify Admin Panel layout
-    await page.waitForFunction(() => {
-      return document.body.innerText.includes('MASTER ADMIN') && document.body.innerText.includes('Сводка платформы');
-    }, { timeout: 10000 });
-    console.log('✅ Успешный вход в мастер-панель администратора!');
+    await page.waitForFunction(
+      () => document.body.innerText.includes('MASTER ADMIN') && document.body.innerText.includes('Сводка платформы'),
+      { timeout: 10000 }
+    );
+    const hasTokenInSessionStorage = await page.evaluate(() => Boolean(sessionStorage.getItem('voxi_admin_token')));
+    if (hasTokenInSessionStorage) {
+      throw new Error('voxi_admin_token не должен храниться в sessionStorage!');
+    }
+    console.log('✅ Вход выполнен через HttpOnly-cookie (sessionStorage чист)');
 
-    // 2. Check KPIs in Overview Tab
-    console.log('\n--- ШАГ 2: Проверка KPI и статусов инфраструктуры РБ ---');
-    const overviewData = await page.evaluate(() => {
+    // 2. Check Overview SQL KPIs
+    console.log('\n--- ШАГ 2: Проверка SQL-агрегатов KPI и отсутствия дубля заявок на Сводке ---');
+    const overviewCheck = await page.evaluate(() => {
       const text = document.body.innerText;
       return {
-        hasRevenue: text.includes('435.00 BYN') || text.includes('Выручка платформы'),
-        hasMinutes: text.includes('Выговорено минут'),
-        hasBePaid: text.includes('bePaid РБ'),
-        hasMts: text.includes('МТС SIP'),
-        hasA1: text.includes('А1 SIP'),
+        hasRevenue: text.includes('435.00') && text.includes('Выручка платформы'),
+        hasRealCalls: text.includes('Реальные звонки') && text.includes('12'),
+        hasLeadsRow: text.includes('Новые заявки с сайта'),
       };
     });
-    console.log('Данные сводки:', overviewData);
-    if (!overviewData.hasRevenue || !overviewData.hasMinutes) {
-      throw new Error('KPI карточки не найдены!');
+    if (!overviewCheck.hasRevenue || !overviewCheck.hasRealCalls || !overviewCheck.hasLeadsRow) {
+      throw new Error(`Сводка не прошла проверку: ${JSON.stringify(overviewCheck)}`);
     }
-    console.log('✅ Все KPI и статусы инфраструктуры Беларуси подтверждены');
+    console.log('✅ KPI и компактная строка заявок на Сводке подтверждены');
 
-    // 3. Switch to Clients tab
-    console.log('\n--- ШАГ 3: Управление клиентами под ключ и создание кабинета ---');
+    // 3. Clients tab: leadContext, notes, SIP check, Configurator & ClientIntegrationsForm
+    console.log('\n--- ШАГ 3: Клиенты, leadContext, GetSipRegistrations и Конфигуратор ---');
     await page.evaluate(() => {
-      const btn = Array.from(document.querySelectorAll('button')).find((b) =>
-        b.innerText.includes('Клиенты под ключ')
-      );
-      if (btn) btn.click();
+      const btn = Array.from(document.querySelectorAll('button')).find(b => b.innerText.includes('Клиенты под ключ'));
+      btn?.click();
     });
+    await page.waitForFunction(
+      () =>
+        document.body.innerText.includes('Автошкола «Салют»') &&
+        document.body.innerText.includes('UTM: yandex') &&
+        document.body.innerText.includes('Проверить SIP в Voximplant'),
+      { timeout: 4000 }
+    );
+    console.log('✅ Вкладка «Клиенты» отображает УНП, UTM-контекст заявки и кнопку проверки SIP');
 
-    await page.waitForFunction(() => {
-      return document.body.innerText.includes('Автошкола «Салют»') && document.body.innerText.includes('УНП: 193542109');
-    }, { timeout: 4000 });
-    console.log('✅ Таблица клиентов отображается (УНП компаний, 0.65 BYN/мин, лимит 100 BYN)');
-
-    // Test Create Client modal from lead request ("В кабинет")
-    console.log('Тестируем открытие модального окна «+ Создать клиента»...');
+    // Click Check SIP in Voximplant
     await page.evaluate(() => {
-      const createBtn = Array.from(document.querySelectorAll('button')).find((b) =>
-        b.innerText.includes('Создать клиента')
+      const btn = Array.from(document.querySelectorAll('button')).find(b =>
+        b.innerText.includes('Проверить SIP в Voximplant')
       );
-      if (createBtn) createBtn.click();
+      btn?.click();
     });
+    await page.waitForFunction(
+      () => document.body.innerText.includes('Проверено линий: 1'),
+      { timeout: 4000 }
+    );
+    console.log('✅ Опрос GetSipRegistrations в Voximplant отработал');
 
-    await page.waitForFunction(() => {
-      return document.body.innerText.includes('Создать клиента под ключ');
-    }, { timeout: 3000 });
-    console.log('✅ Модальное окно создания клиента под ключ открывается');
-
+    // Open Configurator -> SIP tab (no placebo disclaimer) & Integrations tab (ClientIntegrationsForm)
     await page.evaluate(() => {
-      const cancelBtn = Array.from(document.querySelectorAll('button')).find((b) =>
-        b.innerText.trim() === 'Отмена'
-      );
-      if (cancelBtn) cancelBtn.click();
+      const btn = Array.from(document.querySelectorAll('button')).find(b => b.innerText.trim() === 'SIP-линия');
+      btn?.click();
     });
-
-    await new Promise((r) => setTimeout(r, 250));
-
-    // Test A1 line assignment modal
-    console.log('Тестируем модальное окно привязки линии А1 ВАТС...');
-    await page.evaluate(() => {
-      const lineBtn = Array.from(document.querySelectorAll('button')).find((b) =>
-        b.innerText.includes('Линия А1')
-      );
-      if (lineBtn) lineBtn.click();
-    });
-
-    await page.waitForFunction(() => {
-      return document.body.innerText.includes('Привязка номера из Виртуальной АТС А1');
-    }, { timeout: 3000 });
-    console.log('✅ Модальное окно «Линия А1» открывается');
+    await page.waitForFunction(
+      () => document.body.innerText.includes('Подключение номера') && document.body.innerText.includes('Оператор / облачная ВАТС'),
+      { timeout: 4000 }
+    );
+    const hasPlaceboDisclaimer = await page.evaluate(() =>
+      document.body.innerText.includes('Запись разговоров и Закон РБ № 99-З')
+    );
+    if (hasPlaceboDisclaimer) {
+      throw new Error('Плацебо-секция дисклеймера не удалена из PhoneTab!');
+    }
+    console.log('✅ Конфигуратор SIP открылся, плацебо-секция дисклеймера отсутствует');
 
     await page.evaluate(() => {
-      const saveBtn = Array.from(document.querySelectorAll('button')).find((b) =>
-        b.innerText.includes('Сохранить линию А1')
-      );
-      if (saveBtn) saveBtn.click();
+      const btn = Array.from(document.querySelectorAll('button')).find(b => b.innerText.includes('3. Telegram, YCLIENTS и CRM'));
+      btn?.click();
     });
+    await page.waitForFunction(
+      () =>
+        document.body.innerText.includes('CRM-вебхук (Bitrix24 / amoCRM / JSON)') &&
+        document.body.innerText.includes('SMS-визитка клиенту (ключи клиента)'),
+      { timeout: 4000 }
+    );
+    console.log('✅ Чистая форма ClientIntegrationsForm (Bitrix24/amoCRM + SMS ключи клиента) подтверждена');
 
-    await page.waitForFunction(() => {
-      return document.body.innerText.includes('закреплена за клиентом') || !document.querySelector('[aria-label="Настройка линии Виртуальной АТС А1"]');
-    }, { timeout: 3000 });
-    console.log('✅ Привязка линии ВАТС А1 успешно отработала');
-
-    // 4. Switch to Billing tab
-    console.log('\n--- ШАГ 4: Финансы, чеки и акты выполненных работ РБ ---');
+    // 4. Billing tab: Printable Invoice, Pay URL copy, Adjust Invoice, Act 13
+    console.log('\n--- ШАГ 4: Счета (р/с), корректировка и Акты № 13 ---');
     await page.evaluate(() => {
-      const btn = Array.from(document.querySelectorAll('button')).find((b) =>
-        b.innerText.includes('Финансы и акты')
-      );
-      if (btn) btn.click();
+      const btn = Array.from(document.querySelectorAll('button')).find(b => b.innerText.includes('Финансы и акты'));
+      btn?.click();
     });
+    await page.waitForFunction(
+      () =>
+        document.body.innerText.includes('Счёт (р/с)') &&
+        document.body.innerText.includes('Ссылка оплаты') &&
+        document.body.innerText.includes('Коррект.') &&
+        document.body.innerText.includes('Акт № 13'),
+      { timeout: 4000 }
+    );
+    console.log('✅ Раздел биллинга: Счёт (р/с), Ссылка оплаты, Коррект. и Акт № 13 на месте');
 
-    await page.waitForFunction(() => {
-      return document.body.innerText.includes('Ежемесячные счета (Постоплата)') && document.body.innerText.includes('Акт (HTML/PDF)');
-    }, { timeout: 4000 });
-    console.log('✅ Раздел постоплатных счетов и генерации актов РБ проверен');
-
-    // 5. Switch to Telephony tab
-    console.log('\n--- ШАГ 5: Мониторинг звонков и AMD фильтрации ---');
+    // 5. Telephony tab: real statuses, transcript expansion
+    console.log('\n--- ШАГ 5: Мониторинг звонков и полная стенограмма ---');
     await page.evaluate(() => {
-      const btn = Array.from(document.querySelectorAll('button')).find((b) =>
-        b.innerText.includes('Мониторинг звонков')
-      );
-      if (btn) btn.click();
+      const btn = Array.from(document.querySelectorAll('button')).find(b => b.innerText.includes('Мониторинг звонков'));
+      btn?.click();
     });
-
-    await page.waitForFunction(() => {
-      return document.body.innerText.includes('Мониторинг телефонии') && document.body.innerText.includes('AMD: робот отсечен');
-    }, { timeout: 4000 });
-    console.log('✅ Поток звонков и AMD статистика подтверждены');
+    await page.waitForFunction(
+      () =>
+        document.body.innerText.includes('Мониторинг телефонии') &&
+        document.body.innerText.includes('AMD: робот отсечен') &&
+        document.body.innerText.includes('Открыть стенограмму (2 реплик)'),
+      { timeout: 4000 }
+    );
+    await page.evaluate(() => {
+      const btn = Array.from(document.querySelectorAll('button')).find(b =>
+        b.innerText.includes('Открыть стенограмму')
+      );
+      btn?.click();
+    });
+    await page.waitForFunction(
+      () => document.body.innerText.includes('Хочу записаться на категорию B на вечер'),
+      { timeout: 3000 }
+    );
+    console.log('✅ Мониторинг звонков, AMD и раскрытие стенограммы подтверждены');
 
     // 6. Return to website
-    console.log('\n--- ШАГ 6: Проверка кнопки возврата на сайт ---');
+    console.log('\n--- ШАГ 6: Возврат на сайт ---');
     await page.evaluate(() => {
       const backBtn = document.querySelector('header button[title="Вернуться на главную"]');
-      if (backBtn) backBtn.click();
+      backBtn?.click();
     });
-
-    await page.waitForFunction(() => {
-      const h1Text = document.querySelector('h1')?.innerText || '';
-      return h1Text.includes('голосовые технологии') || h1Text.includes('ИИ-администратор') || document.querySelector('nav');
-    }, { timeout: 4000 });
-    console.log('✅ Возврат на сайт сработал идеально');
-
+    await page.waitForFunction(
+      () => Boolean(document.querySelector('nav')),
+      { timeout: 4000 }
+    );
+    console.log('✅ Возврат на сайт сработал');
   } finally {
     await browser.close();
     server.close();
   }
 }
 
-runAdminPanelTest().then(() => {
-  console.log('\n========================================');
-  console.log('🎉 ТЕСТ АДМИН-ПАНЕЛИ VOXI.BY ПРОЙДЕН (100% PASS)');
-  console.log('========================================');
-  process.exit(0);
-}).catch((err) => {
-  console.error('❌ Ошибка теста админ-панели:', err);
-  process.exit(1);
-});
+runAdminPanelTest()
+  .then(() => {
+    console.log('\n========================================');
+    console.log('🎉 ТЕСТ АДМИН-ПАНЕЛИ VOXI.BY ПРОЙДЕН (100% PASS)');
+    console.log('========================================');
+    process.exit(0);
+  })
+  .catch((err) => {
+    console.error('❌ Ошибка теста админ-панели:', err);
+    process.exit(1);
+  });

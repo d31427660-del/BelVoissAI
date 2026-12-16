@@ -200,6 +200,7 @@ CREATE TABLE IF NOT EXISTS `lead_requests` (
   `telegram_username` VARCHAR(64) DEFAULT NULL,
   `comment_or_link` TEXT DEFAULT NULL,
   `lead_context_json` TEXT DEFAULT NULL,
+  `admin_note` TEXT DEFAULT NULL,
   `status` VARCHAR(24) NOT NULL DEFAULT 'new',
   `ip_address` VARCHAR(64) DEFAULT NULL,
   `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
